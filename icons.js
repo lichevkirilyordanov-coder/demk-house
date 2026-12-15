@@ -1,0 +1,55 @@
+/* ============================================================
+   CASA DEMK · icone disegnate (24×24, tratto 2, angoli tondi)
+   Uso: icon('scopa')  →  <svg …>
+   ============================================================ */
+window.ICONS = {
+  // pulizie
+  scopa:   '<path d="M20 4l-7.2 7.2"/><path d="M10.6 9.8l3.6 3.6-4.2 7.1L3.5 14z"/><path d="M6.6 16.8l2.2 2.2M4.9 19.1l1 1"/>',
+  mocio:   '<path d="M16.5 3 12 13"/><path d="M7 13h10l1.6 7.5H5.4z"/><path d="M9 16.5v4M12 16.5v4M15 16.5v4"/>',
+  bagno:   '<path d="M6 3.5h5v6.5H6z"/><path d="M3.8 10h16.4c0 4.2-3.4 7.2-7.6 7.2h-1.2c-4.2 0-7.6-3-7.6-7.2z"/><path d="M8.5 17l-.8 3.5h8.6l-.8-3.5"/>',
+  stella:  '<path d="M12 3.2l2.1 5.7 5.7 2.1-5.7 2.1L12 18.8l-2.1-5.7L4.2 11l5.7-2.1z"/><path d="M19 17.5v3M17.5 19h3"/>',
+  divano:  '<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3.5 11.5a2 2 0 0 1 3.5 1.3V15h10v-2.2a2 2 0 1 1 3.5 1.3V18H3.5z"/><path d="M5.5 18v2M18.5 18v2"/>',
+  bolle:   '<circle cx="9" cy="14" r="5"/><circle cx="17" cy="7.5" r="3"/><circle cx="18" cy="16.5" r="1.6"/><path d="M7 12.5a2.5 2.5 0 0 1 2-1.5"/>',
+  // interfaccia
+  check:   '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x:       '<path d="M6 6l12 12M18 6 6 18"/>',
+  left:    '<path d="M15 5l-7 7 7 7"/>',
+  right:   '<path d="M9 5l7 7-7 7"/>',
+  swap:    '<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H16a4 4 0 0 1 4 4"/><path d="M17 20l3.5-3.5L17 13"/><path d="M20.5 16.5H8a4 4 0 0 1-4-4"/>',
+  plus:    '<path d="M12 5v14M5 12h14"/>',
+  trash:   '<path d="M4.5 7h15M10 3.5h4M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5"/>',
+  logout:  '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+  clock:   '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  calendario: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01"/>',
+  trophy:  '<path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H4.5a3 3 0 0 0 3 4M16.5 6h3a3 3 0 0 1-3 4"/><path d="M12 13.5V17M8.5 20.5h7M9.5 17h5v3.5h-5z"/>',
+  lock:    '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/>',
+  alert:   '<path d="M10.3 4.2 2.9 17a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4"/><path d="M12 16.8h.01"/>',
+  cart:    '<path d="M2.5 3.5h2.2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L20.5 8H6"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
+  chat:    '<path d="M20.5 11.5c0 4.1-3.8 7.5-8.5 7.5a9.6 9.6 0 0 1-3.2-.5L4 20l1.3-3.7A7.1 7.1 0 0 1 3.5 11.5C3.5 7.4 7.3 4 12 4s8.5 3.4 8.5 7.5z"/>',
+  send:    '<path d="M4 12 20 4l-5 16-3.5-6.5z"/><path d="M11.5 13.5 20 4"/>',
+  luna:    '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  utenti:  '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  // spesa
+  carta:   '<ellipse cx="8" cy="12" rx="4" ry="7.5"/><path d="M8 4.5h8.5c2.2 0 4 3.4 4 7.5s-1.8 7.5-4 7.5H8"/><circle cx="8" cy="12" r="1.4"/>',
+  scottex: '<rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M6.5 8h11M6.5 13h11"/><path d="M17.5 13v6.5h3V13z"/>',
+  olio:    '<path d="M10 3h4v3.2l2 3V20a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9.2l2-3z"/><path d="M8 13.5h8"/><path d="M12 16.2c-.9 0-1.4.6-1.4 1.3s.6 1.2 1.4 1.2 1.4-.5 1.4-1.2-.5-1.3-1.4-1.3z"/>',
+  piatti:  '<path d="M9 8.5h6V20a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/><path d="M10.5 8.5V5.5h3.5M14 5.5l2.5-1.5"/><path d="M9 13h6"/>',
+  sacchi:  '<path d="M8 7C5 11 4.2 15.8 6 19.2a2 2 0 0 0 1.8 1.3h8.4a2 2 0 0 0 1.8-1.3c1.8-3.4 1-8.2-2-12.2"/><path d="M8 7l2-3.5h4L16 7z"/><path d="M10 12c1 .7 3 .7 4 0"/>',
+  sapone:  '<rect x="6.5" y="10" width="11" height="11" rx="2.5"/><path d="M12 10V6.5h4.5M9.5 6.5H14"/><path d="M9.5 15.5h5"/>',
+  candeggina: '<path d="M7.5 8h7l3.5 4V20a1 1 0 0 1-1 1H7.5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><path d="M9 8V4.5h4V8"/><path d="M14.5 8 18 4.5"/><path d="M9.5 15h5"/>',
+  sale:    '<path d="M8 10h8l-1.2 10.5H9.2z"/><path d="M8 10a4 4 0 0 1 8 0"/><path d="M11 6.8h.01M13 6.8h.01M12 5h.01"/>',
+  caffe:   '<path d="M4 9.5h12V15a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h1.8a2.2 2.2 0 0 1 0 4.4H16"/><path d="M8 3.5c-.8 1 .8 2 0 3M12 3.5c-.8 1 .8 2 0 3"/>',
+  spugna:  '<rect x="3" y="8" width="18" height="10" rx="3"/><path d="M3 12.5h18"/><path d="M7 15.3h.01M11 15.6h.01M15 15.2h.01M18 15.6h.01"/>',
+  bucato:  '<path d="M8.5 3.5 3.5 6.5l2 4 2.5-1V20.5h8V9.5l2.5 1 2-4-5-3a3.5 3.5 0 0 1-7 0z"/>',
+  pasta:   '<path d="M3 11.5h18a9 9 0 0 1-18 0z"/><path d="M7 11.5c0-3.5 2.2-6 5-6s5 2.5 5 6"/><path d="M10 11.5c0-2 .8-3.5 2-3.5s2 1.5 2 3.5"/>',
+  pacco:   '<path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/>',
+  // reazioni
+  up:      '<path d="M7.5 11v9.5H4V11z"/><path d="M7.5 11 11 3.5a2.2 2.2 0 0 1 2.2 2.2V9.5h5.2a2 2 0 0 1 2 2.3l-1.2 6.9a2.2 2.2 0 0 1-2.2 1.8H7.5"/>',
+  cuore:   '<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/>',
+  ride:    '<circle cx="12" cy="12" r="8.5"/><path d="M7.5 13h9a4.5 4.5 0 0 1-9 0z"/><path d="M8.3 9.2l1.7 1M15.7 9.2l-1.7 1"/>',
+  bleah:   '<circle cx="12" cy="12" r="8.5"/><path d="M8 16c1.3-1.2 2.7 1 4 0s2.7 1.2 4 0"/><path d="M8 9.5h2.2M13.8 9.5H16"/>'
+};
+
+window.icon = function (name, cls) {
+  return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (window.ICONS[name] || window.ICONS.pacco) + '</svg>';
+};

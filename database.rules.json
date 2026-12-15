@@ -1,0 +1,8 @@
+{
+  "rules": {
+    "casa": {
+      ".read": "auth != null && (auth.token.email == 'marco@demk.house' || auth.token.email == 'davide@demk.house' || auth.token.email == 'kiril@demk.house' || auth.token.email == 'enrico@demk.house')",
+      ".write": "auth != null && (auth.token.email == 'marco@demk.house' || auth.token.email == 'davide@demk.house' || auth.token.email == 'kiril@demk.house' || auth.token.email == 'enrico@demk.house')"
+    }
+  }
+}
