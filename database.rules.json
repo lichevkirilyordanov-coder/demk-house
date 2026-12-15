@@ -41,6 +41,11 @@
           },
           "acceptedAt": {
             ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && !data.exists()"
+          },
+          "comments": {
+            "$c": {
+              ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '') && !newData.exists()))"
+            }
           }
         }
       }
