@@ -950,3 +950,77 @@ body.unboxing .hero-ic { animation: popIn 0.6s 0.45s var(--spring) both; }
 .field-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }
 .field .input { width: 100%; min-width: 0; }
 .evt-form .login-err:empty { display: none; }
+
+/* ============================================================
+   iPhone, app installata (Aggiungi a Home): la barra stava troppo in alto
+   perché sommavamo 10px + tutta la zona della "linea home" (34px).
+   Ora usa la zona sicura senza aggiungerci altro, come le app iOS.
+   ============================================================ */
+.nav { bottom: max(10px, calc(env(safe-area-inset-bottom) - 8px)); }
+body { padding-bottom: calc(var(--tab-h) + 30px + max(10px, env(safe-area-inset-bottom) - 8px)); }
+.toast { bottom: calc(var(--tab-h) + 22px + max(10px, env(safe-area-inset-bottom) - 8px)); }
+
+/* ============================================================
+   TURNI più chiari
+   ============================================================ */
+.k-SM { --k: var(--blue);   --kd: var(--blue-d);   --kl: var(--blue-l);   --kt: var(--blue-t); }
+.k-B  { --k: var(--purple); --kd: var(--purple-d); --kl: var(--purple-l); --kt: var(--purple-t); }
+.k-S  { --k: var(--orange); --kd: var(--orange-d); --kl: var(--orange-l); --kt: var(--orange-t); }
+
+.week-nav .lbl span { font-size: 13px; }
+.back-today {
+  display: block; margin: -4px auto 12px; padding: 6px 14px; border: 0; border-radius: 999px;
+  background: var(--brand-l); color: var(--brand-t); font: 900 13px/1 var(--f);
+}
+
+/* chi fa cosa */
+.team { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.team-p {
+  display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 4px 8px; min-width: 0;
+  background: var(--card); border: 2px solid var(--line); border-bottom-width: 4px; border-bottom-color: var(--line-b); border-radius: 18px;
+}
+.team-p.is-me { border-color: var(--p); border-bottom-color: var(--pd); background: var(--pl); }
+.team-p .av { width: 34px; height: 34px; font-size: 16px; }
+.team-p b { font: 900 14px/1 var(--f); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-p small { font-size: 11px; color: var(--muted); font-weight: 800; }
+.team-ics { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; min-height: 22px; align-items: center; }
+.team-ics i { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: var(--kl); color: var(--kt); }
+.team-ics i.ok { background: var(--green-l); color: var(--green-t); }
+.team-ics .ic { width: 14px; height: 14px; stroke-width: 2.6; }
+
+/* giorni: un blocco per giorno */
+.tdays { display: grid; gap: 10px; }
+.tday {
+  padding: 10px; background: var(--card); border: 2px solid var(--line); border-bottom-width: 4px; border-bottom-color: var(--line-b); border-radius: 20px;
+}
+.tday-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; }
+.tday-name { font: 900 16px/1 var(--f); }
+.tday-name span { color: var(--muted); }
+.tday-tag { padding: 4px 8px; border-radius: 999px; background: var(--brand); color: #fff; font: 900 11px/1 var(--f); text-transform: uppercase; letter-spacing: 0.05em; }
+.tday-tag.tday-soon { background: var(--brand-l); color: var(--brand-t); }
+.tday.is-today { border-color: var(--brand); border-bottom-color: var(--brand-d); }
+.tday.is-past { opacity: 0.7; }
+.tday.is-free { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-style: dashed; border-bottom-width: 2px; background: transparent; }
+.tday.is-free small { margin-left: auto; color: var(--muted); font-weight: 800; font-size: 13px; }
+
+/* riga del turno */
+.tday .task { padding: 8px; border-radius: 14px; }
+.tday .task + .task { margin-top: 6px; }
+.task .task-ic { background: var(--kl); color: var(--kt); }
+.task.is-mine { background: var(--pl); box-shadow: inset 4px 0 0 var(--p); }
+.task.is-mine .task-ic { background: var(--k); color: #fff; box-shadow: 0 3px 0 var(--kd); }
+.task-kind { font-weight: 900; color: var(--kt); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+.task.is-done .task-who { text-decoration: none; color: var(--muted); }
+.task.is-done .task-ic { background: var(--green-l); color: var(--green-t); box-shadow: none; }
+.task.is-late { box-shadow: inset 4px 0 0 var(--red); }
+.note-late { color: var(--red-t); font-weight: 900; }
+
+/* stato "Fatto" scritto, non solo un'icona */
+.pill {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px;
+  border-radius: 999px; font: 900 13px/1 var(--f); border: 0;
+}
+.pill .ic { width: 16px; height: 16px; stroke-width: 3; }
+.pill-done { background: var(--green-l); color: var(--green-t); box-shadow: inset 0 0 0 2px var(--green); }
+.pill-done.is-static { box-shadow: none; }
+button.pill-done:active { transform: scale(0.95); }

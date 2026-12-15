@@ -225,21 +225,28 @@
     const today = todayUtc();
     const mine = task.who === me();
     const swap = pendingSwap(task.id);
-    let action = '';
+    let action = '', status = '';
     if (d) {
-      action = `<button class="act act-done" data-done="${task.id}" type="button" aria-pressed="true" aria-label="Fatto, tocca per annullare">${icon('check')}</button>`;
+      // "Fatto" lo può togliere solo chi l'ha segnato
+      action = d.by === me()
+        ? `<button class="pill pill-done" data-done="${task.id}" type="button" aria-pressed="true" title="Tocca per annullare">${icon('check')}<span>Fatto</span></button>`
+        : `<span class="pill pill-done is-static">${icon('check')}<span>Fatto</span></span>`;
     } else if (task.t <= today) {
+      if (task.t < today) status = 'late';
       action = `<button class="act ${mine ? 'act-primary' : ''}" data-done="${task.id}" type="button" aria-pressed="false">${icon('check')}<span>Fatto</span></button>`;
     } else if (mine && !swap) {
       action = `<button class="act act-ghost" data-askswap="${task.id}" type="button">${icon('swap')}<span>Cambio</span></button>`;
     } else if (mine && swap) {
       action = `<button class="act act-ghost is-on" data-cancelswap="${swap.id}" type="button" title="Tocca per annullare">${icon('clock')}<span>Chiesto</span></button>`;
+    } else if (swap) {
+      action = `<button class="act act-blue" data-accept="${swap.id}" type="button">${icon('swap')}<span>Lo faccio io</span></button>`;
     }
     const notes = [];
-    if (d) notes.push(`fatto ${d.by !== task.who ? `(segnato da ${nick(d.by)}) ` : ''}· ${ago(d.at)}`);
+    if (status === 'late') notes.push('<span class="note-late">Non ancora fatto</span>');
+    if (d) notes.push(`${d.by !== task.who ? `segnato da ${nick(d.by)} · ` : ''}${ago(d.at)}`);
     if (task.orig !== task.who) notes.push(`al posto di ${nick(task.orig)}`);
     if (swap && !mine) notes.push(`${nick(swap.author)} cerca un cambio`);
-    return `<div class="task p-${task.who} ${d ? 'is-done' : ''} ${mine ? 'is-mine' : ''}">
+    return `<div class="task k-${task.kind} p-${task.who} ${d ? 'is-done' : ''} ${mine ? 'is-mine' : ''} ${status === 'late' ? 'is-late' : ''}">
       <span class="task-ic">${icon(k.icon)}</span>
       <div class="task-body">
         <div class="task-kind">${k.label}${opts.showDay ? ` · ${dayLabel(task.t)}` : ''}</div>
@@ -249,6 +256,7 @@
       ${action}
     </div>`;
   }
+
 
   function nextTaskFor(id) {
     const t0 = todayUtc();
@@ -508,35 +516,60 @@
     const w = weekShown;
     const today = todayUtc();
     const id = me();
+    const curW = weekOf(today);
+    const weekName = w === curW ? 'Questa settimana' : w === curW + 1 ? 'Settimana prossima' : w === curW - 1 ? 'Settimana scorsa' : `Settimana del ${dnum(mondayOf(w))} ${MONTHS_LONG[new Date(mondayOf(w)).getUTCMonth()].slice(0, 3)}`;
+
+    // chi fa cosa in questa settimana
+    const per = Object.fromEntries(IDS.map(p => [p, []]));
+    for (let i = 0; i < 7; i++) tasksOn(mondayOf(w) + i * DAY).forEach(x => per[x.who] && per[x.who].push(x));
+    const team = `<div class="team">${IDS.map(p => {
+      const list = per[p];
+      const done = list.filter(x => state.done[x.id]).length;
+      return `<div class="team-p p-${p} ${p === id ? 'is-me' : ''}">
+        ${av(p)}<b>${p === id ? 'Tu' : nick(p)}</b>
+        <span class="team-ics">${list.length ? list.map(x => `<i class="k-${x.kind} ${state.done[x.id] ? 'ok' : ''}" title="${KINDS[x.kind].label} · ${DOW_LONG[dowOf(x.t)]}">${icon(state.done[x.id] ? 'check' : KINDS[x.kind].icon)}</i>`).join('') : '<small>libero</small>'}</span>
+        ${list.length ? `<small>${done}/${list.length} fatti</small>` : ''}
+      </div>`;
+    }).join('')}</div>`;
+
     let days = '';
     for (let i = 0; i < 7; i++) {
       const t = mondayOf(w) + i * DAY;
       let tasks = tasksOn(t);
+      const all = tasks.length;
       if (onlyMine) tasks = tasks.filter(x => x.who === id);
-      days += `<div class="day ${t === today ? 'is-today' : ''} ${t < today ? 'is-past' : ''}">
-        <div class="day-lbl"><b>${DOW[i]}</b><span>${dnum(t)}</span></div>
-        <div class="day-tasks">${tasks.length ? tasks.map(x => taskHtml(x)).join('') : `<div class="free">${(i === 0 || i === 6) ? 'Libero' : 'Niente per te'}</div>`}</div>
-      </div>`;
+      const tag = t === today ? '<span class="tday-tag">Oggi</span>' : t === today + DAY ? '<span class="tday-tag tday-soon">Domani</span>' : '';
+      const name = `${cap(DOW_LONG[i])} <span>${dnum(t)}</span>`;
+      if (!tasks.length) {
+        days += `<div class="tday is-free ${t < today ? 'is-past' : ''}"><b class="tday-name">${name}</b>${tag}<small>${all ? 'Niente per te' : 'Nessun turno'}</small></div>`;
+        continue;
+      }
+      days += `<section class="tday ${t === today ? 'is-today' : ''} ${t < today ? 'is-past' : ''}">
+        <header class="tday-head"><b class="tday-name">${name}</b>${tag}</header>
+        ${tasks.map(x => taskHtml(x)).join('')}
+      </section>`;
     }
-    const isNow = w === weekOf(today);
+    const isNow = w === curW;
     return `<div class="screen">
       <h1 class="h1">Turni</h1>
       <div class="week-nav">
         <button class="round-btn" data-week="-1" type="button" aria-label="Settimana prima">${icon('left')}</button>
-        <div class="lbl"><b>Settimana ${rotOf(w) + 1}</b><span>${weekRange(w)}</span></div>
+        <div class="lbl"><b>${weekName}</b><span>${weekRange(w)} · giro ${rotOf(w) + 1} di 4</span></div>
         <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
       </div>
+      ${isNow ? '' : '<button class="back-today" data-week="0" type="button">Torna a questa settimana</button>'}
+      ${team}
       <div class="seg" role="group" aria-label="Filtro">
         <button type="button" data-mine="0" class="${!onlyMine ? 'on' : ''}" aria-pressed="${!onlyMine}">Tutti</button>
         <button type="button" data-mine="1" class="${onlyMine ? 'on' : ''}" aria-pressed="${onlyMine}">Solo i miei</button>
-        ${isNow ? '' : '<button type="button" data-week="0" class="seg-today">Oggi</button>'}
       </div>
-      <div class="card days">${days}</div>
+      <div class="tdays">${days}</div>
 
-      <h2 class="section-title">Le regole</h2>
+      <h2 class="section-title">Come funziona</h2>
       <div class="card legend">
         ${Object.values(KINDS).map(k => `<div class="rule">${icon(k.icon)}<p><b>${k.label}</b>${k.help}</p></div>`).join('')}
-        <div class="rule">${icon('swap')}<p><b>Cambi turno</b>Premi “Cambio” su un tuo turno futuro: compare in Bacheca e chi lo prende preme “Lo faccio io”.</p></div>
+        <div class="rule">${icon('check')}<p><b>Fatto</b>Quando hai pulito premi “Fatto”. Solo chi l'ha segnato può toglierlo.</p></div>
+        <div class="rule">${icon('swap')}<p><b>Cambi turno</b>Premi “Cambio” su un tuo turno futuro: chi lo prende preme “Lo faccio io”.</p></div>
         <div class="rule">${icon('alert')}<p><b>Bagno saltato</b>Chi salta il bagno fa la scopa del giovedì.</p></div>
       </div>
     </div>`;
@@ -927,6 +960,7 @@
     if (d.done) {
       const task = findTask(d.done);
       if (state.done[d.done]) {
+        if (state.done[d.done].by !== me()) { toast(`L'ha segnato ${nick(state.done[d.done].by)}: solo lui può toglierlo`, 'lock'); return; }
         setPath(`done/${d.done}`, null);
         toast('Ok, segnato come non fatto', 'x');
       } else if (task) {
@@ -946,6 +980,8 @@
       return;
     }
     if (d.cancelswap) {
+      const p = state.posts[d.cancelswap];
+      if (!p || p.author !== me() || p.acceptedBy) return;
       setPath(`posts/${d.cancelswap}`, null);
       toast('Richiesta annullata', 'x');
       return;
@@ -953,8 +989,10 @@
     if (d.accept) {
       const p = state.posts[d.accept];
       if (!p || p.acceptedBy) return;
+      if (p.author === me() || (state.swaps || {})[p.taskId]) return;
       setPath(`swaps/${p.taskId}`, { from: p.author, to: me(), at: Date.now() });
-      setPath(`posts/${d.accept}`, { ...p, acceptedBy: me(), acceptedAt: Date.now() });
+      setPath(`posts/${d.accept}/acceptedAt`, Date.now());
+      setPath(`posts/${d.accept}/acceptedBy`, me());
       toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap');
       return;
     }
@@ -965,7 +1003,9 @@
     }
     if (d.solve) {
       const p = state.posts[d.solve];
-      setPath(`posts/${d.solve}`, { ...p, solvedBy: me(), solvedAt: Date.now() });
+      if (!p || p.solvedBy) return;
+      setPath(`posts/${d.solve}/solvedAt`, Date.now());
+      setPath(`posts/${d.solve}/solvedBy`, me());
       toast(`Grazie per ${p.item.toLowerCase()}`, 'cart');
       return;
     }
@@ -977,20 +1017,21 @@
     if (d.unsolve) {
       const p = state.posts[d.unsolve];
       if (!p) return;
-      const { solvedBy, solvedAt, ...rest } = p;
+      if (p.solvedBy !== me()) return;
       // se nel frattempo qualcuno l'ha già risegnalata, non creo un doppione
       const twin = openMisses().find(m => m.item.toLowerCase() === p.item.toLowerCase());
-      setPath(`posts/${d.unsolve}`, twin ? null : rest);
+      if (twin && p.author === me()) setPath(`posts/${d.unsolve}`, null);
+      else { setPath(`posts/${d.unsolve}/solvedAt`, null); setPath(`posts/${d.unsolve}/solvedBy`, null); }
       toast(`${p.item}: di nuovo da comprare`, 'cart');
       return;
     }
     if (d.delmiss) {
       const p = state.posts[d.delmiss];
-      if (p && confirm(`Togliere “${p.item}” dalla lista?`)) setPath(`posts/${d.delmiss}`, null);
+      if (p && p.author === me() && confirm(`Togliere “${p.item}” dalla lista?`)) setPath(`posts/${d.delmiss}`, null);
       return;
     }
     if (d.del) {
-      if (confirm('Eliminare questo post?')) setPath(`posts/${d.del}`, null);
+      if (state.posts[d.del]?.author === me() && confirm('Eliminare questo post?')) setPath(`posts/${d.del}`, null);
     }
   });
 
