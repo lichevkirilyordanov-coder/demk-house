@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>DEMK house</title>
+  <rect width="512" height="512" fill="#111827"/>
+  <g fill="none" stroke="#7fd3ff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M86 200 256 108l170 92" stroke-width="26"/>
+  </g>
+  <rect x="352" y="104" width="34" height="62" rx="8" fill="#7fd3ff"/>
+  <rect x="70" y="236" width="86" height="96" rx="20" fill="#c87400"/><rect x="70" y="228" width="86" height="96" rx="20" fill="#ff9600"/><rect x="166" y="236" width="86" height="96" rx="20" fill="#46a302"/><rect x="166" y="228" width="86" height="96" rx="20" fill="#58cc02"/><rect x="262" y="236" width="86" height="96" rx="20" fill="#8646d0"/><rect x="262" y="228" width="86" height="96" rx="20" fill="#b66dff"/><rect x="358" y="236" width="86" height="96" rx="20" fill="#1d3f99"/><rect x="358" y="228" width="86" height="96" rx="20" fill="#2f5fd0"/>
+  <g fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M95 252v52h11a26 26 0 0 0 0-52z"/><path d="M226 252h-33v52h33M193 278h27"/><path d="M282 304v-52l23 30 23-30v52"/><path d="M385 252v52M419 252l-28 28M398 273l22 31"/>
+  </g>
+  <g fill="none" stroke="#7fd3ff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M165 370v50M165 402q0-16 14-16t14 16v18"/>
+    <circle cx="219" cy="403" r="16"/>
+    <path d="M247 388v17q0 15 13 15t13-15v-17v32"/>
+    <path d="M311 392q-4-6-12-6-12 0-12 9 0 8 12 9 12 1 12 9 0 9-12 9-9 0-13-7"/>
+    <path d="M326 404h29q0-18-15-18-16 0-16 17t16 17q9 0 13-6"/>
+  </g>
+</svg>

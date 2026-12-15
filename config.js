@@ -31,11 +31,11 @@ window.CASA_EVENTS = [
     id: 'avengers-doomsday',
     active: true,
     titolo: 'Avengers: Doomsday',
-    sottotitolo: 'Al cinema dal 16 dicembre',
-    countdownTo: '2026-12-16T00:00:00',
+    sottotitolo: 'Casa DEMK al cinema · 16 dic, ore 22:40',
+    countdownTo: '2026-12-16T22:40:00', // ora italiana: inizio del film
     logo: 'img/evento-avengers-doomsday.png',
     tapImage: 'img/evento-avengers-tocco.webp',
-    fineTesto: 'È uscito! Si va al cinema?',
-    nascondiDopoGiorni: 3 // dopo l'uscita il riquadro resta ancora 3 giorni, poi sparisce
+    fineTesto: 'Si parte! Buona visione, casa DEMK',
+    nascondiDopoGiorni: 1 // dopo l'inizio del film il riquadro resta ancora 1 giorno, poi sparisce
   }
 ];

@@ -1,13 +1,17 @@
 {
   "name": "DEMK house",
   "short_name": "DEMK house",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#111827",
   "theme_color": "#111827",
   "icons": [
-    { "src": "img/icona-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "img/icona-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "img/icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "img/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "img/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "img/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
