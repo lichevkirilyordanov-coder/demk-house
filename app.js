@@ -99,7 +99,10 @@
   let fbAuth = null;
   const FB = (window.CASA_CONFIG || {}).firebase || {};
   const FB_ON = !!(FB.apiKey && FB.databaseURL);
-  const emailOf = id => `${id}@${(window.CASA_CONFIG || {}).emailDomain || 'demk.house'}`;
+  // nome dell'account Firebase di ognuno (Marco è "mark", Enrico è "leryn")
+  const ACCOUNT = Object.assign({ marco: 'mark', enrico: 'leryn' }, (window.CASA_CONFIG || {}).account);
+  const emailOf = id => `${ACCOUNT[id] || id}@${(window.CASA_CONFIG || {}).emailDomain || 'demk.house'}`;
+  const idOfEmail = email => { const n = String(email).split('@')[0]; return Object.keys(ACCOUNT).find(k => ACCOUNT[k] === n) || n; };
   try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
 
   function setPath(path, value) {
@@ -129,7 +132,7 @@
             if (me()) { localStorage.removeItem(LS_ME); render(); }
             return;
           }
-          const id = user.email.split('@')[0];
+          const id = idOfEmail(user.email);
           if (PEOPLE[id] && me() !== id) localStorage.setItem(LS_ME, id);
           db = firebase.database();
           ref = db.ref('casa');
