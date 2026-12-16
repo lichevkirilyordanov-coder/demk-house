@@ -464,13 +464,22 @@
     $('#sheet').dataset.locked = '0';
     const d = new Date(); d.setDate(d.getDate() + 1);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    openSheet(`<div class="sheet-head"><button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button><h2 id="sheetTitle">Nuovo evento</h2><span style="width:40px"></span></div>
+    const isoOf = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    const t0 = new Date();
+    const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
+    const dayChips = [['Oggi', isoOf(t0)], ['Domani', iso], ['Sabato', isoOf(sat)]];
+    openSheet(`${sheetHead('Organizza un evento', true)}
       <form class="evt-form" data-form="evento">
-        <label class="field"><span>Cosa si fa?</span><input class="input" name="titolo" maxlength="60" required placeholder="Es. Cena, cinema, festa"></label>
+        <label class="field"><span>Cosa si fa?</span><input class="input" name="titolo" maxlength="60" required placeholder="Es. Cena tutti insieme"></label>
+        <div class="chips">${['Cena insieme', 'Serata film', 'Festa', 'Pulizia grossa', 'Partita'].map(t => `<button class="chip" data-fill="titolo" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+        <div class="field"><span>Quando?</span>
+          <div class="chips">${dayChips.map(([l, v]) => `<button class="chip ${v === iso ? 'on' : ''}" data-fill="giorno" data-val="${v}" type="button">${l}</button>`).join('')}</div>
+        </div>
         <div class="field-row">
           <label class="field"><span>Giorno</span><input class="input" name="giorno" type="date" required value="${iso}"></label>
           <label class="field"><span>Ora (se c'è)</span><input class="input" name="ora" type="time"></label>
         </div>
+        <div class="chips">${['19:30', '20:30', '21:30', '22:30'].map(t => `<button class="chip" data-fill="ora" data-val="${t}" type="button">${t}</button>`).join('')}</div>
         <label class="field"><span>Note (se vuoi)</span><input class="input" name="nota" maxlength="140" placeholder="Es. Porta il vino"></label>
         <p class="login-err" id="evtErr" role="alert"></p>
         <button class="btn btn-purple btn-block" type="submit">${icon('send')}Pubblica l'evento</button>
@@ -484,6 +493,7 @@
   const cdParts = ms => { const x = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(x / 86400), Math.floor(x / 3600) % 24, Math.floor(x / 60) % 60, x % 60]; };
   const calm = () => document.documentElement.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const digits = str => [...str].map(c => `<i class="cd-d" data-d="${c}"><span>${c}</span></i>`).join('');
+  const preloaded = {}; // l'immagine della scena si carica subito, così il tocco parte senza attese
   function eventsHtml() {
     const list = (window.CASA_EVENTS || []).filter(e => e && e.active !== false && e.countdownTo
       && Date.now() < Date.parse(e.countdownTo) + (e.nascondiDopoGiorni ?? 3) * 864e5);
@@ -499,6 +509,7 @@
         <span class="evt-dust" aria-hidden="true">${'<i></i>'.repeat(10)}</span>
         <span class="evt-brand">${head}${ev.sottotitolo ? `<span class="evt-sub">${esc(ev.sottotitolo)}</span>` : ''}</span>
         ${timer}`;
+      if (ev.tapImage && !preloaded[ev.tapImage]) { const im = new Image(); im.src = ev.tapImage; preloaded[ev.tapImage] = im; }
       return ev.tapImage
         ? `<button class="evt" data-tap="${esc(ev.tapImage)}" type="button" aria-label="${esc(ev.titolo)}: tocca per la sorpresa">${inner}</button>`
         : `<div class="evt" role="group" aria-label="${esc(ev.titolo)}">${inner}</div>`;
@@ -523,19 +534,109 @@
     });
   }, 1000);
   // al tocco: l'immagine nasce dalla card e riempie lo schermo
+  // Tocco sul riquadro evento: la stessa scena del Fanta (circa 7 secondi).
+  // Buio e nebbia verde → il personaggio sale come sagoma e si illumina → gli occhi si accendono →
+  // la scena si avvicina alla mano con scariche verdi → si dissolve in fumo. Un tocco la chiude.
+  const TAP_SPOTS = { eyes: [[39.2, 27.2], [57.9, 26]], hand: [78, 43] };
+  const BOLT = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="10,80 24,62 18,55 34,38 28,30 46,14"/><polyline points="88,76 74,64 82,52 64,44 70,32 54,22"/><polyline points="50,96 44,78 56,70 46,56 58,46 50,34"/></svg>';
   function openTap(btn, src) {
-    const r = btn.getBoundingClientRect();
-    const o = document.createElement('div');
-    o.className = 'tap-full';
-    o.innerHTML = `<img src="${esc(src)}" alt=""><button class="x-btn tap-x" type="button" aria-label="Chiudi">${icon('x')}</button>`;
-    o.style.setProperty('--x', `${r.left + r.width / 2}px`);
-    o.style.setProperty('--y', `${r.top + r.height / 2}px`);
-    document.body.appendChild(o);
-    requestAnimationFrame(() => o.classList.add('open'));
-    const close = () => { o.classList.remove('open'); setTimeout(() => o.remove(), 400); btn.focus({ preventScroll: true }); };
-    o.addEventListener('click', close);
-    o.querySelector('button').focus();
-    o.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    if (document.querySelector('.burst')) return;
+    const ov = document.createElement('div');
+    ov.className = 'burst';
+    ov.setAttribute('aria-hidden', 'true');
+    let abs = src; try { abs = new URL(src, location.href).href; } catch (_) {}
+    ov.style.setProperty('--burst-mask', `url("${String(abs).replace(/["\\()]/g, '')}")`);
+    const s = esc(src);
+    const eyes = TAP_SPOTS.eyes.map(([x, y]) => `<span class="burst-eye" style="left:${x}%;top:${y}%"></span>`).join('');
+    const [hx, hy] = TAP_SPOTS.hand;
+    let puffs = '';
+    for (let k = 0; k < 9; k++) puffs += `<span class="burst-puff" style="left:${12 + (k * 37) % 76}%;top:${18 + (k * 23) % 60}%"></span>`;
+    ov.innerHTML = '<span class="burst-dark"></span><span class="burst-light"></span>'
+      + '<span class="burst-mist burst-mist-a"></span><span class="burst-mist burst-mist-b"></span>'
+      + `<span class="burst-cam" style="transform-origin:${hx}% ${hy}%"><span class="burst-fig">`
+      + `<img class="burst-aura" alt="" src="${s}"><img class="burst-img" alt="" src="${s}"><span class="burst-tint"></span>`
+      + `<img class="burst-shadow" alt="" src="${s}">${eyes}`
+      + `<span class="burst-energy" style="left:${hx}%;top:${hy}%">${BOLT}</span><span class="burst-energy burst-energy-b" style="left:${hx}%;top:${hy}%">${BOLT}</span>`
+      + `<span class="burst-handglow" style="left:${hx}%;top:${hy}%"></span>`
+      + `<img class="burst-smoke" alt="" src="${s}"><img class="burst-smoke burst-smoke-b" alt="" src="${s}">`
+      + `</span></span><span class="burst-puffs">${puffs}</span><span class="burst-vignette"></span>`;
+    document.body.appendChild(ov);
+    btn.classList.add('is-bursting');
+    let ended = false;
+    const end = () => { if (ended) return; ended = true; ov.remove(); btn.classList.remove('is-bursting'); };
+    const q = sel => ov.querySelector(sel);
+    if (calm() || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      q('.burst-shadow').style.opacity = 0;
+      ov.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 2400, easing: 'ease' }).onfinish = end;
+      ov.addEventListener('click', end);
+      return;
+    }
+    const D = 7200;
+    const t = ms => Math.min(1, Math.max(0, ms / D));
+    const play = (el, frames) => el && el.animate(frames.map(([ms, pr, e]) => Object.assign({ offset: t(ms), easing: e || 'ease-in-out' }, pr)), { duration: D, fill: 'both', easing: 'linear' });
+    const SLOW = 'cubic-bezier(.22, .9, .3, 1)';
+    // 1) buio e nebbia
+    play(q('.burst-dark'), [[0, { opacity: 0 }], [700, { opacity: 1 }], [6500, { opacity: 1 }], [D, { opacity: 0 }]]);
+    play(q('.burst-light'), [[0, { opacity: 0 }], [900, { opacity: 0 }], [2600, { opacity: 1 }], [5600, { opacity: 1 }], [D, { opacity: 0 }]]);
+    ov.querySelectorAll('.burst-mist').forEach((m, k) => play(m, [
+      [0, { opacity: 0, transform: `translate(${k ? 6 : -6}%, 30%) scale(1)` }],
+      [1800, { opacity: 0.95, transform: `translate(${k ? 2 : -2}%, 6%) scale(1.06)` }],
+      [5400, { opacity: 0.8, transform: `translate(${k ? -5 : 5}%, -6%) scale(1.14)` }],
+      [D, { opacity: 0, transform: `translate(${k ? -8 : 8}%, -16%) scale(1.2)` }]
+    ]));
+    // 2) sale dall'ombra, poi si illumina
+    play(q('.burst-fig'), [
+      [0, { transform: 'translateY(38%)', opacity: 0 }, SLOW], [500, { transform: 'translateY(34%)', opacity: 1 }, SLOW],
+      [2400, { transform: 'translateY(0)', opacity: 1 }], [5400, { transform: 'translateY(-1%)', opacity: 1 }, 'ease-in'],
+      [D, { transform: 'translateY(-9%)', opacity: 0 }]
+    ]);
+    play(q('.burst-shadow'), [[0, { opacity: 1 }], [1700, { opacity: 1 }, 'ease-out'], [2900, { opacity: 0 }], [D, { opacity: 0 }]]);
+    play(q('.burst-aura'), [[0, { opacity: 0 }], [600, { opacity: 0.9 }], [1600, { opacity: 0.6 }], [2400, { opacity: 1 }], [3000, { opacity: 0.55 }],
+      [3800, { opacity: 0.85 }], [4600, { opacity: 0.6 }], [5400, { opacity: 0.9 }], [D, { opacity: 0 }]]);
+    play(q('.burst-tint'), [[0, { opacity: 0.9 }], [2600, { opacity: 0.55 }], [3400, { opacity: 0.3 }], [5400, { opacity: 0.4 }], [D, { opacity: 0.9 }]]);
+    // 3) gli occhi si accendono
+    ov.querySelectorAll('.burst-eye').forEach(e => play(e, [
+      [0, { opacity: 0, transform: 'translate(-50%, -50%) scale(.3)' }],
+      [2700, { opacity: 0, transform: 'translate(-50%, -50%) scale(.3)' }, 'cubic-bezier(.2, 1.6, .4, 1)'],
+      [3000, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.25)' }], [3250, { opacity: 0.7, transform: 'translate(-50%, -50%) scale(.95)' }],
+      [3450, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.05)' }], [5300, { opacity: 0.85, transform: 'translate(-50%, -50%) scale(1)' }],
+      [6200, { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)' }], [D, { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)' }]
+    ]));
+    // 4) ci si avvicina alla mano, scariche fra le dita
+    play(q('.burst-cam'), [[0, { transform: 'scale(1)' }], [3400, { transform: 'scale(1)' }, 'cubic-bezier(.45, 0, .2, 1)'],
+      [5300, { transform: 'scale(1.55)' }, 'ease-in-out'], [D, { transform: 'scale(1.7)' }]]);
+    play(q('.burst-handglow'), [
+      [0, { opacity: 0, transform: 'translate(-50%, -50%) scale(.4)' }], [3600, { opacity: 0, transform: 'translate(-50%, -50%) scale(.4)' }],
+      [4300, { opacity: 0.9, transform: 'translate(-50%, -50%) scale(1)' }], [4700, { opacity: 0.6, transform: 'translate(-50%, -50%) scale(.85)' }],
+      [5200, { opacity: 1, transform: 'translate(-50%, -50%) scale(1.1)' }], [5900, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.4)' }],
+      [D, { opacity: 0, transform: 'translate(-50%, -50%) scale(1.4)' }]
+    ]);
+    ov.querySelectorAll('.burst-energy').forEach((el, k) => {
+      const fr = [[0, { opacity: 0, transform: `translate(-50%, -50%) rotate(${k * 40}deg)` }], [3800, { opacity: 0, transform: `translate(-50%, -50%) rotate(${k * 40}deg)` }]];
+      for (let i = 0; i < 12; i++) fr.push([3900 + i * 140 + k * 70, { opacity: i % 2 ? 0.15 : 1, transform: `translate(-50%, -50%) rotate(${k * 40 + (i % 3) * 25 - 20}deg) scale(${i % 2 ? 0.9 : 1.08})` }, 'steps(1)']);
+      fr.push([5700, { opacity: 0, transform: `translate(-50%, -50%) rotate(${k * 40}deg)` }], [D, { opacity: 0, transform: `translate(-50%, -50%) rotate(${k * 40}deg)` }]);
+      play(el, fr);
+    });
+    // 5) si dissolve in fumo verde
+    play(q('.burst-img'), [[0, { opacity: 1 }], [5500, { opacity: 1 }, 'ease-in'], [6700, { opacity: 0 }], [D, { opacity: 0 }]]);
+    ov.querySelectorAll('.burst-smoke').forEach((el, k) => play(el, [
+      [0, { opacity: 0, transform: 'translate(0, 0) scale(1)' }], [5300, { opacity: 0, transform: 'translate(0, 0) scale(1)' }, 'ease-out'],
+      [5900, { opacity: 0.7, transform: `translate(${k ? 2 : -2}%, -3%) scale(1.03)` }, 'ease-in'],
+      [D, { opacity: 0, transform: `translate(${k ? 6 : -6}%, -18%) scale(${k ? 1.2 : 1.12})` }]
+    ]));
+    ov.querySelectorAll('.burst-puff').forEach((el, k) => play(el, [
+      [0, { opacity: 0, transform: 'translate(-50%, 0) scale(.4)' }], [5300 + k * 60, { opacity: 0, transform: 'translate(-50%, 0) scale(.4)' }, 'ease-out'],
+      [6000 + k * 50, { opacity: 0.6, transform: 'translate(-50%, -60%) scale(1.1)' }, 'ease-in'],
+      [D, { opacity: 0, transform: 'translate(-50%, -190%) scale(1.9)' }]
+    ]));
+    play(q('.burst-vignette'), [[0, { opacity: 0 }], [800, { opacity: 1 }], [6400, { opacity: 1 }], [D, { opacity: 0 }]]);
+    if (navigator.vibrate) try { navigator.vibrate([0, 2900, 40, 1100, 20, 80, 20]); } catch (_) {}
+    const timer = setTimeout(end, D + 60);
+    ov.addEventListener('click', () => {
+      clearTimeout(timer);
+      if (navigator.vibrate) try { navigator.vibrate(0); } catch (_) {}
+      ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: 'ease-out', fill: 'both' }).onfinish = end;
+    }, { once: true });
   }
 
   // ---------- Turni ----------
@@ -643,12 +744,10 @@
   // ---------- Spesa ----------
   function quickGrid() {
     const open = openMisses().map(m => m.item.toLowerCase());
-    return `<div class="quick-grid">${ITEMS.map(([n, ic]) =>
-      `<button class="quick ${open.includes(n.toLowerCase()) ? 'is-open' : ''}" data-miss="${esc(n)}" type="button">${icon(ic)}<span>${n}</span></button>`).join('')}</div>
-      <form class="custom-row" data-form="miss">
-        <input class="input" name="item" maxlength="40" placeholder="Altro… (es. latte)" aria-label="Cosa manca">
-        <button class="btn btn-alert" type="submit">Manca</button>
-      </form>`;
+    return `<div class="quick-grid">${ITEMS.map(([n, ic]) => {
+      const on = open.includes(n.toLowerCase());
+      return `<button class="quick ${on ? 'is-open' : ''}" data-miss="${esc(n)}" type="button" aria-label="${n}${on ? ', già in lista: tocca per +1' : ''}">${icon(ic)}<span>${n}</span>${on ? '<em>in lista</em>' : ''}</button>`;
+    }).join('')}</div>`;
   }
   function missHtml(m) {
     const plus = Object.keys(m.plus || {}).length;
@@ -669,9 +768,8 @@
     return `<div class="screen">
       <h1 class="h1">Spesa</h1>
       <p class="sub">Chi compra una cosa preme “Preso”.</p>
-      ${open.length ? open.map(missHtml).join('') : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
-      <h2 class="section-title">Segnala al volo</h2>
-      ${quickGrid()}
+      <button class="big-add" data-new="manca" type="button"><span class="new-ic">${icon('plus')}</span><span><b>Manca qualcosa?</b><small>Aggiungilo alla lista della casa</small></span></button>
+      ${open.length ? `<h2 class="section-title">Da comprare <span class="count">${open.length}</span></h2>${open.map(missHtml).join('')}` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
       ${solved.length ? `<h2 class="section-title">Comprati di recente</h2>${solved.map(missHtml).join('')}` : ''}
     </div>`;
   }
@@ -909,6 +1007,9 @@
     screen = 'oggi';
     document.body.classList.add('unboxing');
     render();
+    // solo questa prima pagina si "spacchetta": se poi la pagina si ridisegna
+    // (arrivano i dati, si apre il "+"), i blocchi non ripartono da capo
+    $('#view .screen')?.classList.add('unbox-in');
     window.scrollTo({ top: 0 });
     setTimeout(() => document.body.classList.remove('unboxing'), calm() ? 0 : 2400);
   }
@@ -975,15 +1076,34 @@
     if (!$('#menu').hidden && !e.target.closest('#menu, #meChip')) closeMenu();
   });
 
+  // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
+  function sheetHead(title, back) {
+    return `<div class="sheet-head">${back ? `<button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button>` : ''}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>`;
+  }
   function openNewSheet() {
     $('#sheet').dataset.locked = '0';
-    openSheet(`<div class="sheet-head"><h2 id="sheetTitle">Cosa vuoi fare?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
-      <div class="new-list">
-        <button class="new-opt new-red" data-new="manca" type="button"><span class="new-ic">${icon('alert')}</span><span><b>Manca qualcosa</b><small>Carta igienica, olio, Scottex…</small></span>${icon('right')}</button>
-        <button class="new-opt new-blue" data-new="post" type="button"><span class="new-ic">${icon('chat')}</span><span><b>Scrivi alla casa</b><small>Un avviso o un messaggio in Bacheca</small></span>${icon('right')}</button>
-        <button class="new-opt new-purple" data-new="evento" type="button"><span class="new-ic">${icon('calendario')}</span><span><b>Organizza un evento</b><small>Cena, cinema, festa: chi c'è?</small></span>${icon('right')}</button>
-        <button class="new-opt new-yellow" data-new="cambio" type="button"><span class="new-ic">${icon('swap')}</span><span><b>Chiedi un cambio turno</b><small>Qualcuno pulisce al posto tuo</small></span>${icon('right')}</button>
+    const n = openMisses().length;
+    const tile = (k, cls, ic, t, sub) => `<button class="new-tile ${cls}" data-new="${k}" type="button"><span class="new-tile-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`;
+    openSheet(`${sheetHead(`Ciao ${nick(me())}, che si fa?`)}
+      <div class="new-grid">
+        ${tile('manca', 'nt-red', 'cart', 'Manca qualcosa', n ? `${n} in lista` : 'Carta, olio, Scottex…')}
+        ${tile('post', 'nt-blue', 'chat', 'Scrivi alla casa', 'Un avviso in Bacheca')}
+        ${tile('evento', 'nt-purple', 'calendario', 'Organizza', 'Cena, cinema, festa')}
+        ${tile('cambio', 'nt-yellow', 'swap', 'Cambio turno', 'Qualcuno pulisce per te')}
       </div>`);
+  }
+  // Scrivi alla casa: un foglio vero, con qualche idea pronta
+  const POST_IDEAS = ['Stasera cena insieme?', 'Ospiti in arrivo', 'È arrivato un pacco', 'Chi ha visto le chiavi?', 'Bolletta da pagare'];
+  function openPostSheet() {
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead('Scrivi alla casa', true)}
+      <form class="sheet-form" data-form="post">
+        <div class="chips">${POST_IDEAS.map(t => `<button class="chip" data-fill="text" data-val="${esc(t)}" type="button">${esc(t)}</button>`).join('')}</div>
+        <textarea class="textarea" name="text" maxlength="500" rows="4" placeholder="Scrivi qui…" aria-label="Messaggio per la casa"></textarea>
+        <p class="field-help"><span data-count>0</span>/500 · lo vedono tutti in Bacheca</p>
+        <button class="btn btn-block" type="submit">${icon('send')}Pubblica</button>
+      </form>`);
+    setTimeout(() => $('#sheet textarea')?.focus(), 350);
   }
   function openSwapSheet() {
     const t0 = todayUtc();
@@ -991,16 +1111,23 @@
     for (let i = 0; i < 21 && list.length < 6; i++) {
       tasksOn(t0 + i * DAY).filter(x => x.who === me() && !state.done[x.id]).forEach(x => list.push(x));
     }
-    openSheet(`<div class="sheet-head"><button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button><h2 id="sheetTitle">Quale turno?</h2><span style="width:40px"></span></div>
+    openSheet(`${sheetHead('Quale turno vuoi cambiare?', true)}
+      <p class="sub sheet-sub">Scegli il turno: la richiesta arriva a tutti e chi lo prende preme “Lo faccio io”.</p>
       <div class="new-list">${list.length ? list.map(x => {
         const pend = pendingSwap(x.id);
-        return `<button class="new-opt ${pend ? 'is-pending' : ''}" ${pend ? 'disabled' : `data-askswap="${x.id}"`} type="button"><span class="new-ic p-${x.who}">${icon(KINDS[x.kind].icon)}</span><span><b>${KINDS[x.kind].label}</b><small>${cap(DOW_LONG[dowOf(x.t)])} ${fmt(x.t)}${pend ? ' · già chiesto' : ''}</small></span>${pend ? icon('clock') : icon('swap')}</button>`;
+        return `<button class="new-opt ${pend ? 'is-pending' : ''}" ${pend ? 'disabled' : `data-askswap="${x.id}"`} type="button"><span class="new-ic k-${x.kind} kind-ic">${icon(KINDS[x.kind].icon)}</span><span><b>${KINDS[x.kind].label}</b><small>${cap(DOW_LONG[dowOf(x.t)])} ${fmt(x.t)}${pend ? ' · già chiesto' : ''}</small></span>${pend ? icon('clock') : icon('swap')}</button>`;
       }).join('') : '<p class="sub">Non hai turni nelle prossime tre settimane.</p>'}</div>`);
   }
 
   function openMissSheet() {
     $('#sheet').dataset.locked = '0';
-    openSheet(`<div class="sheet-head"><h2 id="sheetTitle">Cosa manca?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>${quickGrid()}`);
+    openSheet(`${sheetHead('Cosa manca?', true)}
+      <form class="custom-row custom-top" data-form="miss">
+        <input class="input" name="item" maxlength="40" placeholder="Scrivi cosa manca…" aria-label="Cosa manca" autocomplete="off">
+        <button class="btn btn-alert" type="submit">${icon('plus')}Aggiungi</button>
+      </form>
+      <p class="field-help">Oppure tocca una cosa qui sotto</p>
+      ${quickGrid(true)}`);
   }
 
   // ---------- Azioni ----------
@@ -1024,10 +1151,15 @@
       return;
     }
     if (d.new === 'back') return openNewSheet();
-    if (d.new === 'post') {
-      closeSheet();
-      go('bacheca');
-      setTimeout(() => document.querySelector('[data-form="post"] textarea')?.focus(), 350);
+    if (d.new === 'post') return openPostSheet();
+    if (d.fill) {
+      const f = b.closest('form');
+      const el = f && f.elements[d.fill];
+      if (!el) return;
+      el.value = d.val;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      b.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+      if (d.fill === 'text' || d.fill === 'titolo') el.focus();
       return;
     }
     if (b.id === 'meChip') return toggleMenu();
@@ -1222,10 +1354,16 @@
       f.text.value = '';
       f.text.blur();
       setPath(`posts/${uid()}`, { type: 'post', text: v, author: me(), at: Date.now() });
-      toast('Pubblicato', 'send');
+      toast('Pubblicato in Bacheca', 'send');
+      if (f.closest('#sheet')) { closeSheet(); if (screen !== 'bacheca') go('bacheca'); }
     }
   });
 
+  // contatore dei caratteri nel foglio "Scrivi alla casa"
+  document.addEventListener('input', e => {
+    const c = e.target.form?.querySelector('[data-count]');
+    if (c && e.target.name === 'text') c.textContent = e.target.value.length;
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeSheet(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 

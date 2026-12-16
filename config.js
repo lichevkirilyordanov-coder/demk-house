@@ -11,11 +11,11 @@ window.CASA_CONFIG = {
   // ognuno entra su Firebase come  nome@demk.house  (marco, davide, kiril, enrico)
   emailDomain: 'demk.house',
   firebase: {
-    apiKey: "",
-    authDomain: "",
-    databaseURL: "",
-    projectId: "",
-    appId: ""
+    apiKey: "AIzaSyAXFuyY0V8GR3PWjovn2KVSUpV3e4rmkAg",
+    authDomain: "demk-house.firebaseapp.com",
+    databaseURL: "https://demk-house-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "demk-house",
+    appId: "1:410923055382:web:97eb324052cb9a6e32b837"
   }
 };
 
