@@ -7,7 +7,7 @@
    2. attiva "Realtime Database"
    3. incolla qui sotto la configurazione web del progetto
    ============================================================ */
-window.CASA_CONFIG = {
+self.CASA_CONFIG = {
   // ognuno entra su Firebase come  nome@demk.house  (marco, davide, kiril, enrico)
   emailDomain: 'demk.house',
   firebase: {
@@ -15,8 +15,11 @@ window.CASA_CONFIG = {
     authDomain: "demk-house.firebaseapp.com",
     databaseURL: "https://demk-house-default-rtdb.europe-west1.firebasedatabase.app",
     projectId: "demk-house",
-    appId: "1:410923055382:web:97eb324052cb9a6e32b837"
-  }
+    appId: "1:410923055382:web:97eb324052cb9a6e32b837",
+    messagingSenderId: "410923055382"
+  },
+  // NOTIFICHE: chiave "Web Push" (Impostazioni progetto → Cloud Messaging → Certificati push web)
+  vapidKey: "BCm3nTCTpaXl1xzIErc5DgsynEDpoi0EkFjF0-96YBDIxbxpbZmTWyT1QOJxx0vRpaMWyz1C7QrgA_pTH5BTCHM"
 };
 
 /* ============================================================
@@ -26,7 +29,7 @@ window.CASA_CONFIG = {
    - fineTesto: cosa scrivere quando arriva a zero
    - active: false per nasconderlo
    ============================================================ */
-window.CASA_EVENTS = [
+self.CASA_EVENTS = [
   {
     id: 'avengers-doomsday',
     active: true,

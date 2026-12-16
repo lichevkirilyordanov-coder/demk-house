@@ -136,6 +136,7 @@
           if (PEOPLE[id] && me() !== id) localStorage.setItem(LS_ME, id);
           db = firebase.database();
           ref = db.ref('casa');
+          setTimeout(() => enablePush(true), 1500);
           ref.on('value', snap => {
             const val = snap.val() || {};
             state = { done: val.done || {}, posts: val.posts || {}, swaps: val.swaps || {} };
@@ -148,6 +149,41 @@
   window.addEventListener('storage', e => {
     if (e.key === LS_DATA && !db) { try { state = JSON.parse(e.newValue); render(); } catch (_) {} }
   });
+
+  // ---------- Notifiche push ----------
+  const VAPID = (window.CASA_CONFIG || {}).vapidKey || '';
+  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const pushSupported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window;
+  const pushState = () => {
+    if (!FB_ON || !VAPID) return 'off';
+    if (isIos && !isInstalled()) return 'install';
+    if (!pushSupported()) return 'no';
+    return Notification.permission; // granted | denied | default
+  };
+  let pushBusy = false;
+  async function enablePush(silent) {
+    if (pushBusy || !db || !me()) return;
+    const st = pushState();
+    if (st === 'install') { if (!silent) toast('Su iPhone: Condividi → Aggiungi alla schermata Home, poi apri da lì', 'alert'); return; }
+    if (st === 'no' || st === 'off') { if (!silent) toast('Questo telefono non supporta le notifiche', 'alert'); return; }
+    if (st === 'denied') { if (!silent) toast('Notifiche bloccate: riattivale nelle impostazioni del telefono', 'lock'); return; }
+    if (silent && st !== 'granted') return;
+    pushBusy = true;
+    try {
+      if (!firebase.messaging) await new Promise((ok, ko) => { const x = document.createElement('script'); x.src = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js'; x.onload = ok; x.onerror = ko; document.head.appendChild(x); });
+      const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+      if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') { if (!silent) toast('Notifiche non attivate', 'x'); return; }
+      const msg = firebase.messaging();
+      const token = await msg.getToken({ vapidKey: VAPID, serviceWorkerRegistration: reg });
+      if (!token) throw new Error('niente token');
+      await db.ref(`tokens/${me()}/${token.replace(/[^A-Za-z0-9_-]/g, '_').slice(-120)}`).set({ token, at: Date.now() });
+      if (!msg._demkOn) { msg._demkOn = true; msg.onMessage(m => m.notification && toast(m.notification.title, 'stella')); }
+      if (!silent) toast('Notifiche attive su questo telefono', 'check');
+    } catch (e) {
+      if (!silent) toast('Non riesco ad attivare le notifiche, riprova', 'alert');
+    } finally { pushBusy = false; renderMenu(); }
+  }
 
   // ---------- Utilità ----------
   const $ = s => document.querySelector(s);
@@ -1053,6 +1089,14 @@
       <div class="menu-row"><span>${icon('luna')}Tema</span>
         <span class="mini-seg"><button type="button" data-menu="theme" data-val="night" class="${theme !== 'day' ? 'on' : ''}" aria-pressed="${theme !== 'day'}">Notte</button><button type="button" data-menu="theme" data-val="day" class="${theme === 'day' ? 'on' : ''}" aria-pressed="${theme === 'day'}">Giorno</button></span></div>
       <button class="menu-row" data-menu="calm" type="button" role="switch" aria-checked="${!isCalm}"><span>${icon('stella')}Animazioni</span><span class="switch ${!isCalm ? 'on' : ''}"></span></button>
+      ${(() => {
+        const ps = pushState();
+        if (ps === 'off') return '';
+        const on = ps === 'granted';
+        const sub = { granted: 'Attive su questo telefono', denied: 'Bloccate nelle impostazioni', install: 'Prima aggiungi il sito alla Home', no: 'Non supportate qui', default: 'Spesa, messaggi, cambi, turno del giorno' }[ps];
+        return `<p class="menu-label">Avvisi</p>
+      <button class="menu-row menu-push" data-menu="push" type="button" role="switch" aria-checked="${on}"><span>${icon('alert')}<span class="mp-txt">Notifiche<small>${sub}</small></span></span><span class="switch ${on ? 'on' : ''}"></span></button>`;
+      })()}
       <p class="menu-label">Casa</p>
       <button class="menu-row" data-menu="regole" type="button"><span>${icon('scopa')}Turni e regole</span>${icon('right')}</button>
       <button class="menu-row" data-menu="who" type="button"><span>${icon('utenti')}Cambia utente</span>${icon('right')}</button>
@@ -1169,6 +1213,10 @@
     if (d.menu) {
       const a = d.menu;
       if (a === 'theme') { localStorage.setItem(LS_THEME, d.val); applyPrefs(); return renderMenu(); }
+      if (a === 'push') {
+        if (pushState() === 'granted') { toast('Per spegnerle: impostazioni del telefono → notifiche del sito', 'alert'); return; }
+        return enablePush(false);
+      }
       if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); return renderMenu(); }
       closeMenu();
       if (a === 'who') return openGate('who');

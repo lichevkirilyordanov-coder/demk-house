@@ -1271,3 +1271,39 @@ body.unboxing .nav { animation: navFade 0.5s 0.6s ease both; }
 .big-add .new-ic { background: rgba(255, 255, 255, 0.22); color: #fff; }
 .big-add b { display: block; font: 900 18px/1.15 var(--f); }
 .big-add small { font-size: 13px; opacity: 0.9; font-weight: 800; }
+
+/* ============================================================
+   TASTO "+" A CASETTA (come il logo DEMK: tetto azzurro, casa blu)
+   Toccandolo il tetto si alza e il + diventa una ×.
+   ============================================================ */
+.nav-new-disc.house-btn {
+  position: relative; width: 60px; height: 60px; margin-top: -16px;
+  border-radius: 0; background: none; box-shadow: none; animation: none;
+  transition: transform 0.18s var(--spring);
+}
+.hb-house { position: absolute; inset: 0; width: 60px; height: 60px; overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(47, 95, 208, 0.35)); }
+.hb-chimney { fill: #4aa8d8; }
+.hb-roof-f { fill: #7fd3ff; stroke: #7fd3ff; stroke-width: 6; stroke-linejoin: round; }
+.hb-roof-d { fill: #4aa8d8; stroke: #4aa8d8; stroke-width: 6; stroke-linejoin: round; }
+.hb-body-f { fill: #2f5fd0; }
+.hb-body-d { fill: #1d3f99; }
+.hb-roof, .hb-chimney { transform-box: view-box; transform-origin: 30px 26px; transition: transform 0.3s var(--spring); }
+.hb-plus {
+  position: absolute; left: 50%; top: 41px; width: 24px; height: 24px; margin: -12px 0 0 -12px; color: #fff;
+  transition: transform 0.3s var(--spring);
+}
+.nav-new:active .nav-new-disc.house-btn { transform: translateY(3px) scale(0.95); box-shadow: none; }
+.nav-new:active .hb-body-f, .nav-new:active .hb-plus { transform: translateY(3px); }
+.hb-body-f { transition: transform 0.15s; }
+/* foglio aperto: il tetto si solleva, il + diventa × */
+.sheet-open .nav-new-disc.house-btn { transform: none; }
+.sheet-open .hb-roof, .sheet-open .hb-chimney { transform: translateY(-5px) rotate(-6deg); }
+.sheet-open .hb-plus { transform: rotate(45deg); }
+:root[data-theme="day"] .hb-house { filter: drop-shadow(0 5px 8px rgba(47, 95, 208, 0.28)); }
+.nav-new-disc.house-btn svg.hb-house { position: absolute; left: 0; top: 0; width: 60px; height: 60px; }
+.nav-new-disc.house-btn svg.hb-plus { position: absolute; left: 18px; top: 28px; width: 24px; height: 24px; margin: 0; }
+
+/* riga "Notifiche" nel menù */
+.menu-push .mp-txt { display: flex; flex-direction: column; text-align: left; }
+.menu-push .mp-txt small { font-size: 12px; font-weight: 800; color: var(--muted); margin-top: 1px; }

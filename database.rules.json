@@ -1,52 +1,60 @@
 {
   "rules": {
     "casa": {
-      ".read": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/)",
+      ".read": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/)",
       "done": {
         "$t": {
-          ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && ((!data.exists() && newData.child('by').val() === auth.token.email.replace('@demk.house', '')) || (data.exists() && data.child('by').val() === auth.token.email.replace('@demk.house', '') && !newData.exists()))"
+          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('by').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('by').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
         }
       },
       "swaps": {
         "$t": {
-          ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && !data.exists() && newData.child('to').val() === auth.token.email.replace('@demk.house', '')"
+          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists() && newData.child('to').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
         }
       },
       "posts": {
         "$p": {
-          ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '') && !newData.exists()))",
+          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))",
           "reacts": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '')"
+              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
             }
           },
           "plus": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '')"
+              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
             }
           },
           "going": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '')"
+              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
             }
           },
           "solvedBy": {
-            ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && ((!data.exists() && newData.val() === auth.token.email.replace('@demk.house', '')) || (data.val() === auth.token.email.replace('@demk.house', '') && !newData.exists()))"
+            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
           },
           "solvedAt": {
-            ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && (!data.exists() || data.parent().child('solvedBy').val() === auth.token.email.replace('@demk.house', ''))"
+            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && (!data.exists() || data.parent().child('solvedBy').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico'))"
           },
           "acceptedBy": {
-            ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && !data.exists() && newData.val() === auth.token.email.replace('@demk.house', '') && data.parent().child('author').val() !== auth.token.email.replace('@demk.house', '')"
+            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists() && newData.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && data.parent().child('author').val() !== auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
           },
           "acceptedAt": {
-            ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && !data.exists()"
+            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists()"
           },
           "comments": {
             "$c": {
-              ".write": "auth != null && auth.token.email.matches(/^(marco|davide|kiril|enrico)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '') && !newData.exists()))"
+              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
             }
           }
+        }
+      }
+    },
+    "tokens": {
+      "$u": {
+        "$k": {
+          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')",
+          ".validate": "!newData.exists() || (newData.child('token').isString() && newData.child('token').val().length < 600)"
         }
       }
     }
