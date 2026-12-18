@@ -53,3 +53,14 @@ window.ICONS = {
 window.icon = function (name, cls) {
   return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (window.ICONS[name] || window.ICONS.pacco) + '</svg>';
 };
+
+// icone per eventi e azioni al volo (niente emoji: tutto disegnato nello stesso stile)
+Object.assign(window.ICONS, {
+  cena:    '<path d="M7 3v7a2 2 0 0 0 2 2v9"/><path d="M5 3v5M9 3v5M7 3v5"/><path d="M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v4H17"/>',
+  film:    '<rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M3.5 9 19 4.5l.8 2.8L4.3 11.8"/><path d="M8 5.8l2.2 3M13 4.4l2.2 3"/>',
+  festa:   '<path d="M4 20l4.5-12 7.5 7.5z"/><path d="M14 4.5c.6 1.4.4 2.6-.6 3.5M19.5 10c-1.4-.6-2.6-.4-3.5.6"/><path d="M17 3.5v1.5M20.5 7H19M10.5 3l.6 1.4"/>',
+  palla:   '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.4 2.5-1.3 4h-4.2l-1.3-4z"/><path d="M12 3.5v4M15.4 10l4.3-1.5M14.1 14l2.6 3.6M9.9 14l-2.6 3.6M8.6 10 4.3 8.5"/>',
+  fuochi:  '<path d="M12 12V3M12 12l6.4-6.4M12 12h9M12 12l6.4 6.4M12 12v9M12 12l-6.4 6.4M12 12H3M12 12 5.6 5.6"/><circle cx="12" cy="12" r="2"/>',
+  sole:    '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/>',
+  valigia: '<rect x="3.5" y="7.5" width="17" height="12.5" rx="2.5"/><path d="M9 7.5V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5v2"/><path d="M8 7.5v12.5M16 7.5v12.5"/>'
+});
