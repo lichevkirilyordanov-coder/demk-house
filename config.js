@@ -19,6 +19,8 @@ self.CASA_CONFIG = {
     messagingSenderId: "410923055382"
   },
   // NOTIFICHE: chiave "Web Push" (Impostazioni progetto → Cloud Messaging → Certificati push web)
+  // NOTIFICHE: indirizzo del "postino" su Cloudflare (lo scrive Claude dopo averlo messo online)
+  notifyUrl: "https://demk-notifiche.demk-notifiche.workers.dev",
   vapidKey: "BCm3nTCTpaXl1xzIErc5DgsynEDpoi0EkFjF0-96YBDIxbxpbZmTWyT1QOJxx0vRpaMWyz1C7QrgA_pTH5BTCHM"
 };
 
@@ -31,8 +33,18 @@ self.CASA_CONFIG = {
    ============================================================ */
 self.CASA_EVENTS = [
   {
-    id: 'avengers-doomsday',
+    id: 'capodanno-2027',
     active: true,
+    tema: 'stelle', // sfondo notturno con le stelline
+    titolo: 'Capodanno 2027',
+    sottotitolo: 'Casa DEMK · mezzanotte del 31 dicembre',
+    countdownTo: '2027-01-01T00:00:00', // ora italiana
+    fineTesto: 'Buon anno, casa DEMK!',
+    nascondiDopoGiorni: 1
+  },
+  {
+    id: 'avengers-doomsday',
+    active: false, // finito: tenuto qui come esempio
     titolo: 'Avengers: Doomsday',
     sottotitolo: 'Casa DEMK al cinema · 16 dic, ore 22:40',
     countdownTo: '2026-12-16T22:40:00', // ora italiana: inizio del film

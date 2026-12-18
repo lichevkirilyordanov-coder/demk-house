@@ -106,7 +106,18 @@
   try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
 
   function setPath(path, value) {
-    if (db) { db.ref('casa/' + path).set(value); return; }
+    if (db) {
+      const w = db.ref('casa/' + path).set(value);
+      // cose nuove che gli altri devono sapere: dopo il salvataggio avvisa il "postino" (Cloudflare)
+      if (value !== null && NOTIFY_URL && /^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path)) {
+        w.then(() => fbAuth.currentUser && fbAuth.currentUser.getIdToken())
+          .then(idToken => idToken && fetch(NOTIFY_URL.replace(/\/$/, '') + '/notify', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken, path }), keepalive: true
+          }))
+          .catch(() => {});
+      }
+      return;
+    }
     const parts = path.split('/');
     let o = state;
     for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]] = o[parts[i]] || {};
@@ -152,11 +163,12 @@
 
   // ---------- Notifiche push ----------
   const VAPID = (window.CASA_CONFIG || {}).vapidKey || '';
+  const NOTIFY_URL = (window.CASA_CONFIG || {}).notifyUrl || '';
   const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const pushSupported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window;
   const pushState = () => {
-    if (!FB_ON || !VAPID) return 'off';
+    if (!FB_ON || !VAPID || !NOTIFY_URL) return 'off';
     if (isIos && !isInstalled()) return 'install';
     if (!pushSupported()) return 'no';
     return Notification.permission; // granted | denied | default
@@ -543,7 +555,11 @@
       const timer = done ? `<span class="cd-done">${esc(ev.fineTesto || 'Ci siamo!')}</span>`
         : `<span class="cd-timer" data-cd="${end}" data-cd-end="${esc(ev.fineTesto || 'Ci siamo!')}" role="timer" aria-label="Mancano ${p[0]} giorni e ${p[1]} ore">${p.map((v, k) => `<span class="cd-u"><b>${digits(k ? pad(v) : String(v))}</b><small>${UNITS[k]}</small></span>`).join('')}</span>`;
       const head = ev.logo ? `<img class="evt-logo" src="${esc(ev.logo)}" alt="${esc(ev.titolo)}">` : `<b class="evt-title">${esc(ev.titolo)}</b>`;
-      const inner = `${ev.tapImage ? `<span class="evt-art" style="background-image:url('${esc(ev.tapImage)}')" aria-hidden="true"></span>` : ''}
+      const stars = ev.tema === 'stelle' ? `<span class="evt-sky" aria-hidden="true">${Array.from({ length: 34 }, (_, i) => {
+        const x = (i * 37 + 11) % 100, y = (i * 53 + 7) % 100, sz = 1 + (i % 3), d = ((i * 0.37) % 3).toFixed(2);
+        return `<i class="${i % 7 === 0 ? 'big' : ''}" style="left:${x}%;top:${y}%;--s:${sz}px;--d:${d}s"></i>`;
+      }).join('')}<em class="shoot"></em><em class="shoot shoot-b"></em></span>` : '';
+      const inner = `${stars}${ev.tapImage ? `<span class="evt-art" style="background-image:url('${esc(ev.tapImage)}')" aria-hidden="true"></span>` : ''}
         <span class="evt-sweep" aria-hidden="true"></span>
         <span class="evt-dust" aria-hidden="true">${'<i></i>'.repeat(10)}</span>
         <span class="evt-brand">${head}${ev.sottotitolo ? `<span class="evt-sub">${esc(ev.sottotitolo)}</span>` : ''}</span>
@@ -551,7 +567,7 @@
       if (ev.tapImage && !preloaded[ev.tapImage]) { const im = new Image(); im.src = ev.tapImage; preloaded[ev.tapImage] = im; }
       return ev.tapImage
         ? `<button class="evt" data-tap="${esc(ev.tapImage)}" type="button" aria-label="${esc(ev.titolo)}: tocca per la sorpresa">${inner}</button>`
-        : `<div class="evt" role="group" aria-label="${esc(ev.titolo)}">${inner}</div>`;
+        : `<div class="evt ${ev.tema ? 'evt-' + esc(ev.tema) : ''}" role="group" aria-label="${esc(ev.titolo)}">${inner}</div>`;
     }).join('');
   }
   setInterval(() => {
