@@ -271,7 +271,9 @@
   const dmRead = () => { try { return JSON.parse(localStorage.getItem(LS_DMREAD) || '{}'); } catch (e) { return {}; } };
   const seenOf = pair => (db ? dmSeen[pair] : (state.dmread || {})[pair]) || {};
   const unreadFrom = p => { const pair = pairOf(me(), p), r = Math.max(dmRead()[pair] || 0, seenOf(pair)[me()] || 0); return chatOf(pair).filter(m => m.by !== me() && m.at > r).length; };
-  const dmUnread = () => IDS.filter(p => p !== me()).reduce((n, p) => n + unreadFrom(p), 0);
+  // chat private: le accende o spegne il gestore (Gestione casa); spente se non è stato scelto
+  const chatsOn = () => !!(state.config && state.config.chats);
+  const dmUnread = () => !chatsOn() ? 0 : IDS.filter(p => p !== me()).reduce((n, p) => n + unreadFrom(p), 0);
 
   // ---------- foto: rimpicciolite sul telefono, salvate a parte (foto/{id}), cancellate dopo 30 giorni ----------
   const PHOTO_DAYS = 30;
@@ -497,6 +499,11 @@
         else if (x.to === id && x.from in net) net[x.from] -= x.amount;
         return;
       }
+      if (x.type === 'per') {
+        if (x.by === id && x.for in net) net[x.for] += x.amount;
+        else if (x.for === id && x.by in net) net[x.by] -= x.amount;
+        return;
+      }
       const share = x.amount / IDS.length;
       if (x.by === id) Object.keys(net).forEach(p => { net[p] += share; });
       else if (x.by in net) net[x.by] -= share;
@@ -521,6 +528,8 @@
 
   // ---------- Pezzi comuni ----------
   let screen = 'oggi';
+  // aperta da una notifica del supermercato (?go=spesa)
+  if (new URLSearchParams(location.search).get('go') === 'spesa') { screen = 'spesa'; history.replaceState(null, '', location.pathname); }
   let weekShown = weekOf(todayUtc());
   const openReplies = new Set();
   let justReplied = null, poppedReact = null, justDoneTask = null;
@@ -728,8 +737,8 @@
       ${alerts.length ? `<h2 class="section-title">Da sistemare <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
 
       ${liveHtml()}
-      ${lastMsgHtml()}
-      ${houseEventsHtml()}
+      ${homeOn('lastmsg') ? lastMsgHtml() : ''}
+      ${homeOn('eventi') ? houseEventsHtml() : ''}
 
       ${countdownRow()}
 
@@ -740,14 +749,30 @@
   }
 
   // "Stasera ci sono / No": uno per riga, si azzera ogni giorno
+  // il conto alla rovescia della Home: lo decide il gestore (config/countdown), altrimenti quello di config.js
+  const homeOn = k => ((state.config && state.config.home) || {})[k] !== false;
+  const CD_COLS = [['notte', 'Notte'], ['blu', 'Blu'], ['viola', 'Viola'], ['arancio', 'Arancio'], ['verde', 'Verde'], ['rosso', 'Rosso']];
+  function cdBase() {
+    const c = state.config && state.config.countdown;
+    if (c) return { on: c.on !== false, tema: 'stelle', titolo: c.titolo || 'Conto alla rovescia', sottotitolo: c.sub || '', countdownTo: c.to, fineTesto: c.fine || 'Ci siamo!', col: c.col || 'notte', nascondiDopoGiorni: 1 };
+    const e = (window.CASA_EVENTS || []).find(x => x && x.tema === 'stelle');
+    return e ? { ...e, on: e.active !== false, sottotitolo: '', col: 'notte' } : null;
+  }
+  function cdEvent() {
+    const ev = cdBase();
+    if (!ev || !ev.on || !ev.countdownTo || isNaN(Date.parse(ev.countdownTo))) return null;
+    if (Date.now() > Date.parse(ev.countdownTo) + (ev.nascondiDopoGiorni ?? 3) * 864e5) return null;
+    return ev;
+  }
   function countdownRow() {
-    const ev = liveEvents().find(e => e.tema === 'stelle');
+    const ev = cdEvent();
     if (!ev) return '';
     const end = Date.parse(ev.countdownTo);
     const d = new Date(end - 1);
     const near = end - Date.now() < 7 * DAY;
-    return `<article class="cdy ${near ? 'is-near' : ''}" aria-label="${esc(ev.titolo)}">
-      <div class="cdy-head"><b>${esc(ev.titolo)}</b><span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span></div>
+    return `<article class="cdy cdy-${esc(ev.col || 'notte')} ${near ? 'is-near' : ''}" aria-label="${esc(ev.titolo)}">
+      <div class="cdy-head"><span class="cdy-t"><small>Conto alla rovescia</small><b>${esc(ev.titolo)}</b></span><span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span></div>
+      ${ev.sottotitolo ? `<p class="cdy-sub">${esc(ev.sottotitolo)}</p>` : ''}
       ${cdTimerHtml(ev)}
     </article>`;
   }
@@ -791,7 +816,7 @@
     const p = nuovi[0];
     const txt = p.type === 'evento' ? `organizza: ${p.titolo}` : p.type === 'cambio' ? `cerca un cambio: ${p.kindLabel || ''} ${p.dayLabel || ''}` : p.type === 'sondaggio' ? `chiede: ${p.domanda}` : p.text;
     return `<button class="last-msg" data-go="bacheca" type="button">${av(p.author)}
-      <span class="lm-txt"><b>${nick(p.author)}</b><span>${esc(txt || '')}</span></span>
+      <span class="lm-txt"><small class="lm-k">Nuovo in Bacheca</small><b>${nick(p.author)}</b><span>${esc(txt || '')}</span></span>
       ${nuovi.length > 1 ? `<span class="lm-more">+${nuovi.length - 1}</span>` : ''}${icon('right')}</button>`;
   }
   function untilLabel(ms) {
@@ -808,7 +833,50 @@
   }
   // ---------- cose "dal vivo": supermercato, lavatrice, ospiti ----------
   const LIVE_TYPES = ['super', 'lavatrice', 'ospiti'];
-  const liveSuper = () => posts().filter(p => p.type === 'super' && Date.now() - p.at < 45 * 60000);
+  const superEnded = p => Object.values(p.comments || {}).some(c => c && c.end && c.author === p.author);
+  const liveSuper = () => posts().filter(p => p.type === 'super' && !superEnded(p) && Date.now() - p.at < 2 * 3600000);
+  const SHOPS = [['Conad', 'conad'], ['Lidl', 'lidl'], ['Carrefour', 'carrefour'], ['Eurospin', 'eurospin']];
+  const shopAt = p => (p.shop ? (/^(lidl|eurospin|esselunga|coop|pam)$/i.test(p.shop) ? 'alla ' : /^(carrefour|conad)$/i.test(p.shop) ? 'da ' : 'a ') + esc(p.shop) : 'al supermercato');
+  const ASK_OPTS = { cash: ['Ti do i contanti', 'Ti dà i contanti'], card: ['Te li giro sulla carta', 'Te li gira sulla carta'], urgent: ['È urgente', 'È urgente'], easy: ['Se non riesci, tranquillo', 'Se non riesci, tranquillo'] };
+  // richieste fatte a chi è al super: commenti con ask, risposte con re
+  function superAsks(p) {
+    const cs = Object.entries(p.comments || {}).map(([cid, c]) => ({ cid, ...c })).filter(c => c && PEOPLE[c.author]);
+    return cs.filter(c => c.ask).sort((a, b) => a.at - b.at).map(a => {
+      const rs = cs.filter(r => r.re === a.cid);
+      const got = rs.find(r => r.author === p.author && r.price > 0);
+      return { ...a, got, miss: !got && rs.some(r => r.author === p.author && r.miss), thanked: rs.some(r => r.author === a.author && r.thanks) };
+    });
+  }
+  // super da mostrare: quelli in corso, più quelli finiti dove ho ancora da ringraziare
+  function superCards() {
+    const live = liveSuper();
+    const old = posts().filter(p => p.type === 'super' && !live.some(x => x.id === p.id) && Date.now() - p.at < 12 * 3600000 && p.author !== me() && superAsks(p).some(a => a.author === me() && a.got && !a.thanked));
+    return [...live, ...old];
+  }
+  function superCardHtml(p) {
+    const mine = p.author === me(), live = liveSuper().some(x => x.id === p.id);
+    const asks = superAsks(p).filter(a => live || a.author === me());
+    const min = Math.max(1, Math.round((Date.now() - p.at) / 60000));
+    const row = a => {
+      const amAsker = a.author === me();
+      const tags = (a.opts || []).filter(k => ASK_OPTS[k]).map(k => `<span class="sa-tag sa-${k}">${ASK_OPTS[k][mine ? 1 : 0]}</span>`).join('');
+      let st;
+      if (a.got) st = `<span class="sa-st ok">${icon('check')}Preso · ${euro(a.got.price)}</span>${a.thanked ? `<span class="sa-st love">${icon('cuore')}${amAsker ? 'Hai ringraziato' : 'Ti ha ringraziato'}</span>` : amAsker ? `<button class="sa-btn sa-thx" data-sathx="${p.id}" data-c="${a.cid}" type="button">${icon('cuore')}Grazie!</button>` : ''}`;
+      else if (a.miss) st = `<span class="sa-st no">Non c'era</span>`;
+      else if (mine && live) st = `<button class="sa-btn sa-got" data-sagot="${p.id}" data-c="${a.cid}" type="button">${icon('check')}Preso</button><button class="sa-btn sa-miss" data-samiss="${p.id}" data-c="${a.cid}" type="button">Non c'è</button>`;
+      else if (!live) st = `<span class="sa-st no">Non l'ha preso</span>`;
+      else st = `<span class="sa-st wait">In attesa</span>${amAsker && live ? `<button class="link-del" data-delreply="${p.id}" data-c="${a.cid}" type="button" aria-label="Togli la richiesta">${icon('x')}</button>` : ''}`;
+      return `<div class="sa-row ${a.got ? 'is-got' : a.miss ? 'is-miss' : ''} ${(a.opts || []).includes('urgent') && !a.got && !a.miss ? 'is-urgent' : ''}">${av(a.author, 'av-sm')}
+        <div class="sa-main"><b>${esc(a.text || '')}</b>${tags ? `<span class="sa-tags">${tags}</span>` : ''}<span class="sa-acts">${st}</span></div></div>`;
+    };
+    const head = mine ? `Sei ${shopAt(p)}` : live ? `${nick(p.author)} è ${shopAt(p)}` : `${nick(p.author)} è tornato`;
+    const sub = mine ? (asks.length ? `${asks.filter(a => !a.got && !a.miss).length || 'Nessuna'} richiest${asks.filter(a => !a.got && !a.miss).length === 1 ? 'a' : 'e'} da prendere` : `Gli altri sono avvisati · da ${min} min`) : live ? 'Chiedigli quello che ti serve' : 'Ti ha preso qualcosa';
+    return `<section class="su-card ${mine ? 'is-mine' : ''}">
+      <div class="su-head"><span class="su-ic">${icon('cart')}</span><span class="su-t"><small>${live ? 'Al supermercato' : 'Dal supermercato'}</small><b>${head}</b><span>${sub}</span></span></div>
+      ${asks.length ? `<div class="sa-list">${asks.map(row).join('')}</div>` : ''}
+      ${mine ? `<button class="su-btn su-end" data-superend="${p.id}" type="button">${icon('check')}Ho finito, torno a casa</button>` : live ? `<button class="su-btn" data-ask="${p.id}" type="button">${icon('plus')}Chiedi a ${esc(nick(p.author))}</button>` : ''}
+    </section>`;
+  }
   const lavatrici = () => posts().filter(p => p.type === 'lavatrice' && Date.now() < p.fine + 6 * 3600000);
   const ospitiList = () => posts().filter(p => p.type === 'ospiti' && Date.now() < endOfDay(p.quando)).sort((a, b) => a.quando - b.quando);
   const hm = ms => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -821,34 +889,83 @@
     const row = (cls, color, ic, title, sub, act = '', extra = '') => `<div class="live ${cls}">
         <span class="pr-ic pr-${color}">${icon(ic)}</span><span class="live-txt"><b>${title}</b><small>${sub}</small>${extra}</span>${act}</div>`;
     const out = [];
-    if (!only || only === 'super') liveSuper().forEach(p => {
-      const mine = p.author === me();
-      const min = Math.max(1, Math.round((Date.now() - p.at) / 60000));
-      out.push(row('live-super', 'purple', 'cart', mine ? 'Sei al supermercato' : `${nick(p.author)} è al supermercato`, mine ? `Gli altri sono avvisati · da ${min} min` : 'Aggiungi adesso quello che manca',
-        mine ? `<button class="mini-btn" data-delpost="${p.id}" type="button">Ho finito</button>` : `<button class="mini-btn" data-new="manca" type="button">${icon('plus')}Aggiungi</button>`));
-    });
-    if (!only) lavatrici().forEach(p => {
-      const mine = p.author === me();
-      const doneL = Date.now() >= p.fine;
-      const pct = Math.min(100, Math.round((Date.now() - p.at) / (p.fine - p.at) * 100));
-      out.push(row('live-lav' + (doneL ? ' is-done' : ''), 'blue', 'bolle', doneL ? 'Lavatrice finita' : `Lavatrice di ${mine ? 'te' : nick(p.author)}`,
-        doneL ? (mine ? 'È ora di stendere' : `Da stendere: è di ${nick(p.author)}`) : `Finisce alle ${hm(p.fine)}`,
-        mine ? `<button class="mini-btn" data-delpost="${p.id}" type="button">${doneL ? 'Stesa' : 'Tolgo'}</button>` : '',
-        doneL ? '' : `<span class="live-bar"><i style="width:${pct}%"></i></span>`));
-    });
+    const supers = (!only || only === 'super') ? superCards().map(superCardHtml).join('') : '';
+    const lavs = !only ? lavatrici().sort((a, b) => (b.author === me()) - (a.author === me())).map(lavHomeHtml).join('') : '';
     if (!only) ospitiList().forEach(p => {
       const mine = p.author === me();
       out.push(row('live-osp', 'orange', 'utenti', `Ospiti di ${mine ? 'te' : nick(p.author)} · ${dayWord(p.quando)}`, esc(p.text || ''),
         mine ? `<button class="x-btn live-x" data-delpost="${p.id}" type="button" aria-label="Togli">${icon('x')}</button>` : ''));
     });
-    return out.length ? `<div class="live-list">${out.join('')}</div>` : '';
+    return lavs + supers + (out.length ? `<div class="live-list">${out.join('')}</div>` : '');
   }
+  // ---------- timer della lavatrice in Home: grande per chi l'ha messa, piccolo per gli altri ----------
+  const lvClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0'); };
+  function lavHomeHtml(p) {
+    const mine = p.author === me(), now = Date.now(), doneL = now >= p.fine;
+    const pct = Math.min(100, Math.max(0, (now - p.at) / (p.fine - p.at) * 100));
+    if (mine) return `<section class="lvh is-mine ${doneL ? 'is-done' : ''}" data-lvat="${p.at}" data-lvfine="${p.fine}">
+        <div class="lvh-ring" style="--p:${pct.toFixed(1)}"><span class="lvh-drum">${icon('bolle')}</span></div>
+        <div class="lvh-txt"><small>${doneL ? 'Lavatrice finita' : 'La tua lavatrice'}</small>
+          <b class="lvh-clock" data-lvclock>${doneL ? 'Da stendere' : lvClock(p.fine - now)}</b>
+          <span>${doneL ? `Finita alle ${hm(p.fine)}` : `Finisce alle ${hm(p.fine)}`}</span></div>
+        <button class="lvh-act" data-delpost="${p.id}" type="button">${icon('check')}${doneL ? 'Stesa' : 'Tolgo'}</button>
+      </section>`;
+    return `<div class="lvh is-other ${doneL ? 'is-done' : ''}" data-lvat="${p.at}" data-lvfine="${p.fine}">
+        <span class="lvh-mini">${icon('bolle')}</span>
+        <span class="lvh-txt"><b>${doneL ? `Lavatrice finita · di ${esc(nick(p.author))}` : `Lavatrice di ${esc(nick(p.author))}`}</b><span class="lvh-bar"><i style="width:${pct.toFixed(1)}%"></i></span></span>
+        <b class="lvh-pill" data-lvclock>${doneL ? 'Finita' : lvClock(p.fine - now)}</b>
+      </div>`;
+  }
+  setInterval(() => {
+    if (document.hidden) return;
+    let ended = false;
+    document.querySelectorAll('.lvh[data-lvfine]').forEach(el => {
+      const at = +el.dataset.lvat, fine = +el.dataset.lvfine, now = Date.now();
+      if (now >= fine) { if (!el.classList.contains('is-done')) ended = true; return; }
+      const c = el.querySelector('[data-lvclock]'); if (c) c.textContent = lvClock(fine - now);
+      const pct = Math.min(100, (now - at) / (fine - at) * 100);
+      const r = el.querySelector('.lvh-ring'); if (r) r.style.setProperty('--p', pct.toFixed(1));
+      const b = el.querySelector('.lvh-bar i'); if (b) b.style.width = pct.toFixed(1) + '%';
+    });
+    if (ended && !$('#sheet:not([hidden])')) render();
+  }, 1000);
   function openLavSheet() {
     $('#sheet').dataset.locked = '0';
-    openSheet(`${sheetHead('Ho messo la lavatrice')}
-      <p class="sub sheet-sub">Quanto dura? Quando ha finito ti arriva una notifica.</p>
-      <div class="lav-grid">${[[60, '1 ora'], [90, '1 ora e mezza'], [120, '2 ore'], [180, '3 ore']].map(([m, l]) => `<button class="lav-opt" data-lav="${m}" type="button"><b>${l}</b><small>finisce alle ${hm(Date.now() + m * 60000)}</small></button>`).join('')}</div>`);
+    const now = Date.now();
+    const cur = lavatrici()[0];
+    let hero;
+    if (cur) {
+      const mine = cur.author === me(), doneL = now >= cur.fine;
+      const pct = Math.min(100, Math.round((now - cur.at) / (cur.fine - cur.at) * 100));
+      const left = Math.max(1, Math.round((cur.fine - now) / 60000));
+      hero = `<div class="lv-hero ${doneL ? 'is-done' : 'is-run'}">
+        <span class="lv-drum">${icon('bolle')}</span>
+        <div class="lv-txt"><small>${doneL ? 'Finita' : 'In corso'}</small><b>${doneL ? (mine ? 'È ora di stendere' : `Da stendere: è di ${esc(nick(cur.author))}`) : `Lavatrice di ${mine ? 'te' : esc(nick(cur.author))}`}</b>
+          <span>${doneL ? `Finita alle ${hm(cur.fine)}` : `Finisce alle ${hm(cur.fine)} · tra ${left < 60 ? left + ' min' : Math.floor(left / 60) + ' h ' + String(left % 60).padStart(2, '0')}`}</span></div>
+        ${doneL ? '' : `<span class="lv-bar"><i style="--w:${pct}%"></i></span>`}
+        ${mine ? `<div class="lv-acts">${doneL ? '' : `<button class="lv-act lv-more" data-lavmore="${cur.id}" type="button">${icon('plus')}10 min</button>`}<button class="lv-act" data-delpost="${cur.id}" data-closeafter="1" type="button">${icon('check')}${doneL ? 'Stesa' : 'Tolgo la lavatrice'}</button></div>` : ''}
+      </div>`;
+    } else {
+      hero = `<div class="lv-hero is-free"><span class="lv-drum">${icon('bolle')}</span><div class="lv-txt"><small>Libera</small><b>Nessuna lavatrice in corso</b><span>Scegli quanto dura: ti avviso io quando finisce.</span></div></div>`;
+    }
+    const opts = [[30, '30', 'min', 'Rapido'], [45, '45', 'min', 'Misti'], [60, '1', 'ora', 'Sintetici'], [90, '1:30', 'ore', 'Cotone'], [120, '2', 'ore', 'Lenzuola'], [180, '3', 'ore', 'Eco']];
+    let lastM = 0;
+    try { lastM = +localStorage.getItem('casaDemk.lastLav') || 0; } catch (e) {}
+    const custom = lastM && !opts.some(o => o[0] === lastM) ? lastM : 75;
+    openSheet(`${sheetHead('Lavatrice')}
+      ${hero}
+      ${cur && cur.author === me() ? '' : `<p class="sp-kick lv-kick">${cur && now < cur.fine ? 'Ne metti un\'altra? Quanto dura' : 'Ho messo la lavatrice: quanto dura?'}</p>
+      <div class="lv-grid">${opts.map(([m, n, u, name], i) => `<button class="lv-opt ${m === lastM ? 'is-last' : ''}" data-lav="${m}" type="button" style="--i:${i}">${m === lastM ? '<em class="lv-last">Ultima</em>' : ''}<span class="lv-name">${name}</span><b>${n}<em>${u}</em></b><small>finisce alle ${hm(now + m * 60000)}</small></button>`).join('')}</div>
+      <p class="sp-kick lv-kick">Un altro tempo</p>
+      <div class="lv-step" data-min="${custom}">
+        <button class="lv-pm" data-lavstep="-5" type="button" aria-label="Meno 5 minuti">−</button>
+        <span class="lv-val"><b id="lvVal">${lvDur(custom)}</b><small id="lvEnd">finisce alle ${hm(now + custom * 60000)}</small></span>
+        <button class="lv-pm" data-lavstep="5" type="button" aria-label="Più 5 minuti">+</button>
+        <button class="lv-go" data-lavgo="1" type="button">${icon('check')}Avvia</button>
+      </div>`}
+      <p class="lv-foot">${icon('clock')}${cur && cur.author === me() ? 'Ti arriva una notifica quando finisce.' : 'Quando ha finito ti arriva una notifica.'}</p>`);
   }
+  const lvDur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`;
   function openOspitiSheet() {
     $('#sheet').dataset.locked = '0';
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1159,6 +1276,7 @@
   }
 
   // ---------- Turni ----------
+  let lastTsel = null;
   function renderTurni() {
     const w = weekShown;
     const today = todayUtc();
@@ -1180,7 +1298,7 @@
       const ts = days.flatMap(t => tasksOn(t).filter(x => x.who === p));
       if (!ts.length) return '';
       const n = ts.filter(x => state.done[x.id]).length;
-      return `<span class="gw-dots ${n === ts.length ? 'is-full' : ''}" title="${n} di ${ts.length} fatti">${ts.map((x, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('')}</span>`;
+      return `<span class="gw-n ${n === ts.length ? 'is-full' : ''}" title="${n} di ${ts.length} fatti">${n === ts.length ? icon('check') : ''}${n}/${ts.length}</span>`;
     };
     const rows = people.map(p => `<div class="g-who p-${p} ${p === id ? 'is-me' : ''}">${av(p)}<b>${p === id ? 'Tu' : nick(p)}</b>${dotsOf(p)}</div>${days.map((t, i) => {
       const ts = tasksOn(t).filter(x => x.who === p);
@@ -1190,12 +1308,13 @@
       const done = ts.every(y => state.done[y.id]);
       const late = !done && t < today && t >= LAUNCH;
       const swapped = ts.some(y => y.orig !== y.who) || ts.some(y => pendingSwap(y.id));
-      return `<button class="g-cell p-${p} k-${x.kind}${aw} ${done ? 'is-done' : ''} ${late ? 'is-late' : ''} ${t === sel ? 'is-sel' : ''} ${t === today ? 'is-today' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: ${ts.map(y => KINDS[y.kind].label).join(' e ')}${done ? ', fatto' : late ? ', non ancora fatto' : ''}">${icon(done ? 'check' : KINDS[x.kind].icon)}${swapped ? '<em aria-hidden="true">⇄</em>' : ''}</button>`;
+      return `<button style="--d:${i}" class="g-cell p-${p} k-${x.kind}${aw} ${done ? 'is-done' : ''} ${late ? 'is-late' : ''} ${t === sel ? 'is-sel' : ''} ${t === today ? 'is-today' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: ${ts.map(y => KINDS[y.kind].label).join(' e ')}${done ? ', fatto' : late ? ', non ancora fatto' : ''}">${icon(done ? 'check' : KINDS[x.kind].icon)}${swapped ? '<em aria-hidden="true">⇄</em>' : ''}${late ? '<u class="g-late" aria-hidden="true">!</u>' : ''}</button>`;
     }).join('')}`).join('');
 
     // il giorno scelto, con i tasti
     const st = tasksOn(sel);
     const si = dowOf(sel);
+    const newSel = sel !== lastTsel; lastTsel = sel;
     const selTag = sel === today ? '<span class="tday-tag">Oggi</span>' : sel === today + DAY ? '<span class="tday-tag tday-soon">Domani</span>' : sel === today - DAY ? '<span class="tday-tag tday-past">Ieri</span>' : '';
     const nx = nextTaskFor(id);
     const nextTxt = nx ? (nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`) + ' · ' + nx.tasks.map(x => KINDS[x.kind].label).join(' + ') : '';
@@ -1207,14 +1326,12 @@
           <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
         </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
       <div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
-      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><i></i>In ritardo</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
-      ${isManager(me()) ? `<button class="tw-manage" data-menu="gestione" type="button">${icon('calendario')}Gestisci i turni<small>gestore</small></button>` : ''}
-
-      <section class="tsel ${sel === today ? 'is-today' : ''}" aria-live="polite">
-        <header class="tsel-head"><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b>${selTag}</header>
+      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><u>!</u>Non fatto</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
+      <section class="tsel ${sel === today ? 'is-today' : ''} ${newSel ? 'is-new' : ''}" aria-live="polite">
+        <header class="tsel-head"><small>${sel === today ? 'Oggi' : sel === today + DAY ? 'Domani' : sel === today - DAY ? 'Ieri' : sel < today ? 'Giorno passato' : 'Giorno scelto'}</small><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b><span class="tsel-n">${st.length ? `${st.filter(x => state.done[x.id]).length}/${st.length} fatti` : ''}</span></header>
         ${st.length ? st.map(x => taskHtml(x)).join('') : `<p class="tsel-free">${icon('divano')}Nessun turno: giorno libero</p>`}
       </section>
-      ${nextTxt && !days.some(x => x === nx.t) ? `<p class="t-next">${icon('clock')}<span>Il tuo prossimo turno: <b>${nextTxt}</b></span></p>` : ''}
+      ${nextTxt && !days.some(x => x === nx.t) ? `<p class="door-next t-next2"><span class="dn-l">Il tuo prossimo</span><b>${nx.inDays === 1 ? 'Domani' : `${cap(DOW_LONG[dowOf(nx.t)]).slice(0, 3)} ${dnum(nx.t)}`}</b><span class="dn-k">${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}</span></p>` : ''}
 
       <details class="card legend-box">
         <summary>${icon('alert')}Come funziona</summary>
@@ -1225,6 +1342,7 @@
           <div class="rule">${icon('alert')}<p><b>Bagno saltato</b>Chi salta il bagno fa la scopa del giovedì.</p></div>
         </div>
       </details>
+      ${isManager(me()) ? `<button class="tw-manage" data-menu="gestione" type="button">${icon('calendario')}Gestisci i turni<small>gestore</small></button>` : ''}
     </div>`;
   }
 
@@ -1272,12 +1390,12 @@
   function renderSpesa() {
     const open = openMisses();
     const solved = posts().filter(p => p.type === 'manca' && p.solvedBy && Date.now() - (p.solvedAt || p.at) < 3 * DAY).sort((a, b) => (b.solvedAt || 0) - (a.solvedAt || 0)).slice(0, 6);
-    return `<div class="screen">
+    return `<div class="screen spesa">
       ${pageHead('spesa', 'Spesa', open.length ? `${open.length === 1 ? 'Manca 1 cosa' : `Mancano ${open.length} cose`}` : 'Non manca niente', `${liveSuper().some(p => p.author === me()) ? '' : `<button class="ph-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}`)}
       ${liveHtml('super')}
       ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare <span class="count">${open.length}</span>${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
       ${contiHtml()}
-      ${solved.length ? `<h2 class="section-title">Comprati di recente</h2><div class="solved-list">${solved.map(missHtml).join('')}</div>` : ''}
+      ${solved.length ? `<section class="sp-card solved-card"><p class="sp-kick">Comprati di recente</p><div class="solved-list">${solved.map(missHtml).join('')}</div></section>` : ''}
     </div>`;
   }
 
@@ -1287,12 +1405,13 @@
     const rows = Object.entries(net).filter(([, v]) => Math.abs(v) >= 1);
     const recent = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.type !== 'saldo').sort((a, b) => b.at - a.at).slice(0, 3);
     return `<section class="conti">
-      <div class="conti-head"><b>${icon('cart')}Conti di casa</b><button class="mini-btn" data-pay="new" type="button">${icon('plus')}Ho pagato io</button></div>
+      <button class="rc-cta" data-receipt="1" type="button"><span class="rc-ic">${icon('camera')}</span><span class="rc-t"><b>Foto dello scontrino</b><small>Leggo prezzi e prodotti, scegli quelli in comune</small></span>${icon('right')}</button>
+      <div class="conti-head"><span class="sp-ttl"><small class="sp-kick">Conti di casa</small><b>${rows.length ? (rows.length === 1 ? '1 conto aperto' : `${rows.length} conti aperti`) : 'Tutto a posto'}</b></span><button class="mini-btn" data-pay="new" type="button">${icon('plus')}Ho pagato io</button></div>
       ${rows.length ? rows.map(([p, v]) => `<div class="conti-row ${v > 0 ? 'is-plus' : 'is-minus'}">${av(p)}
           <span class="conti-txt">${v > 0 ? `<b>${nick(p)}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${nick(p)}</b>`}</span>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Pagato'}</span></button>
         </div>`).join('') : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
-      ${recent.length ? `<p class="conti-recent">${recent.map(x => `${nick(x.by)} · ${esc(x.what || 'spesa')} <b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? ` <button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}`).join('<br>')}</p>` : ''}
+      ${recent.length ? `<p class="sp-kick sp-kick-gap">Ultime spese</p><div class="conti-recent">${recent.map(x => `<span class="cr-pay">${av(x.by, 'av-xs')}<span>${esc(x.what || 'spesa')}</span><b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</span>`).join('')}</div>` : ''}
     </section>`;
   }
   // ---------- fogli a passi: una domanda per schermata ----------
@@ -1454,6 +1573,181 @@
       </form>`);
     setTimeout(() => $('#sheet [name="amount"]')?.focus(), 350);
   }
+  // ---------- Scontrino: lo legge il telefono (Tesseract, scaricato solo quando serve) ----------
+  let tessP = null;
+  const loadTess = () => tessP || (tessP = new Promise((ok, ko) => {
+    if (window.Tesseract) return ok(window.Tesseract);
+    const x = document.createElement('script');
+    x.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    x.onload = () => ok(window.Tesseract);
+    x.onerror = () => { tessP = null; ko(new Error('net')); };
+    document.head.appendChild(x);
+  }));
+  const rcIn = document.createElement('input');
+  rcIn.type = 'file'; rcIn.accept = 'image/*'; rcIn.hidden = true;
+  document.body.appendChild(rcIn);
+  let rcItems = [], rcTotal = 0;
+  rcIn.addEventListener('change', async () => {
+    const file = rcIn.files[0];
+    rcIn.value = '';
+    if (!file) return;
+    readReceipt(file);
+  });
+  // foto più leggibile: grigio, contrasto alto, larghezza giusta
+  function prepReceipt(file) {
+    return new Promise((ok, ko) => {
+      const img = new Image();
+      img.onload = () => {
+        const sc = Math.min(1, 1700 / Math.max(img.width, img.height)) * (img.width < 900 ? 1.6 : 1);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+        for (let i = 0; i < a.length; i += 4) {
+          let v = a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11;
+          v = Math.max(0, Math.min(255, (v - 128) * 1.6 + 140));
+          a[i] = a[i + 1] = a[i + 2] = v;
+        }
+        g.putImageData(d, 0, 0);
+        URL.revokeObjectURL(img.src);
+        ok(c);
+      };
+      img.onerror = ko;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const RC_SKIP = /(SUB\s*TOT|TOTALE|TOT\.|\bIVA\b|CONTANT|RESTO|CARTA\s*(DI\s*)?(CREDITO|DEBITO|BANC|ELETTR|FEDELT|SOCI|PAGAM)|BANCOMAT|POS\b|PAGAMENTO|ELETTRONIC|ARTICOL|\bPEZZI\b|SCONTRINO|DOCUMENTO|COMMERCIALE|\bCASSA\b|P\.\s*IVA|PARTITA|\bTEL\b|DI CUI|IMPORTO|ACCONTO|BUONI|PUNTI|SALDO|RESO|NON RISCOSSO|CORRISPETTIV|\bEURO\b\s*$)/i;
+  function parseReceipt(text) {
+    const items = []; let total = 0;
+    text.split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(l => {
+      const m = l.match(/(-?)\s?(\d{1,4})\s?[.,]\s?(\d{2})\s?(-?)\s*[A-Z%*€]{0,3}\s*$/i);
+      if (!m) return;
+      const cents = parseInt(m[2], 10) * 100 + parseInt(m[3], 10);
+      const neg = m[1] === '-' || m[4] === '-' || /SCONTO|PROMO|RIBASSO/i.test(l);
+      if (/TOTALE|TOT\./i.test(l) && !/SUB/i.test(l)) { if (cents > total) total = cents; return; }
+      if (RC_SKIP.test(l)) return;
+      let name = l.slice(0, m.index).replace(/^\d+\s*[xX*]\s*/, '').replace(/[^\p{L}\d %.'/-]/gu, ' ').replace(/\s+/g, ' ').trim();
+      if (neg) { const last = items[items.length - 1]; if (last && cents < last.c) last.c -= cents; return; }
+      if ((name.match(/\p{L}/gu) || []).length < 2 || !cents || cents > 50000) return;
+      items.push({ n: cap(name.toLowerCase()).slice(0, 40), c: cents, on: true });
+    });
+    return { items: items.slice(0, 60), total };
+  }
+  async function readReceipt(file) {
+    $('#sheet').dataset.locked = '1';
+    openSheet(`${sheetHead('Scontrino')}
+      <div class="rc-load"><span class="rc-spin">${icon('camera')}</span><b id="rcStep">Preparo la foto…</b><div class="rc-bar"><i id="rcBar"></i></div><small>La prima volta scarico il lettore (qualche MB), poi resta sul telefono.</small></div>`);
+    const step = (t, p) => { const a = $('#rcStep'), b = $('#rcBar'); if (a) a.textContent = t; if (b && p != null) b.style.width = Math.round(p * 100) + '%'; };
+    let worker;
+    try {
+      const canvas = await prepReceipt(file);
+      step('Scarico il lettore…', .05);
+      const T = await loadTess();
+      worker = await T.createWorker('ita', 1, {
+        logger: m => {
+          if (m.status === 'recognizing text') step('Leggo lo scontrino…', .35 + m.progress * .65);
+          else if (/load|initializ/i.test(m.status || '')) step('Preparo il lettore…', .05 + (m.progress || 0) * .3);
+        }
+      });
+      const { data } = await worker.recognize(canvas);
+      const r = parseReceipt(data.text || '');
+      rcItems = r.items; rcTotal = r.total;
+    } catch (e) {
+      rcItems = []; rcTotal = 0;
+      toast('Non sono riuscito a leggerlo: aggiungi tu le righe', 'alert', 'err');
+    } finally {
+      worker && worker.terminate().catch(() => {});
+      $('#sheet').dataset.locked = '0';
+    }
+    if ($('#sheet').hidden) return;
+    renderReceipt();
+  }
+  function rcSum() { return rcItems.filter(x => x.on).reduce((n, x) => n + (x.c || 0), 0); }
+  function renderReceipt() {
+    const all = rcItems.reduce((n, x) => n + (x.c || 0), 0);
+    openSheet(`${sheetHead('Scontrino')}
+      <form class="sheet-form rc-form" data-form="receipt">
+        <p class="sp-kick">${rcItems.length ? `Ho trovato ${rcItems.length} prodotti: tocca quelli in comune` : 'Non ho trovato righe: aggiungile tu'}</p>
+        <div class="rc-tools">${rcItems.length ? `<button class="chip" data-rcall="1" type="button">Tutti</button><button class="chip" data-rcall="0" type="button">Nessuno</button>` : ''}</div>
+        <div class="rc-list">${rcItems.map((x, i) => `<div class="rc-row ${x.on ? 'on' : ''}">
+          <button class="rc-check" data-rctog="${i}" type="button" aria-pressed="${x.on}" aria-label="In comune">${icon('check')}</button>
+          <input class="rc-n" data-rci="${i}" data-k="n" value="${esc(x.n)}" maxlength="40" aria-label="Prodotto">
+          <input class="rc-c" data-rci="${i}" data-k="c" value="${(x.c / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" aria-label="Prezzo">
+        </div>`).join('')}</div>
+        <button class="g-add rc-add" data-rcadd="1" type="button">${icon('plus')}Aggiungi una riga</button>
+        ${rcTotal ? `<p class="rc-tot ${Math.abs(rcTotal - all) > 5 ? 'warn' : ''}">Totale sullo scontrino <b>${euro(rcTotal)}</b>${Math.abs(rcTotal - all) > 5 ? ` · righe lette ${euro(all)}: controlla` : ''}</p>` : ''}
+        <div class="rc-sum"><span class="sp-kick">In comune</span><b id="rcSum">${euro(rcSum())}</b><small id="rcEach">${euro(rcSum() / IDS.length)} a testa</small></div>
+        <p class="login-err" id="rcErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva in Conti di casa</button>
+      </form>`);
+  }
+  document.addEventListener('input', e => {
+    const inp = e.target.closest('[data-rci]');
+    if (!inp) return;
+    const x = rcItems[inp.dataset.rci];
+    if (!x) return;
+    if (inp.dataset.k === 'n') x.n = inp.value; else x.c = parseCents(inp.value) || 0;
+    const s1 = $('#rcSum'), s2 = $('#rcEach');
+    if (s1) s1.textContent = euro(rcSum());
+    if (s2) s2.textContent = euro(rcSum() / IDS.length) + ' a testa';
+  });
+  // ---------- Sono al super: dove sei? ----------
+  function openSuperSheet() {
+    $('#sheet').dataset.locked = '0';
+    let last = '';
+    try { last = localStorage.getItem('casaDemk.lastShop') || ''; } catch (e) {}
+    const list = openMisses().map(x => x.item).filter(Boolean);
+    const known = SHOPS.some(([n]) => n === last);
+    openSheet(`${sheetHead('Sono al super')}
+      <div class="lv-hero sh-hero"><span class="lv-drum">${icon('cart')}</span>
+        <div class="lv-txt"><small>Avvisi la casa</small><b>Dove sei?</b><span>Gli altri ricevono una notifica e possono chiederti qualcosa.</span></div></div>
+      ${list.length ? `<div class="sh-list"><p class="sp-kick">${list.length === 1 ? 'Già in lista: 1 cosa' : `Già in lista: ${list.length} cose`}</p>
+        <div class="sh-items">${list.slice(0, 6).map(t => `<span class="sh-item">${esc(t)}</span>`).join('')}${list.length > 6 ? `<span class="sh-item sh-more">+${list.length - 6}</span>` : ''}</div></div>` : ''}
+      <p class="sp-kick sh-kick">Scegli il supermercato</p>
+      <div class="sh-grid">${SHOPS.map(([n, k], i) => `<button class="sh-opt sh-${k}" data-superat="${n}" type="button" style="--i:${i}"><span class="sh-ic">${icon('cart')}</span><b>${n}</b>${n === last ? '<em class="sh-last">Ultima volta</em>' : ''}</button>`).join('')}</div>
+      <form class="sheet-form sh-other" data-form="superat">
+        <p class="sp-kick">Oppure scrivilo</p>
+        ${last && !known ? `<button class="sh-again" data-superat="${esc(last)}" type="button">${icon('cart')}<span>Di nuovo <b>${esc(last)}</b></span>${icon('right')}</button>` : ''}
+        <div class="sh-row"><input class="input" name="shop" maxlength="24" placeholder="Es. Esselunga, mercato…" autocomplete="off"><button class="btn" type="submit">${icon('send')}Vai</button></div>
+      </form>`);
+  }
+  function startSuper(shop) {
+    closeSheet();
+    try { if (String(shop || '').trim()) localStorage.setItem('casaDemk.lastShop', String(shop).trim().slice(0, 24)); } catch (e) {}
+    setPath(`posts/${uid()}`, { type: 'super', author: me(), at: Date.now(), shop: String(shop || '').trim().slice(0, 24) })
+      .then(() => toast('Ho avvisato la casa', 'cart')).catch(() => {});
+    go('spesa');
+  }
+  function openAskSheet(pid) {
+    const p = state.posts[pid];
+    if (!p) return;
+    $('#sheet').dataset.locked = '0';
+    const open = openMisses().map(x => x.item).filter(Boolean).slice(0, 6);
+    openSheet(`${sheetHead(`Chiedi a ${esc(nick(p.author))}`)}
+      <form class="sheet-form" data-form="ask" data-pid="${pid}">
+        <label class="field"><span>Cosa ti serve?</span><input class="input" name="text" maxlength="40" placeholder="Es. Latte, uova…" autocomplete="off" required></label>
+        ${open.length ? `<div class="chips">${open.map(t => `<button class="chip" data-fill="text" data-val="${esc(t)}" type="button">${esc(t)}</button>`).join('')}</div>` : ''}
+        <p class="sp-kick">Aggiungi un messaggio</p>
+        <div class="chips ask-opts">${Object.entries(ASK_OPTS).map(([k, [l]]) => `<button class="chip ask-${k}" data-askopt="${k}" type="button" aria-pressed="false">${l}</button>`).join('')}</div>
+        <p class="login-err" id="askErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('send')}Chiedi a ${esc(nick(p.author))}</button>
+      </form>`);
+    setTimeout(() => $('#sheet [name="text"]')?.focus(), 350);
+  }
+  function openGotSheet(pid, cid) {
+    const p = state.posts[pid], a = p && p.comments && p.comments[cid];
+    if (!a) return;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead(`Preso: ${esc(a.text || '')}`)}
+      <form class="sheet-form" data-form="got" data-pid="${pid}" data-c="${cid}">
+        <label class="field"><span>Quanto l'hai pagato?</span><input class="input input-eur" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00 €" required></label>
+        <p class="field-help">${esc(nick(a.author))} riceve un avviso e te lo ritrovi nei Conti di casa.</p>
+        <p class="login-err" id="gotErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Fatto, avvisa ${esc(nick(a.author))}</button>
+      </form>`);
+    setTimeout(() => $('#sheet [name="amount"]')?.focus(), 350);
+  }
   function openAwaySheet() {
     $('#sheet').dataset.locked = '0';
     const iso = t => keyOf(t);
@@ -1474,8 +1768,16 @@
   }
 
   // ---------- Bacheca ----------
-  const REACTS = ['up', 'cuore', 'ride', 'bleah'];
-  const REACT_LABEL = { up: 'Mi piace', cuore: 'Cuore', ride: 'Che ridere', bleah: 'Bleah' };
+  // reazioni: emoji vere; le vecchie (up, cuore…) si leggono ancora
+  const EMO_OLD = { up: '👍', cuore: '❤️', ride: '😂', bleah: '🤢' };
+  const emo = v => EMO_OLD[v] || v;
+  const QUICK = ['👍', '❤️', '😂', '😮'];
+  const EMO_ALL = ['👍', '❤️', '😂', '😮', '😢', '😡', '🙏', '👏', '🔥', '🎉', '💪', '🤢', '🙄', '😴', '🤔', '😅', '😍', '🥳', '💯', '👀', '🧹', '🧽', '🍕', '🍺'];
+  // prima emoji di un testo (anche composte, tipo 👍🏽 o 👨‍🍳)
+  function firstEmoji(t) {
+    const parts = 'Segmenter' in Intl ? [...new Intl.Segmenter('it', { granularity: 'grapheme' }).segment(t || '')].map(x => x.segment) : [...(t || '')];
+    return parts.find(g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g)) || '';
+  }
   function postHtml(p) {
     const mine = p.author === me();
     let body, kind = '';
@@ -1538,11 +1840,18 @@
         ${mine ? `<button class="del post-more" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : ''}</div>
       ${body}
       <div class="post-actions">
-        <span class="ra-reacts">${REACTS.map(r => {
-          const who = Object.keys(reacts).filter(u => reacts[u] === r && PEOPLE[u]);
-          const on = reacts[me()] === r;
-          return `<button class="react ra ${on ? 'on' : ''} ${who.length ? 'has' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${on}" aria-label="${REACT_LABEL[r]}${who.length ? `: ${who.map(nick).join(', ')}` : ''}" ${who.length ? `title="${who.map(nick).join(', ')}"` : ''}>${icon(r)}${who.length ? `<span>${who.length}</span>` : ''}</button>`;
-        }).join('')}</span>
+        <span class="ra-reacts">${(() => {
+          const by = {};
+          Object.entries(reacts).forEach(([u, v]) => { if (PEOPLE[u] && v) (by[emo(v)] = by[emo(v)] || []).push(u); });
+          const used = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+          const tot = used.reduce((n, e) => n + by[e].length, 0);
+          const mineE = reacts[me()] ? emo(reacts[me()]) : '';
+          // stile Instagram/Threads: le emoji usate ammucchiate, storte e sovrapposte, col totale
+          const tilt = (e, k) => { let h = k * 7; for (const c of p.id + e) h = (h * 31 + c.charCodeAt(0)) | 0; return (Math.abs(h) % 34) - 17; };
+          const stack = tot ? `<button class="ra-stack ${mineE ? 'is-mine' : ''}" data-whoreact="${p.id}" type="button" aria-label="Reazioni: ${used.map(e => `${esc(e)} ${by[e].map(nick).join(', ')}`).join('; ')}">${used.slice(0, 4).map((e, k) => `<i class="emo" style="--r:${tilt(e, k)}deg;--z:${4 - k}">${esc(e)}</i>`).join('')}<span>${tot}</span></button>` : '';
+          return stack + QUICK.map(r => `<button class="react ra ra-q ${mineE === r ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${mineE === r}" aria-label="${r}"><i class="emo">${r}</i></button>`).join('')
+            + `<button class="react ra ra-more ${mineE && !QUICK.includes(mineE) ? 'on' : ''}" data-emopick="${p.id}" type="button" aria-label="Altre emoji">${mineE && !QUICK.includes(mineE) ? `<i class="emo">${esc(mineE)}</i>` : icon('plus')}</button>`;
+        })()}</span>
         <button class="ra-reply ${open ? 'on' : ''}" data-replies="${p.id}" type="button" aria-expanded="${open}">${icon('chat')}${comments.length ? `${comments.length} ${comments.length === 1 ? 'risposta' : 'risposte'}` : 'Rispondi'}</button>
         ${extra}
       </div>
@@ -1590,6 +1899,7 @@
   }
   // in cima alla Bacheca: Tutti (la Bacheca) e una chat privata per ogni coinquilino
   function chatRow(on) {
+    if (!chatsOn()) return '';
     return `<nav class="chat-row" aria-label="Con chi scrivi">
       <button class="cr cr-all ${on === 'tutti' ? 'on' : ''}" ${on === 'tutti' ? 'aria-current="page"' : 'data-go="bacheca"'} type="button"><span class="cr-ring"><span class="cr-ic">${icon('casa')}</span></span><b>Tutti</b></button>
       ${IDS.filter(p => p !== me()).map(p => { const n = unreadFrom(p); return `<button class="cr p-${p} ${on === p ? 'on' : ''} ${n ? 'has-new' : ''}" ${on === p ? 'aria-current="page"' : `data-chat="${p}"`} type="button" aria-label="Chat con ${esc(nick(p))}${n ? `, ${n} da leggere` : ''}"><span class="cr-ring">${av(p)}</span>${n ? `<i class="cr-n">${n > 9 ? '9+' : n}</i>` : ''}<b>${esc(nick(p))}</b></button>`; }).join('')}
@@ -1597,7 +1907,7 @@
   }
   function renderChat() {
     const p = chatWith;
-    if (!PEOPLE[p] || p === me()) { screen = 'bacheca'; return renderBacheca(); }
+    if (!chatsOn() || !PEOPLE[p] || p === me()) { screen = 'bacheca'; return renderBacheca(); }
     markDmRead(p);
     const list = chatOf(pairOf(me(), p));
     const seenAt = seenOf(pairOf(me(), p))[p] || 0;
@@ -1636,8 +1946,8 @@
       html += postHtml(p);
       wasNew = isNew;
     });
-    return `<div class="screen">
-      ${pageHead('bacheca', 'Bacheca', '', chatRow('tutti'))}
+    return `<div class="screen bacheca">
+      ${pageHead('bacheca', 'Bacheca', chatsOn() ? '' : 'Tutta la casa', chatRow('tutti'))}
       <div class="feed-filters" role="tablist">${FILTERS.map(([k, l]) => `<button class="ff ${feedFilter === k ? 'on' : ''}" data-filter="${k}" type="button" role="tab" aria-selected="${feedFilter === k}">${l}</button>`).join('')}</div>
       ${pinned.length ? `<section class="pinned">${pinned.map(p => openPins.has(p.id) ? postHtml(p) : `<button class="pin-row" data-pinopen="${p.id}" type="button">${icon('pin')}<span><b>${esc(nick(p.author))}</b> ${esc(p.text || 'Foto')}</span>${icon('right')}</button>`).join('')}</section>` : ''}
       ${waiting.length ? `<section class="waiting"><h2 class="section-title">Aspettano te <span class="count">${waiting.length}</span></h2>${waiting.map(postHtml).join('')}</section>` : ''}
@@ -1663,6 +1973,7 @@
   const KIND_ICONS = ['scopa', 'mocio', 'bagno', 'piatti', 'sacchi', 'bucato', 'spugna', 'candeggina', 'divano', 'stella', 'cart', 'bolle'];
   const KIND_COLS = ['blue', 'orange', 'purple', 'green', 'red', 'yellow'];
   const DOW1 = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+  let gTab = null; // sezione della Gestione aperta: null = menu
   let gDraft = null; // la bozza del gestore: tipi, persone, settimane, griglia
   const nextMonday = (n = 1) => mondayOf(weekOf(todayUtc()) + n);
   function newDraft() {
@@ -1716,8 +2027,54 @@
       return `<div class="gr-week"><p class="gr-wh">Settimana ${w + 1}</p>${rows || '<p class="gr-empty">Nessun turno</p>'}</div>`;
     }).join('');
     const mgrs = IDS.filter(isManager).length;
-    return `<div class="screen gestione">
+    const TABS = [['home', 'blue', 'casa', 'Home', 'Conto alla rovescia, riquadri'], ['turni', 'green', 'scopa', 'Turni', 'Tipi, chi partecipa, rotazione'], ['membri', 'purple', 'utenti', 'Membri', `${IDS.length} coinquilini, gestori`], ['bacheca', 'orange', 'chat', 'Bacheca', chatsOn() ? 'Chat private accese' : 'Solo messaggi a tutti'], ['info', 'yellow', 'doc', 'Info casa', 'Wifi, numeri, contratto, bollette']];
+    const back = t => `<button class="g-back" data-gtab="" type="button">${icon('left')}Gestione</button><p class="g-now">${t}</p>`;
+    if (!gTab) return `<div class="screen gestione">
       ${pageHead('turni', 'Gestione casa', 'Solo per i gestori')}
+      <p class="sp-kick g-kick">Cosa vuoi cambiare?</p>
+      <div class="gm-grid">${TABS.map(([k, c, ic, t, sub], i) => `<button class="gm-tile gm-${c}" data-gtab="${k}" type="button" style="--i:${i}"><span class="gm-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>
+    </div>`;
+    if (gTab === 'home') {
+      const cd = cdBase();
+      const cdOn = !!(cd && cd.on);
+      const tog = (k, t, sub) => `<button class="g-tog ${homeOn(k) ? 'on' : ''}" data-ghome="${k}" type="button" role="switch" aria-checked="${homeOn(k)}"><span class="gs-txt"><b>${t}</b><small>${sub}</small></span><span class="gs-knob" aria-hidden="true"><i></i></span></button>`;
+      return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Home')}
+      ${back('Home')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('clock')}Conto alla rovescia</h2>
+        ${cd && cd.countdownTo ? `<div class="g-cdprev cdy-${esc(cd.col || 'notte')}"><b>${esc(cd.titolo)}</b><small>${new Date(Date.parse(cd.countdownTo)).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>${cd.sottotitolo ? `<span>${esc(cd.sottotitolo)}</span>` : ''}</div>` : '<p class="g-hint">Nessun conto alla rovescia.</p>'}
+        <button class="g-tog ${cdOn ? 'on' : ''}" data-gcd="1" type="button" role="switch" aria-checked="${cdOn}"><span class="gs-txt"><b>Mostralo nella Home</b><small>${cdOn ? 'Lo vedono tutti, sotto gli eventi' : 'Nascosto'}</small></span><span class="gs-knob" aria-hidden="true"><i></i></span></button>
+        <button class="g-add" data-gcdedit="1" type="button">${icon('matita')}${cd && cd.countdownTo ? 'Cambia titolo, data e scritte' : 'Crea un conto alla rovescia'}</button>
+      </section>
+      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
+        <section class="g-card">
+          <h2 class="g-h g-h-ic">${icon('casa')}Riquadri della Home</h2>
+          ${tog('sirio', 'Tram Sirio', 'Il prossimo tram, sopra la barra')}
+          ${tog('lastmsg', 'Ultimo messaggio', 'Il messaggio nuovo della Bacheca')}
+          ${tog('eventi', 'Eventi della casa', 'Cene, serate, feste organizzate')}
+          <p class="g-hint g-hint-low">Turni, lavatrice, supermercato e cose da sistemare restano sempre: servono a tutti.</p>
+        </section>
+      </details>
+    </div>`;
+    }
+    if (gTab === 'bacheca') return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Bacheca')}
+      ${back('Bacheca')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('chat')}Messaggi</h2>
+        <button class="g-tog ${chatsOn() ? 'on' : ''}" data-gchats="1" type="button" role="switch" aria-checked="${chatsOn()}">
+          <span class="gs-txt"><b>Chat private</b><small>${chatsOn() ? 'Ognuno può scrivere da solo a un coinquilino' : 'Spente: si scrive solo in Bacheca, tutti insieme'}</small></span>
+          <span class="gs-knob" aria-hidden="true"><i></i></span>
+        </button>
+      </section>
+      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
+        <section class="g-card"><h2 class="g-h g-h-ic">${icon('camera')}Foto</h2><p class="g-hint g-hint-low">Le foto della Bacheca e delle chat spariscono da sole dopo ${PHOTO_DAYS} giorni, così il database resta leggero. Le foto di contratto e bollette restano.</p></section>
+      </details>
+    </div>`;
+    if (gTab === 'membri') return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Membri')}
+      ${back('Membri')}
       <section class="g-card">
         <h2 class="g-h g-h-ic">${icon('utenti')}Coinquilini <small>${IDS.length}</small></h2>
         <div class="g-people">${IDS.map(p => `<button class="g-person" data-gperson="${p}" type="button">
@@ -1725,9 +2082,15 @@
           ${isManager(p) ? '<span class="gp-badge">gestore</span>' : ''}${icon('matita')}
         </button>`).join('')}</div>
         <button class="g-add" data-gperson="new" type="button">${icon('plus')}Aggiungi un coinquilino</button>
-        <p class="g-hint g-hint-low">${mgrs === 1 ? 'C\'è un solo gestore: puoi aggiungerne altri dalla scheda di ognuno.' : `${mgrs} gestori: possono tutti cambiare persone e turni.`}</p>
       </section>
-      <p class="g-sep">Turni</p>
+      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
+        <section class="g-card"><h2 class="g-h g-h-ic">${icon('lock')}Gestori</h2><p class="g-hint g-hint-low">${mgrs === 1 ? 'C\'è un solo gestore: puoi aggiungerne altri dalla scheda di ognuno.' : `${mgrs} gestori: possono tutti cambiare persone, turni, Home e Info casa.`}</p>
+        <div class="g-mgrs">${IDS.filter(isManager).map(p => `<span>${av(p, 'av-xs')}${esc(nick(p))}</span>`).join('')}</div></section>
+      </details>
+    </div>`;
+    return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Turni')}
+      ${back('Turni')}
       <section class="g-card">
         <h2 class="g-h"><i>1</i>Tipi di turno</h2>
         ${kinds.map(([k, v]) => `<div class="g-kind">
@@ -1763,6 +2126,30 @@
         <button class="btn-text g-reset" data-greset="1" type="button">Annulla le modifiche</button>` : '<p class="g-hint">Nessuna modifica da salvare.</p>'}
       </div>
     </div>`;
+  }
+  function openCdSheet() {
+    const cd = cdBase() || {};
+    const dt = cd.countdownTo ? new Date(Date.parse(cd.countdownTo)) : new Date(Date.now() + 7 * DAY);
+    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const tm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead('Conto alla rovescia')}
+      <form class="sheet-form" data-form="gcd">
+        <label class="field"><span>Titolo</span><input class="input" name="titolo" maxlength="30" required value="${esc(cd.titolo || '')}" placeholder="Es. Capodanno 2027" autocomplete="off"></label>
+        <div class="field-row">
+          <label class="field"><span>Giorno</span><input class="input" name="day" type="date" required value="${iso}"></label>
+          <label class="field"><span>Ora</span><input class="input" name="time" type="time" required value="${tm}"></label>
+        </div>
+        <details class="g-more g-more-in"><summary>${icon('right')}Scritte e colore</summary>
+          <label class="field"><span>Scritta sotto <em>se vuoi</em></span><input class="input" name="sub" maxlength="60" value="${esc(cd.sottotitolo || '')}" placeholder="Es. Cenone a casa, porta qualcosa!" autocomplete="off"></label>
+          <label class="field"><span>Quando arriva a zero</span><input class="input" name="fine" maxlength="40" value="${esc(cd.fineTesto || '')}" placeholder="Es. Buon anno, casa DEMK!" autocomplete="off"></label>
+          <p class="g-lbl">Colore</p>
+          <div class="cd-cols">${CD_COLS.map(([k, l]) => `<label class="cd-col cdy-${k}"><input type="radio" name="col" value="${k}" ${k === (cd.col || 'notte') ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+        </details>
+        <p class="login-err" id="gcdErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${cd.countdownTo ? `<button class="btn-text g-kdel" data-gcddel="1" type="button">${icon('trash')}Togli il conto alla rovescia</button>` : ''}
+      </form>`);
   }
   function openKindSheet(k) {
     const v = k === 'new' ? { label: '', icon: 'piatti', help: '', col: 'green', days: [] } : gDraft.kinds[k];
@@ -1901,7 +2288,189 @@
   }
 
   // ---------- Disegno ----------
-  const SCREENS = { oggi: renderOggi, turni: renderTurni, spesa: renderSpesa, bacheca: renderBacheca, gestione: renderGestione, chat: renderChat };
+  // ---------- Info casa: indirizzo, wifi, numeri, contratto, bollette (le scrive il gestore) ----------
+  const UTILS = { gas: ['Gas', 'fiamma', 'orange'], luce: ['Luce', 'lampadina', 'yellow'], acqua: ['Acqua', 'goccia', 'blue'], fibra: ['Fibra', 'wifi', 'purple'] };
+  const infoOf = () => (state.config && state.config.info) || {};
+  const ordered = o => Object.entries(o || {}).map(([id, v]) => ({ id, ...v })).filter(x => x && typeof x === 'object');
+  const monthLbl = ym => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; };
+  const periodLbl = b => { if (!b.da) return 'Senza periodo'; if (!b.a || b.a === b.da) return cap(monthLbl(b.da)); const [y1] = b.da.split('-'), [y2] = b.a.split('-'); return y1 === y2 ? `${cap(MONTHS_LONG[+b.da.split('-')[1] - 1])} – ${MONTHS_LONG[+b.a.split('-')[1] - 1]} ${y2}` : `${cap(monthLbl(b.da))} – ${monthLbl(b.a)}`; };
+  const utilChips = cosa => (cosa || []).filter(k => UTILS[k]).map(k => `<span class="ut ut-${UTILS[k][2]}">${icon(UTILS[k][1])}${UTILS[k][0]}</span>`).join('');
+  const thumbs = (ids, cls = '') => (ids || []).length ? `<div class="doc-ph ${cls}">${ids.map(id => photoHtml(id, Date.now())).join('')}</div>` : '';
+  function renderInfo() {
+    const inf = infoOf(), mgr = isManager(me());
+    const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
+    const nums = ordered(inf.numeri);
+    const forn = ordered(inf.forn);
+    const con = inf.contratto || {};
+    const bills = ordered(inf.bollette).sort((a, b) => String(b.a || b.da || '').localeCompare(String(a.a || a.da || '')) || (b.at || 0) - (a.at || 0));
+    const groups = [];
+    bills.forEach(b => { const k = periodLbl(b); let g = groups.find(x => x.k === k); if (!g) groups.push(g = { k, list: [] }); g.list.push(b); });
+    const fornOf = id => forn.find(f => f.id === id);
+    const billRow = b => {
+      const f = fornOf(b.forn);
+      const cosa = f ? f.cosa : b.cosa;
+      const late = !b.pagata && b.scad && Date.parse(b.scad + 'T23:59') < Date.now();
+      return `<div class="bl-row ${b.pagata ? 'is-paid' : late ? 'is-late' : ''}">
+        <div class="bl-top"><span class="bl-uts">${utilChips(cosa)}</span>${mgr ? `<button class="in-edit" data-ibill="${b.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>
+        <div class="bl-mid"><span class="bl-who"><b>${esc(f ? f.nome : (cosa || []).map(k => UTILS[k] ? UTILS[k][0] : '').join(' + ') || 'Bolletta')}</b><small>${b.scad ? `${b.pagata ? 'Scadeva' : 'Scade'} il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : ''}</small></span>
+          <span class="bl-eur">${b.importo ? `<b>${euro(b.importo)}</b><small>${euro(b.importo / IDS.length)} a testa</small>` : ''}</span></div>
+        <span class="bl-st">${b.pagata ? `${icon('check')}Pagata` : late ? `${icon('alert')}Scaduta` : 'Da pagare'}</span>
+        ${thumbs(b.fotos)}
+      </div>`;
+    };
+    return `<div class="screen info">
+      ${pageHead('info', 'Info casa', inf.indirizzo ? esc(inf.indirizzo.split(',')[0]) : 'Tutto quello che serve sapere')}
+      <section class="in-card in-con">
+        <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>In primo piano</small><b>Contratto</b></span>${edit('contratto')}</div>
+        ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
+        ${thumbs(con.fotos, 'con-ph')}
+      </section>
+      <section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-blue">${icon('fiamma')}</span><span class="in-t"><small>Bollette</small><b>${bills.length ? `${bills.filter(b => !b.pagata).length || 'Nessuna'} da pagare` : 'Ancora nessuna'}</b></span>${mgr ? `<button class="mini-btn" data-ibill="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
+        ${groups.map(g => `<p class="sp-kick in-per">${esc(g.k)}</p><div class="bl-list">${g.list.map(billRow).join('')}</div>`).join('') || `<p class="in-empty">${mgr ? 'Aggiungi la prima bolletta con la foto: la vedono tutti, divisa per periodo.' : 'Quando il gestore carica una bolletta, la trovi qui.'}</p>`}
+        ${forn.length || mgr ? `<p class="sp-kick in-per">Chi ci fornisce</p>
+        <div class="fo-list">${forn.map(f => `<div class="fo-row"><span class="fo-t"><b>${esc(f.nome)}</b><span class="bl-uts">${utilChips(f.cosa)}</span>${f.codice ? `<small>Cliente ${esc(f.codice)}</small>` : ''}</span>${f.tel ? `<a class="fo-tel" href="tel:${esc(f.tel.replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(f.nome)}">${icon('telefono')}</a>` : ''}${mgr ? `<button class="in-edit" data-iforn="${f.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
+        ${mgr ? `<button class="g-add" data-iforn="new" type="button">${icon('plus')}Aggiungi un fornitore</button>` : ''}` : ''}
+      </section>
+      <section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-green">${icon('mappa')}</span><span class="in-t"><small>Indirizzo</small><b>${inf.indirizzo ? esc(inf.indirizzo) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
+        ${inf.indirizzo ? `<div class="in-btns"><a class="in-btn" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="in-btn" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div>` : ''}
+      </section>
+      <section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-purple">${icon('wifi')}</span><span class="in-t"><small>Wifi</small><b>${inf.wifiNome ? esc(inf.wifiNome) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
+        ${inf.wifiPass ? `<div class="wf-pass"><code data-wfpass="${esc(inf.wifiPass)}">••••••••</code><button class="in-btn" data-wfshow="1" type="button">${icon('eye')}Mostra</button><button class="in-btn" data-icopy="${esc(inf.wifiPass)}" type="button">${icon('copia')}Copia</button></div>` : ''}
+      </section>
+      <section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-red">${icon('telefono')}</span><span class="in-t"><small>Numeri utili</small><b>${nums.length ? `${nums.length} numer${nums.length === 1 ? 'o' : 'i'}` : 'Ancora nessuno'}</b></span>${mgr ? `<button class="mini-btn" data-inum="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
+        <div class="nu-list">${nums.map(n => `<div class="nu-row"><span class="nu-t"><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span><a class="fo-tel" href="tel:${esc(String(n.tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(n.nome)}">${icon('telefono')}</a>${mgr ? `<button class="in-edit" data-inum="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
+      </section>
+      ${mgr ? '' : '<p class="g-hint g-hint-low in-foot">Solo i gestori possono cambiare queste informazioni.</p>'}
+    </div>`;
+  }
+  // foto dei documenti: più grandi delle altre e senza scadenza (non vanno in fotoidx)
+  async function shrinkDoc(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+      for (const [max, q] of [[1700, 0.7], [1500, 0.62], [1300, 0.55], [1000, 0.5]]) {
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const data = c.toDataURL('image/jpeg', q);
+        if (data.length < 420000) return data;
+      }
+      throw new Error('troppo grande');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  let docFotos = [];
+  const docIn = document.createElement('input');
+  docIn.type = 'file'; docIn.accept = 'image/*'; docIn.multiple = true; docIn.hidden = true;
+  document.body.appendChild(docIn);
+  docIn.addEventListener('change', async () => {
+    const files = [...docIn.files].slice(0, 12 - docFotos.length);
+    docIn.value = '';
+    for (const file of files) {
+      try {
+        const data = await shrinkDoc(file);
+        const id = uid();
+        photoCache[id] = data;
+        await setPath(`foto/${id}`, { by: me(), at: Date.now(), scope: 'casa', data }, true);
+        docFotos.push(id);
+        drawDocThumbs();
+      } catch (e) { toast('Questa foto non riesco a caricarla', 'alert', 'err'); }
+    }
+  });
+  function drawDocThumbs() {
+    const box = $('#docThumbs');
+    if (!box) return;
+    box.innerHTML = docFotos.map((id, i) => `<span class="dt-it">${photoHtml(id, Date.now())}<button class="dt-x" data-docdel="${i}" type="button" aria-label="Togli la foto">${icon('x')}</button></span>`).join('') + (docFotos.length < 12 ? `<button class="dt-add" data-docadd="1" type="button">${icon('camera')}<span>${docFotos.length ? 'Altra pagina' : 'Aggiungi foto'}</span></button>` : '');
+    fillPhotos();
+  }
+  const docField = label => `<p class="g-lbl">${label}</p><div class="dt-grid" id="docThumbs"></div><p class="field-help" style="text-align:left">Foto o screenshot, anche più pagine. Il PDF fotografalo o fai uno screenshot.</p>`;
+  function openInfoSheet(kind, id) {
+    if (!isManager(me())) return;
+    const inf = infoOf();
+    $('#sheet').dataset.locked = '0';
+    if (kind === 'casa') return openSheet(`${sheetHead('Casa e wifi')}
+      <form class="sheet-form" data-form="icasa">
+        <label class="field"><span>Indirizzo</span><input class="input" name="indirizzo" maxlength="90" value="${esc(inf.indirizzo || '')}" placeholder="Es. Via Roma 12, Sassari" autocomplete="off"></label>
+        <label class="field"><span>Nome del wifi</span><input class="input" name="wifiNome" maxlength="40" value="${esc(inf.wifiNome || '')}" placeholder="Es. DEMK-house" autocomplete="off"></label>
+        <label class="field"><span>Password del wifi</span><input class="input" name="wifiPass" maxlength="63" value="${esc(inf.wifiPass || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <p class="field-help">La vedono solo i coinquilini, dentro l'app.</p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+      </form>`);
+    if (kind === 'num') {
+      const n = id === 'new' ? {} : (inf.numeri || {})[id] || {};
+      return openSheet(`${sheetHead(id === 'new' ? 'Nuovo numero' : 'Numero utile')}
+      <form class="sheet-form" data-form="inum" data-id="${id}">
+        <label class="field"><span>Chi è</span><input class="input" name="nome" maxlength="40" required value="${esc(n.nome || '')}" placeholder="Es. Tecnico caldaia, Padrone di casa" autocomplete="off"></label>
+        <div class="chips">${['Padrone di casa', 'Tecnico caldaia', 'Guasti gas', 'Assistenza fibra', 'Idraulico', 'Elettricista'].map(t => `<button class="chip" data-fill="nome" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+        <label class="field"><span>Numero</span><input class="input" name="tel" type="tel" maxlength="24" required value="${esc(n.tel || '')}" placeholder="Es. 800 900 999" autocomplete="off"></label>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="numeri/${id}" type="button">${icon('trash')}Togli questo numero</button>`}
+      </form>`);
+    }
+    if (kind === 'forn') {
+      const f = id === 'new' ? { cosa: [] } : (inf.forn || {})[id] || { cosa: [] };
+      return openSheet(`${sheetHead(id === 'new' ? 'Nuovo fornitore' : 'Fornitore')}
+      <form class="sheet-form" data-form="iforn" data-id="${id}">
+        <label class="field"><span>Nome</span><input class="input" name="nome" maxlength="30" required value="${esc(f.nome || '')}" placeholder="Es. Enel, Abbanoa, TIM" autocomplete="off"></label>
+        <p class="g-lbl">Cosa c'è in questa bolletta</p>
+        <div class="chips ut-pick">${Object.entries(UTILS).map(([k, [l]]) => `<button class="chip ${(f.cosa || []).includes(k) ? 'on' : ''}" data-utpick="${k}" type="button" aria-pressed="${(f.cosa || []).includes(k)}">${l}</button>`).join('')}</div>
+        <p class="field-help" style="text-align:left">Se gas e luce arrivano insieme, scegli tutti e due.</p>
+        <label class="field"><span>Numero assistenza <em>se vuoi</em></span><input class="input" name="tel" type="tel" maxlength="24" value="${esc(f.tel || '')}" autocomplete="off"></label>
+        <label class="field"><span>Codice cliente <em>se vuoi</em></span><input class="input" name="codice" maxlength="30" value="${esc(f.codice || '')}" autocomplete="off"></label>
+        <p class="login-err" id="ifErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="forn/${id}" type="button">${icon('trash')}Togli questo fornitore</button>`}
+      </form>`);
+    }
+    if (kind === 'contratto') {
+      const c = inf.contratto || {};
+      docFotos = [...(c.fotos || [])];
+      openSheet(`${sheetHead('Contratto')}
+      <form class="sheet-form" data-form="icon">
+        ${docField('Pagine del contratto')}
+        <div class="field-row">
+          <label class="field"><span>Affitto al mese</span><input class="input input-eur" name="affitto" inputmode="decimal" value="${c.affitto ? (c.affitto / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00 €" autocomplete="off"></label>
+          <label class="field"><span>Scade il</span><input class="input" name="scad" type="date" value="${esc(c.scad || '')}"></label>
+        </div>
+        <label class="field"><span>Note <em>se vuoi</em></span><input class="input" name="note" maxlength="120" value="${esc(c.note || '')}" placeholder="Es. 4+4, disdetta 6 mesi prima" autocomplete="off"></label>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+      </form>`);
+      return drawDocThumbs();
+    }
+    if (kind === 'bill') {
+      const b = id === 'new' ? {} : (inf.bollette || {})[id] || {};
+      const forn = ordered(inf.forn);
+      docFotos = [...(b.fotos || [])];
+      const ym = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      openSheet(`${sheetHead(id === 'new' ? 'Nuova bolletta' : 'Bolletta')}
+      <form class="sheet-form" data-form="ibill" data-id="${id}">
+        <p class="g-lbl">Di cosa è</p>
+        ${forn.length ? `<div class="chips bl-pick">${forn.map(f => `<button class="chip ${b.forn === f.id ? 'on' : ''}" data-blforn="${f.id}" type="button">${esc(f.nome)} · ${(f.cosa || []).map(k => UTILS[k] ? UTILS[k][0] : '').join(' + ')}</button>`).join('')}</div>` : ''}
+        <div class="chips ut-pick ${forn.length ? 'is-alt' : ''}">${Object.entries(UTILS).map(([k, [l]]) => `<button class="chip ${!b.forn && (b.cosa || []).includes(k) ? 'on' : ''}" data-utpick="${k}" type="button">${l}</button>`).join('')}</div>
+        ${forn.length ? '<p class="field-help" style="text-align:left">Scegli un fornitore, oppure solo cosa c\'è dentro.</p>' : ''}
+        ${docField('Foto della bolletta')}
+        <div class="field-row">
+          <label class="field"><span>Periodo dal mese</span><input class="input" name="da" type="month" value="${esc(b.da || ym(prev))}"></label>
+          <label class="field"><span>al mese</span><input class="input" name="a" type="month" value="${esc(b.a || ym(now))}"></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Importo</span><input class="input input-eur" name="importo" inputmode="decimal" value="${b.importo ? (b.importo / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00 €" autocomplete="off"></label>
+          <label class="field"><span>Scadenza</span><input class="input" name="scad" type="date" value="${esc(b.scad || '')}"></label>
+        </div>
+        <label class="check-row"><input type="checkbox" name="pagata" ${b.pagata ? 'checked' : ''}><span>Già pagata</span></label>
+        <p class="login-err" id="ibErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="bollette/${id}" type="button">${icon('trash')}Togli questa bolletta</button>`}
+      </form>`);
+      return drawDocThumbs();
+    }
+  }
+  const SCREENS = { info: renderInfo, oggi: renderOggi, turni: renderTurni, spesa: renderSpesa, bacheca: renderBacheca, gestione: renderGestione, chat: renderChat };
   let chatWith = null;
   let lastScreen = null;
   const ORDER = ['oggi', 'turni', 'spesa', 'bacheca', 'chat'];
@@ -1951,7 +2520,7 @@
     fillPhotos();
     updateSirio();
     if (screen === 'chat') { const n = view.querySelectorAll('.msg').length; if (screenChanged || n !== chatCount) window.scrollTo({ top: document.body.scrollHeight }); chatCount = n; }
-    if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${poppedReact[1]}"]`)?.classList.add('pop'); poppedReact = null; }
+    if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${CSS.escape(poppedReact[1])}"]`)?.classList.add('pop'); document.querySelector(`[data-whoreact="${poppedReact[0]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
     justReplied = null;
     document.querySelectorAll('.nav-item[data-go]').forEach(b => {
@@ -1970,6 +2539,45 @@
     // numero sull'icona dell'app: cose da comprare + messaggi non letti
     if ('setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
   }
+  // esplosione di emoji, caotica come su Instagram
+  function emoBurst(from, e) {
+    if (calm() || !from) return;
+    const r = from.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    for (let i = 0; i < 14; i++) {
+      const s = document.createElement('i');
+      s.className = 'emo-fly';
+      s.textContent = e;
+      s.style.left = x + 'px'; s.style.top = y + 'px';
+      document.body.appendChild(s);
+      const dx = (Math.random() - .5) * 220, dy = -80 - Math.random() * 260, rot = (Math.random() - .5) * 120, sc = .7 + Math.random() * 1.1;
+      s.animate([
+        { transform: 'translate(-50%,-50%) scale(.2) rotate(0deg)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx * .6}px), calc(-50% + ${dy * .6}px)) scale(${sc}) rotate(${rot * .6}deg)`, opacity: 1, offset: .55 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(${sc * .8}) rotate(${rot}deg)`, opacity: 0 }
+      ], { duration: 700 + Math.random() * 500, delay: Math.random() * 120, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).onfinish = () => s.remove();
+    }
+  }
+  // tutte le emoji: una griglia e, sotto, un campo per sceglierla dalla tastiera
+  function openEmojiSheet(id) {
+    const mineE = emo(((state.posts[id] || {}).reacts || {})[me()] || '');
+    openSheet(`${sheetHead('Reagisci')}
+      <div class="emo-grid">${EMO_ALL.map(e => `<button class="react emo-b ${mineE === e ? 'on' : ''}" data-react="${id}" data-r="${e}" type="button" aria-label="${e}">${e}</button>`).join('')}</div>
+      <label class="emo-kb">${icon('chat')}<input class="emo-in" data-emoin="${id}" type="text" maxlength="16" autocomplete="off" placeholder="Altra emoji? Scrivila dalla tastiera" aria-label="Scrivi un'emoji dalla tastiera"></label>`);
+  }
+  document.addEventListener('input', e => {
+    const inp = e.target.closest('[data-emoin]');
+    if (!inp) return;
+    const em = firstEmoji(inp.value);
+    if (!em) { if (inp.value.trim()) inp.value = ''; return; }
+    const id = inp.dataset.emoin;
+    if (!state.posts[id]) return;
+    poppedReact = [id, em];
+    inp.blur();
+    closeSheet();
+    setTimeout(() => emoBurst(document.querySelector(`[data-emopick="${id}"]`), em), 250);
+    setPath(`posts/${id}/reacts/${me()}`, em);
+  });
   // ---------- tenendo premuta una reazione si vede chi l'ha messa ----------
   let pressT = null, pressFired = false;
   document.addEventListener('pointerdown', e => {
@@ -1979,10 +2587,10 @@
     clearTimeout(pressT);
     pressT = setTimeout(() => {
       const p = state.posts[b.dataset.react];
-      const who = Object.keys((p && p.reacts) || {}).filter(u => p.reacts[u] === b.dataset.r && PEOPLE[u]);
+      const who = Object.keys((p && p.reacts) || {}).filter(u => emo(p.reacts[u]) === b.dataset.r && PEOPLE[u]);
       pressFired = true;
       navigator.vibrate?.(10);
-      toast(who.length ? `${REACT_LABEL[b.dataset.r]}: ${who.map(nick).join(', ')}` : `Ancora nessun ${REACT_LABEL[b.dataset.r].toLowerCase()}`, b.dataset.r, 'info');
+      toast(who.length ? `${b.dataset.r} ${who.map(nick).join(', ')}` : `${b.dataset.r} ancora nessuno`, 'chat', 'info');
     }, 450);
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => document.addEventListener(t, () => clearTimeout(pressT), true));
@@ -2277,6 +2885,7 @@
       document.body.classList.remove('unboxing', 'logo-flown');
       if (pendingRender) { pendingRender = false; render(); }
     }, calm() ? 0 : 2400);
+    setTimeout(maybeNews, calm() ? 300 : 2700);
   }
   // aperta da una notifica di chat privata (?chat=nome): dopo l'apertura si va dritti in quella chat
   let startChat = new URLSearchParams(location.search).get('chat');
@@ -2284,7 +2893,7 @@
   function openChatAtStart() {
     const c = startChat;
     startChat = null;
-    if (!c || !PEOPLE[c] || !me() || c === me()) return false;
+    if (!c || !chatsOn() || !PEOPLE[c] || !me() || c === me()) return false;
     chatWith = c; screen = 'chat'; render();
     return true;
   }
@@ -2330,16 +2939,20 @@
           <button class="x-btn pr-x" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
         <div class="pa-stats"><span><b>${st.turni}</b>turni</span><span><b>${st.spesa}</b>spesa</span><span><b>${st.cambi}</b>cambi</span></div>
       </div>
+      <p class="sp-kick pa-kick">Le tue impostazioni</p>
       <div class="pa-grid">
         ${tile('away', 'blue', 'valigia', 'Fuori casa', aw ? `fino a ${DOW_LONG[dowOf(aw.to)]} ${fmt(aw.to)}` : 'No, sono a casa', !!aw)}
         ${ps === 'off' ? '' : tile('push', 'red', 'alert', 'Notifiche', ps === 'granted' ? 'Attive' : ps === 'denied' ? 'Bloccate' : 'Spente', ps === 'granted', `role="switch" aria-checked="${ps === 'granted'}"`)}
         ${tile('theme', day ? 'orange' : 'purple', day ? 'sole' : 'luna', 'Tema', day ? 'Giorno' : 'Notte', false, `data-val="${day ? 'night' : 'day'}"`)}
         ${tile('calm', 'orange', 'stella', 'Animazioni', isCalm ? 'Spente' : 'Accese', !isCalm, `role="switch" aria-checked="${!isCalm}"`)}
       </div>
+      <button class="pa-info" data-menu="info" type="button"><span class="pa-info-ic">${icon('casa')}</span><span class="pa-info-t"><b>Info casa</b><small>Indirizzo, wifi, numeri utili, contratto e bollette</small></span>${icon('right')}</button>
+      <p class="sp-kick pa-kick">Casa</p>
       <div class="pa-links">
-        <button class="pa-link" data-menu="regole" type="button">${icon('scopa')}Turni e regole</button>
-        ${isManager(id) ? `<button class="pa-link pa-gest" data-menu="gestione" type="button">${icon('utenti')}Gestione casa<small>gestore</small></button>` : ''}
-        <button class="pa-link" data-menu="who" type="button">${icon('utenti')}Cambia utente</button>
+        <button class="pa-link" data-menu="regole" type="button"><span class="pl-ic pl-green">${icon('scopa')}</span><span class="pl-t">Turni e regole</span>${icon('right')}</button>
+        ${isManager(id) ? `<button class="pa-link pa-gest" data-menu="gestione" type="button"><span class="pl-ic pl-purple">${icon('utenti')}</span><span class="pl-t">Gestione casa</span><small>gestore</small>${icon('right')}</button>` : ''}
+        <button class="pa-link" data-menu="news" type="button"><span class="pl-ic pl-yellow">${icon('stella')}</span><span class="pl-t">Novità</span>${icon('right')}</button>
+        <button class="pa-link" data-menu="who" type="button"><span class="pl-ic pl-blue">${icon('swap')}</span><span class="pl-t">Cambia utente</span>${icon('right')}</button>
       </div>
       <button class="pa-out" data-menu="logout" type="button">${icon('logout')}Esci</button>
       <p class="menu-foot"><span class="dot ${db ? 'on' : ''}"></span>${db ? 'Sincronizzato con la casa' : 'Modalità locale'}</p>
@@ -2368,6 +2981,32 @@
   function renderMenu() { const pr = $('#sheet .prof'); if (pr && !$('#sheet').hidden) pr.outerHTML = profileInner(); }
   function openProfile() { $('#sheet').dataset.locked = '0'; openSheet(profileInner()); $('#meChip').setAttribute('aria-expanded', 'true'); }
   // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
+  // ---------- Novità: compare una volta dopo un aggiornamento ----------
+  // Per un nuovo giro di novità: alza NEWS_VER e cambia la lista.
+  const NEWS_VER = 1;
+  const LS_NEWS = 'casaDemk.newsSeen';
+  const NEWS = [
+    ['bucato', 'nw-blue', 'Lavatrice per tutti', 'Chi la mette ha il timer grande in Home, gli altri lo vedono piccolo. Con programmi e +10 min.', 'lav'],
+    ['cart', 'nw-yellow', 'Sei al super?', 'Dì in che negozio sei: gli altri ti chiedono cose, tu metti il prezzo e finisce nei conti.', 'super'],
+    ['camera', 'nw-purple', 'Foto dello scontrino', 'In Spesa: leggo prezzi e prodotti, tu scegli quelli in comune.', 'spesa'],
+    ['casa', 'nw-orange', 'Info casa', 'Wifi, indirizzo, numeri utili, contratto e bollette, sempre a portata.', 'info'],
+    ['cuore', 'nw-red', 'Emoji vere in Bacheca', 'Reagisci ai messaggi con qualsiasi emoji, anche dalla tastiera.', 'bacheca'],
+    ['stella', 'nw-green', 'Tutta più bella', 'Schermate nuove, barra in basso nuova, conto alla rovescia dalla Gestione.', '']
+  ];
+  function openNewsSheet() {
+    localStorage.setItem(LS_NEWS, String(NEWS_VER));
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead('Novità')}
+      <div class="nw-hero"><span class="nw-hero-ic">${icon('stella')}</span><div><small>Dall'ultima volta</small><b>Cosa c'è di nuovo</b></div></div>
+      <div class="nw-list">${NEWS.map(([ic, col, t, sub, go], i) => `<button class="nw-item" ${go ? `data-newsgo="${go}"` : 'disabled'} type="button" style="--i:${i}"><span class="nw-ic ${col}">${icon(ic)}</span><span class="nw-t"><b>${t}</b><small>${sub}</small></span>${go ? icon('right') : ''}</button>`).join('')}</div>
+      <button class="btn btn-block nw-ok" data-close type="button">${icon('check')}Ho capito!</button>`);
+  }
+  function maybeNews() {
+    if (!me() || Number(localStorage.getItem(LS_NEWS) || 0) >= NEWS_VER) return;
+    if ($('#sheet').classList.contains('open')) return;
+    openNewsSheet();
+  }
+
   function sheetHead(title, back) {
     return `<div class="sheet-head">${back ? `<button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button>` : ''}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>`;
   }
@@ -2393,8 +3032,6 @@
       todo[0] ? q(`data-done="${todo[0].id}"`, 'check', `Ho fatto: ${KINDS[todo[0].kind].label.toLowerCase()}`, 'ntq-hot') : '',
       cenaOggi ? '' : q('data-quickcena="1"', 'cena', 'Cena stasera?'),
       q('data-poll="1"', 'grafico', 'Sondaggio'),
-      q('data-lav="open"', 'bolle', myLav ? 'La lavatrice' : 'Lavatrice'),
-      q('data-super="1"', 'cart', 'Sono al super'),
       q('data-ospiti="1"', 'utenti', 'Ho ospiti'),
       q('data-miss="Carta igienica"', 'carta', 'Manca la carta'),
       q('data-menu="away"', 'valigia', 'Fuori casa')
@@ -2405,6 +3042,10 @@
         ${tile('post', 'nt-k', 'chat', 'Scrivi alla casa', 'Un avviso in Bacheca')}
         ${tile('evento', 'nt-d', 'festa', 'Organizza', 'Cena, film, festa')}
         ${tile('cambio', 'nt-e', 'swap', 'Cambio turno', 'Qualcuno pulisce per te')}
+      </div>
+      <div class="nt-big2">
+        <button class="nb nb-lav ${myLav ? 'is-on' : ''}" data-lav="open" type="button"><span class="nb-ic">${icon('bolle')}</span><span class="nb-t"><b>Lavatrice</b><small>${myLav ? (Date.now() >= myLav.fine ? 'Finita: da stendere' : `Finisce alle ${hm(myLav.fine)}`) : lavatrici().length ? 'Occupata da ' + nick(lavatrici()[0].author) : 'Avviala e avvisa quando finisce'}</small></span></button>
+        <button class="nb nb-super ${liveSuper().some(p => p.author === me()) ? 'is-on' : ''}" data-super="1" type="button"><span class="nb-ic">${icon('cart')}</span><span class="nb-t"><b>Sono al super</b><small>${liveSuper().some(p => p.author === me()) ? 'Gli altri lo sanno' : n ? `${n === 1 ? 'Manca 1 cosa' : `Mancano ${n} cose`}: avvisa la casa` : 'Avvisa la casa: serve qualcosa?'}</small></span></button>
       </div>
       <p class="nt-label">Al volo</p>
       <div class="nt-quick">${quick.join('')}</div>`);
@@ -2614,7 +3255,7 @@
   document.body.appendChild(sirioEl);
   let sirioSig = '';
   function updateSirio() {
-    const show = !!me() && screen === 'oggi'; // durante l'ingresso lo nasconde il CSS (gate-open)
+    const show = !!me() && screen === 'oggi' && homeOn('sirio'); // durante l'ingresso lo nasconde il CSS (gate-open)
     sirioEl.hidden = !show;
     document.body.classList.toggle('has-sirio', show);
     if (!show) return;
@@ -2648,6 +3289,7 @@
         <div><small>${SIRIO_DIR[dir][1]}</small><b>${n.k === 0 ? n.t : sirioWhen(n)}</b>
         <span>${n.k === 0 ? `${sirioWait(n)}${n.after ? ` · poi alle ${n.after}` : ' · è l\'ultimo di oggi'}` : today ? 'Per oggi le corse sono finite' : 'La domenica il Sirio non passa'}</span>${note[n.t] ? `<em>Questa corsa ${note[n.t]}</em>` : ''}</div>
       </div>
+      <p class="sp-kick sr-kick">Tutti gli orari da Sant'Anna</p>
       <div class="sr-list">${Object.entries(hours).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(t => {
         const past = today && sMin(t) < nowM, next = n.k === 0 && t === n.t;
         return `<span class="sr-t ${past ? 'past' : ''} ${next ? 'next' : ''}">:${t.split(':')[1]}${note[t] ? '<i>*</i>' : ''}</span>`;
@@ -2664,6 +3306,13 @@
 
     if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
     if (d.sirio) return openSirioSheet(d.sirio);
+    if (d.newsgo) {
+      const g = d.newsgo;
+      if (g === 'lav') return openLavSheet();
+      if (g === 'super') return openSuperSheet();
+      closeSheet();
+      return go(g);
+    }
     if (d.herowho) {
       const open = localStorage.getItem(LS_WHO) === '0';
       localStorage.setItem(LS_WHO, open ? '1' : '0');
@@ -2672,7 +3321,47 @@
       b.setAttribute('aria-expanded', open);
       return;
     }
-    if (d.chat) { chatWith = d.chat; return go('chat'); }
+    if (d.gtab === 'info') return go('info');
+    if ('gtab' in d) { gTab = d.gtab || null; window.scrollTo({ top: 0 }); return render(); }
+    if (d.ghome) { if (!isManager(me())) return; const cur = homeOn(d.ghome); setPath(`config/home/${d.ghome}`, !cur).then(() => { render(); updateSirio(); }).catch(() => {}); return; }
+    if (d.gcd) {
+      if (!isManager(me())) return;
+      const cd = cdBase();
+      if (!cd || !cd.countdownTo) return openCdSheet();
+      setPath('config/countdown', { on: !cd.on, titolo: cd.titolo, sub: cd.sottotitolo || '', to: cd.countdownTo, fine: cd.fineTesto || '', col: cd.col || 'notte' }).then(render).catch(() => {});
+      return;
+    }
+    if (d.gcdedit) return openCdSheet();
+    if (d.iedit) return openInfoSheet(d.iedit);
+    if (d.inum) return openInfoSheet('num', d.inum);
+    if (d.iforn) return openInfoSheet('forn', d.iforn);
+    if (d.ibill) return openInfoSheet('bill', d.ibill);
+    if (d.docadd) return docIn.click();
+    if (d.docdel) { docFotos.splice(+d.docdel, 1); return drawDocThumbs(); }
+    if (d.utpick) {
+      const on = !b.classList.contains('on');
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      if (on) b.closest('form').querySelectorAll('[data-blforn].on').forEach(x => x.classList.remove('on'));
+      return;
+    }
+    if (d.blforn) {
+      const on = !b.classList.contains('on');
+      b.parentElement.querySelectorAll('[data-blforn]').forEach(x => x.classList.remove('on'));
+      b.classList.toggle('on', on);
+      if (on) b.closest('form').querySelectorAll('[data-utpick].on').forEach(x => x.classList.remove('on'));
+      return;
+    }
+    if (d.idel) { if (!isManager(me()) || !confirm('Togliere davvero?')) return; setPath(`config/info/${d.idel}`, null).then(() => { closeSheet(); render(); }).catch(() => {}); return; }
+    if (d.icopy) { navigator.clipboard?.writeText(d.icopy).then(() => toast('Copiato', 'copia', 'ok')).catch(() => toast('Non riesco a copiare', 'alert', 'err')); return; }
+    if (d.wfshow) { const c = $('[data-wfpass]'); const hid = c.textContent.startsWith('•'); c.textContent = hid ? c.dataset.wfpass : '••••••••'; b.innerHTML = icon(hid ? 'eyeoff' : 'eye') + (hid ? 'Nascondi' : 'Mostra'); return; }
+    if (d.gcddel) { if (!isManager(me()) || !confirm('Togliere il conto alla rovescia dalla Home?')) return; setPath('config/countdown', { on: false, titolo: '', to: '' }).then(() => { closeSheet(); render(); }).catch(() => {}); return; }
+    if (d.gchats) {
+      if (!isManager(me())) return;
+      const on = !chatsOn();
+      setPath('config/chats', on).then(() => { toast(on ? 'Chat private accese' : 'Chat private spente', 'chat', 'ok'); render(); }).catch(() => {});
+      return;
+    }
+    if (d.chat) { if (!chatsOn()) return; chatWith = d.chat; return go('chat'); }
     if (d.pinopen) { openPins.add(d.pinopen); return render(); }
     if (d.pickphoto) return pickPhoto(d.pickphoto);
     if (d.photo) return openPhoto(d.photo);
@@ -2686,15 +3375,51 @@
       return;
     }
     if (d.pay === 'new') return openPaySheet('');
+    if (d.receipt) return rcIn.click();
+    if (d.rctog) { const x = rcItems[d.rctog]; if (x) { x.on = !x.on; b.closest('.rc-row').classList.toggle('on', x.on); b.setAttribute('aria-pressed', x.on); $('#rcSum').textContent = euro(rcSum()); $('#rcEach').textContent = euro(rcSum() / IDS.length) + ' a testa'; } return; }
+    if (d.rcall) { rcItems.forEach(x => { x.on = d.rcall === '1'; }); return renderReceipt(); }
+    if (d.rcadd) { rcItems.push({ n: '', c: 0, on: true }); renderReceipt(); setTimeout(() => { const l = document.querySelectorAll('#sheet .rc-n'); l[l.length - 1]?.focus(); }, 50); return; }
     if (d.super) {
-      if (b.closest('#sheet')) closeSheet();
-      if (liveSuper().some(p => p.author === me())) return go('spesa');
-      setPath(`posts/${uid()}`, { type: 'super', author: me(), at: Date.now() }).then(() => toast('Ho avvisato la casa', 'cart')).catch(() => {});
+      if (liveSuper().some(p => p.author === me())) { if (b.closest('#sheet')) closeSheet(); return go('spesa'); }
+      return openSuperSheet();
+    }
+    if (d.superat) return startSuper(d.superat);
+    if (d.superend) {
+      setPath(`posts/${d.superend}/comments/${uid()}`, { author: me(), end: true, text: '', at: Date.now() }).then(() => toast('Bentornato a casa!', 'casa')).catch(() => {});
+      return;
+    }
+    if (d.ask) return openAskSheet(d.ask);
+    if (d.askopt) {
+      const on = !b.classList.contains('on');
+      if (on && (d.askopt === 'cash' || d.askopt === 'card')) b.parentElement.querySelectorAll('[data-askopt="cash"],[data-askopt="card"]').forEach(x => x.classList.remove('on'));
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      return;
+    }
+    if (d.sagot) return openGotSheet(d.sagot, d.c);
+    if (d.samiss) {
+      setPath(`posts/${d.samiss}/comments/${uid()}`, { author: me(), re: d.c, miss: true, text: '', at: Date.now() }).then(() => toast('Ok, gli ho detto che non c\'era', 'cart')).catch(() => {});
+      return;
+    }
+    if (d.sathx) {
+      setPath(`posts/${d.sathx}/comments/${uid()}`, { author: me(), re: d.c, thanks: true, text: '', at: Date.now() }).then(() => toast('Grazie mandato!', 'cuore', 'ok')).catch(() => {});
       return;
     }
     if (d.lav === 'open') return openLavSheet();
-    if (d.lav) {
-      const m = Number(d.lav), now = Date.now();
+    if (d.lavstep) {
+      const box = b.closest('.lv-step'), m = Math.max(10, Math.min(300, +box.dataset.min + Number(d.lavstep)));
+      box.dataset.min = m; $('#lvVal').textContent = lvDur(m); $('#lvEnd').textContent = 'finisce alle ' + hm(Date.now() + m * 60000);
+      return;
+    }
+    if (d.lavmore) {
+      const p = state.posts[d.lavmore];
+      if (!p || p.author !== me()) return;
+      const fine = Math.max(p.fine, Date.now()) + 10 * 60000;
+      setPath(`posts/${uid()}`, { type: 'lavatrice', author: me(), at: p.at, fine }).then(() => setPath(`posts/${d.lavmore}`, null)).then(() => { toast(`Ok, ti avviso alle ${hm(fine)}`, 'bolle'); if (!$('#sheet').hidden) openLavSheet(); }).catch(() => {});
+      return;
+    }
+    if (d.lav || d.lavgo) {
+      const m = d.lavgo ? +b.closest('.lv-step').dataset.min : Number(d.lav), now = Date.now();
+      try { localStorage.setItem('casaDemk.lastLav', m); } catch (e) {}
       setPath(`posts/${uid()}`, { type: 'lavatrice', author: me(), at: now, fine: now + m * 60000 }).then(() => toast(`Ti avviso alle ${hm(now + m * 60000)}`, 'bolle')).catch(() => {});
       closeSheet(); go('oggi');
       return;
@@ -2703,6 +3428,7 @@
     if (d.delpost) {
       const p = state.posts[d.delpost];
       if (p && p.author === me()) setPath(`posts/${d.delpost}`, null);
+      if (d.closeafter) { closeSheet(); toast(p && p.type === 'lavatrice' ? 'Lavatrice tolta' : 'Fatto', 'bolle'); }
       return;
     }
     if (d.delpay) { const x = (state.pays || {})[d.delpay]; if (x && (x.by === me() || x.addedBy === me())) { setPath(`pays/${d.delpay}`, null); toast('Spesa tolta', 'trash'); } return; }
@@ -2817,10 +3543,12 @@
       if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); return renderMenu(); }
       $('#meChip').setAttribute('aria-expanded', 'false');
       if (a === 'away') return openAwaySheet();
+      if (a === 'news') return openNewsSheet();
       closeSheet();
       if (a === 'who') return openGate('who');
       if (a === 'regole') return go('turni');
-      if (a === 'gestione') { gDraft = null; return go('gestione'); }
+      if (a === 'gestione') { gDraft = null; gTab = null; return go('gestione'); }
+      if (a === 'info') return go('info');
       if (a === 'logout') return logout();
       return;
     }
@@ -2948,7 +3676,7 @@
     }
     if (d.delreply) {
       const c = state.posts[d.delreply]?.comments?.[d.c];
-      if (c && c.author === me() && confirm('Eliminare la tua risposta?')) setPath(`posts/${d.delreply}/comments/${d.c}`, null);
+      if (c && c.author === me() && confirm(c.ask ? 'Togliere la richiesta?' : 'Eliminare la tua risposta?')) setPath(`posts/${d.delreply}/comments/${d.c}`, null);
       return;
     }
     if (d.ics) return addToCalendar(state.posts[d.ics]);
@@ -2964,11 +3692,20 @@
     if (d.moretext) { openTexts.add(d.moretext); render(); return; }
     if (d.pick) { pickFor = pickFor === d.pick ? null : d.pick; render(); return; }
     if (d.filter) { feedFilter = d.filter; pickFor = null; render(); window.scrollTo({ top: 0 }); return; }
+    if (d.emopick) return openEmojiSheet(d.emopick);
+    if (d.whoreact) {
+      const rs = (state.posts[d.whoreact] || {}).reacts || {};
+      const by = {};
+      Object.entries(rs).forEach(([u, v]) => { if (PEOPLE[u] && v) (by[emo(v)] = by[emo(v)] || []).push(u === me() ? 'tu' : nick(u)); });
+      emoBurst(b, Object.keys(by)[0]);
+      return toast(Object.entries(by).map(([e, w]) => `${e} ${w.join(', ')}`).join('  ·  '), 'chat', 'info');
+    }
     if (d.react) {
       pickFor = null;
       if (!state.posts[d.react]) return;
-      const cur = (state.posts[d.react].reacts || {})[me()];
-      if (cur !== d.r) poppedReact = [d.react, d.r];
+      const cur = emo((state.posts[d.react].reacts || {})[me()] || '');
+      if (cur !== d.r) { poppedReact = [d.react, d.r]; emoBurst(b.closest('#sheet') ? document.querySelector(`[data-emopick="${d.react}"]`) : b, d.r); navigator.vibrate?.(12); }
+      if (b.closest('#sheet')) closeSheet();
       setPath(`posts/${d.react}/reacts/${me()}`, cur === d.r ? null : d.r);
       return;
     }
@@ -3075,6 +3812,76 @@
       const what = names.length === 1 ? names[0].toLowerCase() : `${names.length} cose`;
       if (!calm()) return celebrateTake(names, who, cents);
       toast(who === me() ? (cents ? `Grazie! ${euro(cents)}, ${euro(cents / IDS.length)} a testa` : `Grazie per ${what}`) : `Segnato: ${what} l'ha preso ${nick(who)}${cents ? `, ${euro(cents)}` : ''}`, 'cart');
+      return;
+    }
+    if (/^i(casa|num|forn|con|bill)$/.test(f.dataset.form)) {
+      if (!isManager(me())) return;
+      const k = f.dataset.form, id = f.dataset.id === 'new' ? uid() : f.dataset.id;
+      const v = x => (f[x] ? f[x].value.trim() : '');
+      let path, val;
+      if (k === 'icasa') { path = 'config/info'; val = null; Promise.all([setPath('config/info/indirizzo', v('indirizzo').slice(0, 90)), setPath('config/info/wifiNome', v('wifiNome').slice(0, 40)), setPath('config/info/wifiPass', v('wifiPass').slice(0, 63))]).then(() => { toast('Salvato', 'check', 'ok'); render(); }).catch(() => {}); closeSheet(); return; }
+      if (k === 'inum') { path = `config/info/numeri/${id}`; val = { nome: v('nome').slice(0, 40), tel: v('tel').slice(0, 24) }; }
+      if (k === 'iforn') {
+        const cosa = [...f.querySelectorAll('[data-utpick].on')].map(x => x.dataset.utpick);
+        if (!cosa.length) { $('#ifErr').textContent = 'Scegli almeno gas, luce, acqua o fibra'; return; }
+        path = `config/info/forn/${id}`; val = { nome: v('nome').slice(0, 30), cosa, tel: v('tel').slice(0, 24), codice: v('codice').slice(0, 30) };
+      }
+      if (k === 'icon') { path = 'config/info/contratto'; val = { fotos: docFotos.slice(0, 12), affitto: parseCents(v('affitto')) || 0, scad: v('scad'), note: v('note').slice(0, 120), at: Date.now(), by: me() }; }
+      if (k === 'ibill') {
+        const fo = f.querySelector('[data-blforn].on');
+        const cosa = [...f.querySelectorAll('[data-utpick].on')].map(x => x.dataset.utpick);
+        if (!fo && !cosa.length) { $('#ibErr').textContent = 'Scegli di cosa è la bolletta'; return; }
+        path = `config/info/bollette/${id}`; val = { forn: fo ? fo.dataset.blforn : '', cosa: fo ? [] : cosa, fotos: docFotos.slice(0, 12), da: v('da'), a: v('a') || v('da'), importo: parseCents(v('importo')) || 0, scad: v('scad'), pagata: !!f.pagata.checked, at: Date.now(), by: me() };
+      }
+      setPath(path, val).then(() => { toast('Salvato', 'check', 'ok'); render(); }).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'gcd') {
+      if (!isManager(me())) return;
+      const to = `${f.day.value}T${f.time.value || '00:00'}:00`;
+      if (!f.titolo.value.trim() || isNaN(Date.parse(to))) { $('#gcdErr').textContent = 'Scrivi titolo, giorno e ora'; return; }
+      setPath('config/countdown', { on: true, titolo: f.titolo.value.trim().slice(0, 30), sub: f.sub.value.trim().slice(0, 60), to, fine: f.fine.value.trim().slice(0, 40), col: (f.querySelector('[name=col]:checked') || {}).value || 'notte' })
+        .then(() => { toast('Conto alla rovescia salvato', 'clock', 'ok'); render(); }).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'superat') {
+      const v = f.shop.value.trim();
+      if (!v) { f.shop.focus(); return; }
+      return startSuper(v);
+    }
+    if (f.dataset.form === 'ask') {
+      const text = f.text.value.trim();
+      if (!text) { $('#askErr').textContent = 'Scrivi cosa ti serve'; return; }
+      const opts = [...f.querySelectorAll('[data-askopt].on')].map(x => x.dataset.askopt);
+      const pid = f.dataset.pid, p = state.posts[pid];
+      setPath(`posts/${pid}/comments/${uid()}`, { author: me(), ask: true, text: text.slice(0, 40), opts, at: Date.now() })
+        .then(() => toast(`Chiesto a ${nick(p.author)}`, 'send', 'ok')).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'got') {
+      const cents = parseCents(f.amount.value);
+      if (!(cents > 0) || cents > 100000) { $('#gotErr').textContent = 'Scrivi una cifra, es. 2,10'; return; }
+      const pid = f.dataset.pid, cid = f.dataset.c, a = state.posts[pid]?.comments?.[cid];
+      if (!a) return closeSheet();
+      if (a.author !== me()) setPath(`pays/${uid()}`, { type: 'per', by: me(), for: a.author, amount: cents, what: `${a.text || 'Spesa'} per ${nick(a.author)}`.slice(0, 40), at: Date.now() });
+      setPath(`posts/${pid}/comments/${uid()}`, { author: me(), re: cid, price: cents, text: '', at: Date.now() })
+        .then(() => toast(`Avvisato ${nick(a.author)}: ti deve ${euro(cents)}`, 'cart', 'ok')).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'receipt') {
+      const sel = rcItems.filter(x => x.on && x.c > 0);
+      const cents = sel.reduce((n, x) => n + x.c, 0);
+      if (!(cents > 0)) { $('#rcErr').textContent = 'Scegli almeno un prodotto con il prezzo'; return; }
+      if (cents > 100000) { $('#rcErr').textContent = 'Il totale sembra troppo alto: controlla i prezzi'; return; }
+      const names = sel.map(x => x.n.trim()).filter(Boolean);
+      setPath(`pays/${uid()}`, { type: 'spesa', by: me(), amount: cents, what: (names.length ? 'Scontrino: ' + names.join(', ') : 'Scontrino').slice(0, 40), items: sel.slice(0, 60).map(x => ({ n: x.n.trim().slice(0, 40) || 'Prodotto', c: x.c })), at: Date.now() });
+      closeSheet();
+      rcItems = [];
+      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart');
       return;
     }
     if (f.dataset.form === 'pay') {
@@ -3213,8 +4020,9 @@
   boot();
   startFirebase();
   navigator.serviceWorker?.addEventListener('message', e => {
+    if (new URLSearchParams((e.data && e.data.page) || '').get('go') === 'spesa' && me()) { closeSheet(); go('spesa'); return; }
     const c = new URLSearchParams((e.data && e.data.page) || '').get('chat');
-    if (c && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); }
+    if (c && chatsOn() && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); }
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('firebase-messaging-sw.js').catch(() => {}));
