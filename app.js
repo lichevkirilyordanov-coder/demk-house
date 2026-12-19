@@ -14,7 +14,7 @@
     marco:  { nick: 'Marco',  ini: 'M' },
     davide: { nick: 'Davide', ini: 'D' },
     kiril:  { nick: 'Kiril',  ini: 'K' },
-    enrico: { nick: 'Leryn',  ini: 'L', real: 'Enrico' }
+    enrico: { nick: 'Leryn',  ini: 'E', real: 'Enrico' }
   };
   const IDS = Object.keys(PEOPLE);
 
@@ -103,11 +103,17 @@
   const ACCOUNT = Object.assign({ marco: 'mark', enrico: 'leryn' }, (window.CASA_CONFIG || {}).account);
   const emailOf = id => `${ACCOUNT[id] || id}@${(window.CASA_CONFIG || {}).emailDomain || 'demk.house'}`;
   const idOfEmail = email => { const n = String(email).split('@')[0]; return Object.keys(ACCOUNT).find(k => ACCOUNT[k] === n) || n; };
-  try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
+  if (!FB_ON) try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
 
+  let failToastAt = 0;
   function setPath(path, value) {
+    if (FB_ON && !db) {
+      toast('Un attimo, mi sto collegando alla casa…', 'clock', 'info');
+      return Promise.reject(new Error('offline'));
+    }
     if (db) {
       const w = db.ref('casa/' + path).set(value);
+      w.catch(() => { if (Date.now() - failToastAt > 3000) { failToastAt = Date.now(); toast('Non salvato: qualcuno ha appena cambiato la stessa cosa', 'alert', 'err'); } });
       // cose nuove che gli altri devono sapere: dopo il salvataggio avvisa il "postino" (Cloudflare)
       if (value !== null && NOTIFY_URL && (/^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path) || /^nudges\/[\w-]+$/.test(path))) {
         w.then(() => fbAuth.currentUser && fbAuth.currentUser.getIdToken())
@@ -116,7 +122,7 @@
           }))
           .catch(() => {});
       }
-      return;
+      return w;
     }
     const parts = path.split('/');
     let o = state;
@@ -124,6 +130,7 @@
     if (value === null) delete o[parts.at(-1)]; else o[parts.at(-1)] = value;
     localStorage.setItem(LS_DATA, JSON.stringify(state));
     render();
+    return Promise.resolve();
   }
 
   function startFirebase() {
@@ -229,16 +236,19 @@
   }
 
   let toastTimer;
-  function toast(msg, ic = 'check') {
+  function toast(msg, ic = 'check', kind) {
     const el = $('#toast');
-    el.innerHTML = `${icon(ic)}<span>${esc(msg)}</span>`;
+    kind = kind || (/^(alert|x|lock)$/.test(ic) ? 'err' : 'ok');
+    el.className = `toast t-${kind}`;
+    el.innerHTML = `<span class="t-ic">${icon(ic)}</span><span>${esc(msg)}</span>`;
+    void el.offsetWidth;
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
   }
   function confetti() {
     if (document.documentElement.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const cols = ['#58cc02', '#1cb0f6', '#ff9600', '#ce82ff', '#ffc800'];
+    const cols = ['#ff9600', '#58cc02', '#b66dff', '#2f5fd0', '#ffc800'];
     for (let i = 0; i < 26; i++) {
       const c = document.createElement('span');
       c.className = 'confetti';
@@ -268,6 +278,13 @@
   const isAway = (p, t) => { const a = awayOf(p); return !!a && t >= a.from && t <= a.to; };
   // soldi: in centesimi; net[p] > 0 vuol dire che p deve dei soldi a me
   const euro = c => (Math.round(c) / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+  // "4,50" "4.50" "1.200" "12 €" → centesimi
+  function parseCents(txt) {
+    let raw = String(txt || '').replace(/[^\d,.]/g, '');
+    if (raw.includes(',')) raw = raw.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(raw)) raw = raw.replace(/\./g, '');
+    return Math.round(parseFloat(raw) * 100);
+  }
   function balances() {
     const id = me();
     const net = Object.fromEntries(IDS.filter(p => p !== id).map(p => [p, 0]));
@@ -305,6 +322,12 @@
   let weekShown = weekOf(todayUtc());
   const openReplies = new Set();
   let justReplied = null, poppedReact = null, justDoneTask = null;
+  let pickFor = null, feedFilter = 'tutto', seenMark = 0;
+  let peekDay = null; // giorno toccato nella striscia della Home
+  const helloWord = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Buongiorno' : h < 18 && h >= 12 ? 'Buon pomeriggio' : h >= 18 && h < 23 ? 'Buonasera' : 'Buonanotte'; };
+  // righe "chi pulisce": faccia, nome, compito, spunta se fatto
+  const whoRows = list => `<div class="hero-who">${list.map(x => `<span class="hwr ${state.done[x.id] ? 'is-done' : ''}">${av(x.who, 'av-xs')}<b>${nick(x.who)}</b><small>${KINDS[x.kind].label}</small>${state.done[x.id] ? icon('check') : ''}</span>`).join('')}</div>`;
+  const openTexts = new Set();
   let whoFilter = null; // null = tutti, altrimenti l'id di una persona
   let showPast = false;
   let daySel = null; // giorno aperto in Turni
@@ -322,9 +345,10 @@
         ? `<button class="pill pill-done" data-done="${task.id}" type="button" aria-pressed="true" title="Tocca per annullare">${icon('check')}<span>Fatto</span></button>`
         : `<span class="pill pill-done is-static">${icon('check')}<span>Fatto</span></span>`;
     } else if (task.t <= today) {
-      if (task.t < today) status = 'late';
-      action = `<button class="act ${mine ? 'act-primary' : ''}" data-done="${task.id}" type="button" aria-pressed="false">${icon('check')}<span>Fatto</span></button>`;
-    } else if (mine && !swap) {
+      if (task.t < today && task.t >= LAUNCH) status = 'late';
+      if (mine) action = `<button class="act act-primary" data-done="${task.id}" type="button" aria-pressed="false">${icon('check')}<span>Fatto</span></button>`;
+      else if (task.t === today) status = 'todo';
+    } else if (mine && !swap && task.orig === task.who) {
       action = `<button class="act act-ghost" data-askswap="${task.id}" type="button">${icon('swap')}<span>Cambio</span></button>`;
     } else if (mine && swap) {
       action = `<button class="act act-ghost is-on" data-cancelswap="${swap.id}" type="button" title="Tocca per annullare">${icon('clock')}<span>Chiesto</span></button>`;
@@ -333,6 +357,7 @@
     }
     const notes = [];
     if (status === 'late') notes.push('<span class="note-late">In ritardo</span>');
+    if (status === 'todo') notes.push('da fare oggi');
     if (d) notes.push(`${d.by !== task.who ? `segnato da ${nick(d.by)} · ` : ''}${ago(d.at)}`);
     if (task.orig !== task.who) notes.push(`al posto di ${nick(task.orig)}`);
     if (swap && !mine) notes.push(`${nick(swap.author)} cerca un cambio`);
@@ -385,7 +410,7 @@
 
     let mode, title, sub, ic, btn = '';
     if (!tasks.length) { mode = 'free'; ic = 'divano'; title = 'Giorno libero'; sub = 'Oggi nessuno pulisce. Goditi il divano.'; }
-    else if (!mine.length) { mode = 'rest'; ic = 'bolle'; title = 'Oggi sei libero'; sub = `Oggi pulisce ${others.map(x => `<span class="who-in">${av(x.who, 'av-xs')}${nick(x.who)}</span> <small>${KINDS[x.kind].label.toLowerCase()}</small>`).join(' e ')}`; }
+    else if (!mine.length) { mode = 'rest'; ic = 'bolle'; title = 'Oggi sei libero'; sub = `Oggi pulisce:${whoRows(others)}`; }
     else if (!undone.length) { mode = 'done'; ic = 'stella'; title = 'Fatto, grande!'; sub = 'Il tuo turno di oggi è a posto.'; }
     else {
       const k = KINDS[undone[0].kind];
@@ -401,7 +426,7 @@
       const dd = mondayOf(w) + i * DAY;
       const my = tasksOn(dd).filter(x => x.who === id);
       const allDone = my.length && my.every(x => state.done[x.id]);
-      strip += `<button class="wk ${my.length ? 'k-' + my[0].kind : ''} ${dd === t ? 'is-today' : ''} ${my.length ? 'has' : ''} ${allDone ? 'is-done' : ''}" data-go="turni" data-day="${dd}" type="button" aria-label="${DOW_LONG[i]} ${dnum(dd)}${my.length ? ': ' + my.map(x => KINDS[x.kind].label).join(' e ') : ''}">
+      strip += `<button class="wk ${my.length ? 'k-' + my[0].kind : ''} ${dd === t ? 'is-today' : ''} ${my.length ? 'has' : ''} ${allDone ? 'is-done' : ''} ${peekDay === dd ? 'is-peek' : ''}" data-wkday="${dd}" type="button" aria-expanded="${peekDay === dd}" aria-label="${DOW_LONG[i]} ${dnum(dd)}${my.length ? ': ' + my.map(x => KINDS[x.kind].label).join(' e ') : ''}">
         <span class="wk-d">${DOW[i].charAt(0)}</span>
         <span class="wk-n">${dnum(dd)}</span>
         <span class="wk-i">${my.length ? icon(allDone ? 'check' : KINDS[my[0].kind].icon) : ''}</span>
@@ -409,6 +434,14 @@
     }
 
     const nx = nextTaskFor(id);
+    const wkStart = mondayOf(w);
+    if (peekDay !== null && (peekDay < wkStart || peekDay > wkStart + 6 * DAY)) peekDay = null;
+    const peekTasks = peekDay !== null ? tasksOn(peekDay) : [];
+    const peek = peekDay === null ? '' : `<div class="wk-peek">
+        <p class="wkp-h"><b>${peekDay === t ? 'Oggi' : cap(DOW_LONG[dowOf(peekDay)])} ${dnum(peekDay)}</b>${peekDay < t ? '<small>passato</small>' : ''}</p>
+        ${peekTasks.length ? whoRows(peekTasks) : '<p class="wkp-none">Nessuno pulisce</p>'}
+        <button class="wkp-go" data-go="turni" data-day="${peekDay}" type="button">Apri i turni${icon('right')}</button>
+      </div>`;
 
     const misses = openMisses();
 
@@ -420,15 +453,14 @@
       if (dd < LAUNCH) continue;
       tasksOn(dd).filter(x => x.who === id && !state.done[x.id]).forEach(x => missed.push(x));
     }
-    if (missed.length) alerts.push(`<div class="alert alert-red alert-list">
-        <div class="alert-row-head"><span class="alert-ic">${icon('clock')}</span><div class="alert-body"><b>${missed.length === 1 ? 'Un turno da recuperare' : `${missed.length} turni da recuperare`}</b><small>Se l'hai fatto, segnalo</small></div></div>
-        ${missed.map(x => `<div class="alert-row"><span>${icon(KINDS[x.kind].icon)}<b>${KINDS[x.kind].label}</b> · ${DOW_LONG[dowOf(x.t)]}</span><button class="act act-primary" data-done="${x.id}" type="button">${icon('check')}<span>Fatto</span></button></div>`).join('')}
-      </div>`);
-    posts().filter(p => p.type === 'cambio' && !p.acceptedBy && p.author !== id).forEach(p => {
+    missed.forEach(x => alerts.push(`<div class="alert alert-red"><span class="alert-ic">${icon(KINDS[x.kind].icon)}</span>
+        <div class="alert-body"><b>${KINDS[x.kind].label} di ${t - x.t === DAY ? 'ieri' : DOW_LONG[dowOf(x.t)]}</b><small>Non ancora segnato</small></div>
+        <button class="act act-primary" data-done="${x.id}" type="button">${icon('check')}<span>Fatto</span></button></div>`));
+    posts().filter(p => p.type === 'cambio' && !p.acceptedBy && p.author !== id && (!p.to || p.to === id)).forEach(p => {
       const task = findTask(p.taskId);
       if (!task || task.t < t) return;
       alerts.push(`<div class="alert alert-blue"><span class="alert-ic">${icon('swap')}</span>
-        <div class="alert-body"><b>${nick(p.author)} cerca un cambio</b><small>${esc(p.kindLabel)} · ${esc(p.dayLabel)}</small></div>
+        <div class="alert-body"><b>${nick(p.author)} ${p.to ? 'chiede a te un cambio' : 'cerca un cambio'}</b><small>${esc(p.kindLabel)} · ${esc(p.dayLabel)}${p.nota ? ` · “${esc(p.nota)}”` : ''}</small></div>
         <button class="act act-blue" data-accept="${p.id}" type="button"><span>Lo faccio io</span></button></div>`);
     });
     const myAway = awayOf(id);
@@ -441,36 +473,41 @@
 
     const sunday = mondayOf(weekOf(t)) + 6 * DAY;
     const nextTxt = nx && nx.inDays > 0 ? `${nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`} · ${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}` : '';
-    const nextOut = nx && nx.t > sunday; // se è in questa settimana si vede già nelle caselle
+    const nextOut = nx && nx.t > sunday;
+    const heroCls = KINDS[mode] ? `hero-${id === 'davide' ? 'S' : 'SM'} hero-me p-${id}` : `hero-${mode}`; // se è in questa settimana si vede già nelle caselle
 
     return `<div class="screen home">
-      <section class="today hero-${mode}" id="today">
+      <section class="today ${heroCls}" id="today">
         <div class="today-in">
+          <p class="today-hello">${helloWord()}, ${nick(id)}</p>
           <p class="today-date">${cap(DOW_LONG[dowOf(t)])} ${dt.getUTCDate()} ${MONTHS_LONG[dt.getUTCMonth()]}</p>
-          <div class="week-strip week-tiles in-hero" aria-label="La tua settimana">${strip}</div>
+          <div class="week-strip week-tiles in-hero" aria-label="La tua settimana: tocca un giorno per vedere chi pulisce">${strip}</div>
+          ${peek}
           <div class="today-task">
             <span class="today-ic">${icon(ic)}</span>
             <div class="today-txt">
               ${mine.length && undone.length ? '<p class="hero-kicker">Oggi tocca a te</p>' : ''}
               <h1 class="hero-title">${title}</h1>
-              <p class="hero-sub">${sub}</p>
+              <div class="hero-sub">${sub}</div>
             </div>
           </div>
           ${btn}
           ${nextOut ? `<p class="door-next">${icon('clock')}<span>Prossimo turno: <b>${nextTxt}</b></span></p>` : ''}
         </div>
       </section>
-      <div class="today-mini hero-${mode}" aria-hidden="true">
+      <div class="today-mini ${heroCls}" aria-hidden="true">
         <span class="today-ic">${icon(ic)}</span>
-        <span class="tm-txt"><b>${title}</b><small>${btn ? 'Oggi tocca a te' : nextTxt ? `Prossimo: ${nextTxt}` : cap(DOW_LONG[dowOf(t)]) + ' ' + dt.getUTCDate()}</small></span>
+        <span class="tm-txt"><b>${title}</b><small>${btn ? 'Oggi tocca a te' : cap(DOW_LONG[dowOf(t)]) + ' ' + dt.getUTCDate()}</small></span>
         ${btn ? `<button class="tm-done" data-done="${undone[0].id}" type="button" tabindex="-1">${icon('check')}<span>Fatto</span></button>` : ''}
       </div>
 
+      ${alerts.length ? `<h2 class="section-title">Da sistemare <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
+
+      ${liveHtml()}
+      ${lastMsgHtml()}
       ${houseEventsHtml()}
 
       ${countdownRow()}
-
-      ${alerts.length ? `<h2 class="section-title">Da sistemare <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
 
       ${eventsHtml()}
 
@@ -479,28 +516,6 @@
   }
 
   // "Stasera ci sono / No": uno per riga, si azzera ogni giorno
-  function tonightHtml(t) {
-    const id = me();
-    const k = keyOf(t);
-    const day = (state.tonight || {})[k] || {};
-    const st = p => isAway(p, t) ? 'fuori' : day[p] === 'si' ? 'si' : day[p] === 'no' ? 'no' : 'boh';
-    const LBL = { si: 'C\'è', no: 'No', boh: '?', fuori: 'Fuori' };
-    const n = IDS.filter(p => st(p) === 'si').length;
-    const mine = st(id);
-    return `<section class="tonight">
-      <div class="tn-head"><b>Stasera a cena</b><small>${n ? `${n} ${n === 1 ? 'c\'è' : 'ci sono'}` : 'Chi c\'è?'}</small></div>
-      <div class="tn-row">
-        <div class="tn-people">${[id, ...IDS.filter(p => p !== id)].map(p => `<span class="tn-p tn-${st(p)}" title="${nick(p)}: ${LBL[st(p)]}">${av(p)}<i>${st(p) === 'si' ? icon('check') : st(p) === 'no' ? icon('x') : st(p) === 'fuori' ? icon('left') : '?'}</i></span>`).join('')}</div>
-        ${mine === 'fuori' ? '' : `<div class="tn-btns">
-          <button class="tn-b ${mine === 'si' ? 'on' : ''}" data-tonight="si" type="button" aria-pressed="${mine === 'si'}">${icon('check')}<span>Ci sono</span></button>
-          <button class="tn-b tn-b-no ${mine === 'no' ? 'on' : ''}" data-tonight="no" type="button" aria-pressed="${mine === 'no'}">${icon('x')}<span>No</span></button>
-        </div>`}
-      </div>
-    </section>`;
-  }
-
-  // Capodanno & co.: una riga sottile sotto la settimana; si apre toccandola, l'ultimo giorno è sempre aperta
-  let cdOpen = false;
   function countdownRow() {
     const ev = liveEvents().find(e => e.tema === 'stelle');
     if (!ev) return '';
@@ -538,6 +553,23 @@
     const giorno = diff === 0 ? 'oggi' : diff === 1 ? 'domani' : `${EVT_DAYS[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
     return allDay ? giorno : `${giorno} alle ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
+  const listNames = l => { const n = l.map(nick); return n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}` : n[0]; };
+  function whenFull(p) {
+    const w = cap(whenLabel(p.quando, p.tuttoIlGiorno));
+    if (p.quando <= Date.now() || /^(Domani|Oggi)$/.test(w) || /^Domani/.test(w)) return w;
+    return `${w} · ${untilLabel(p.quando)}`;
+  }
+  // ultimo messaggio nuovo in Bacheca
+  function lastMsgHtml() {
+    const seen = Number(localStorage.getItem(LS_SEEN) || 0);
+    const nuovi = posts().filter(p => !['manca', ...LIVE_TYPES].includes(p.type) && p.author !== me() && p.at > seen);
+    if (!nuovi.length) return '';
+    const p = nuovi[0];
+    const txt = p.type === 'evento' ? `organizza: ${p.titolo}` : p.type === 'cambio' ? `cerca un cambio: ${p.kindLabel || ''} ${p.dayLabel || ''}` : p.type === 'sondaggio' ? `chiede: ${p.domanda}` : p.text;
+    return `<button class="last-msg" data-go="bacheca" type="button">${av(p.author)}
+      <span class="lm-txt"><b>${nick(p.author)}</b><span>${esc(txt || '')}</span></span>
+      ${nuovi.length > 1 ? `<span class="lm-more">+${nuovi.length - 1}</span>` : ''}${icon('right')}</button>`;
+  }
   function untilLabel(ms) {
     const left = ms - Date.now();
     if (left <= 0) return 'in corso';
@@ -549,6 +581,62 @@
   // visibile fino a fine giornata dell'evento
   function upcomingEvents() {
     return posts().filter(p => p.type === 'evento' && p.quando && Date.now() < endOfDay(p.quando)).sort((a, b) => a.quando - b.quando);
+  }
+  // ---------- cose "dal vivo": supermercato, lavatrice, ospiti ----------
+  const LIVE_TYPES = ['super', 'lavatrice', 'ospiti'];
+  const liveSuper = () => posts().filter(p => p.type === 'super' && Date.now() - p.at < 45 * 60000);
+  const lavatrici = () => posts().filter(p => p.type === 'lavatrice' && Date.now() < p.fine + 6 * 3600000);
+  const ospitiList = () => posts().filter(p => p.type === 'ospiti' && Date.now() < endOfDay(p.quando)).sort((a, b) => a.quando - b.quando);
+  const hm = ms => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  function dayWord(ms) {
+    const d = new Date(ms), n = new Date();
+    const diff = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / DAY);
+    return diff === 0 ? 'oggi' : diff === 1 ? 'domani' : `${DOW_LONG[(d.getDay() + 6) % 7]} ${d.getDate()}`;
+  }
+  function liveHtml(only) {
+    const row = (cls, color, ic, title, sub, act = '', extra = '') => `<div class="live ${cls}">
+        <span class="pr-ic pr-${color}">${icon(ic)}</span><span class="live-txt"><b>${title}</b><small>${sub}</small>${extra}</span>${act}</div>`;
+    const out = [];
+    if (!only || only === 'super') liveSuper().forEach(p => {
+      const mine = p.author === me();
+      const min = Math.max(1, Math.round((Date.now() - p.at) / 60000));
+      out.push(row('live-super', 'purple', 'cart', mine ? 'Sei al supermercato' : `${nick(p.author)} è al supermercato`, mine ? `Gli altri sono avvisati · da ${min} min` : 'Aggiungi adesso quello che manca',
+        mine ? `<button class="mini-btn" data-delpost="${p.id}" type="button">Ho finito</button>` : `<button class="mini-btn" data-new="manca" type="button">${icon('plus')}Aggiungi</button>`));
+    });
+    if (!only) lavatrici().forEach(p => {
+      const mine = p.author === me();
+      const doneL = Date.now() >= p.fine;
+      const pct = Math.min(100, Math.round((Date.now() - p.at) / (p.fine - p.at) * 100));
+      out.push(row('live-lav' + (doneL ? ' is-done' : ''), 'blue', 'bolle', doneL ? 'Lavatrice finita' : `Lavatrice di ${mine ? 'te' : nick(p.author)}`,
+        doneL ? (mine ? 'È ora di stendere' : `Da stendere: è di ${nick(p.author)}`) : `Finisce alle ${hm(p.fine)}`,
+        mine ? `<button class="mini-btn" data-delpost="${p.id}" type="button">${doneL ? 'Stesa' : 'Tolgo'}</button>` : '',
+        doneL ? '' : `<span class="live-bar"><i style="width:${pct}%"></i></span>`));
+    });
+    if (!only) ospitiList().forEach(p => {
+      const mine = p.author === me();
+      out.push(row('live-osp', 'orange', 'utenti', `Ospiti di ${mine ? 'te' : nick(p.author)} · ${dayWord(p.quando)}`, esc(p.text || ''),
+        mine ? `<button class="x-btn live-x" data-delpost="${p.id}" type="button" aria-label="Togli">${icon('x')}</button>` : ''));
+    });
+    return out.length ? `<div class="live-list">${out.join('')}</div>` : '';
+  }
+  function openLavSheet() {
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead('Ho messo la lavatrice')}
+      <p class="sub sheet-sub">Quanto dura? Quando ha finito ti arriva una notifica.</p>
+      <div class="lav-grid">${[[60, '1 ora'], [90, '1 ora e mezza'], [120, '2 ore'], [180, '3 ore']].map(([m, l]) => `<button class="lav-opt" data-lav="${m}" type="button"><b>${l}</b><small>finisce alle ${hm(Date.now() + m * 60000)}</small></button>`).join('')}</div>`);
+  }
+  function openOspitiSheet() {
+    $('#sheet').dataset.locked = '0';
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    openSheet(`${sheetHead('Ho ospiti')}
+      <form class="sheet-form" data-form="ospiti">
+        <div class="chips">${['A cena stasera', 'Dormono qui stanotte', 'Restano il weekend', 'Per qualche giorno'].map(t => `<button class="chip" data-fill="text" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+        <label class="field"><span>Oppure scrivi tu</span><input class="input" name="text" maxlength="80" placeholder="Es. Mia sorella fino a domenica" autocomplete="off"></label>
+        <label class="field"><span>Quando</span><input class="input" name="day" type="date" required min="${iso(new Date())}" value="${iso(new Date())}"></label>
+        <p class="field-help">Lo vede tutta la casa in Oggi. Non serve rispondere.</p>
+        <p class="login-err" id="ospErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Avvisa la casa</button>
+      </form>`);
   }
   function endOfDay(ms) { const d = new Date(ms); d.setHours(23, 59, 59, 999); return d.getTime(); }
   function goingHtml(p) {
@@ -574,33 +662,36 @@
   function houseEventsHtml() {
     const list = upcomingEvents().slice(0, 3);
     if (!list.length) return '';
-    return `<div class="ev-list">${list.map(p => {
+    return `<div class="ev-list">${list.map(evCard).join('')}</div>`;
+  }
+  function evCard(p, inPost = false) {
+    {
       const [th, emo] = evtTheme(p.titolo);
       const g = p.going || {};
       const yes = IDS.filter(u => g[u] === true);
       const no = IDS.filter(u => g[u] === false);
       const mine = g[me()];
       const isToday = new Date(p.quando).toDateString() === new Date().toDateString();
-      return `<article class="ev ev-${th} ${isToday ? 'is-today' : ''}">
+      return `<article class="ev ev-${th} ${isToday ? 'is-today' : ''} ${inPost ? 'ev-in-post' : ''}">
         <div class="ev-top">
           <span class="ev-emo" aria-hidden="true">${icon(emo)}</span>
           <div class="ev-txt">
-            <small class="ev-when">${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${untilLabel(p.quando)}</small>
+            <small class="ev-when">${whenFull(p)}</small>
             <b class="ev-title">${esc(p.titolo)}</b>
             ${p.nota ? `<small class="ev-note">${esc(p.nota)}</small>` : ''}
           </div>
           <button class="ev-cal" data-ics="${p.id}" type="button" aria-label="Aggiungi al calendario">${icon('calendario')}</button>
         </div>
         <div class="ev-bottom">
-          <span class="ev-people">${IDS.map(u => `<span class="ev-p ${g[u] === true ? 'yes' : g[u] === false ? 'no' : ''}" title="${nick(u)}">${av(u)}</span>`).join('')}
-            <small>${yes.length ? `${yes.length === IDS.length ? 'Tutta la casa' : `${yes.length} ${yes.length === 1 ? 'c\'è' : 'ci sono'}`}` : 'Chi c\'è?'}${no.length ? ` · ${no.length} no` : ''}</small></span>
+          <span class="ev-people">${yes.map(u => `<span class="ev-p yes" title="${nick(u)}">${av(u)}</span>`).join('')}
+            <small>${yes.length === IDS.length ? 'Tutta la casa c\'è' : yes.length ? `${listNames(yes)} ${yes.length === 1 ? 'c\'è' : 'ci sono'}` : 'Ancora nessuno: ci sei?'}${no.length ? `<br>${listNames(no)} no` : ''}</small></span>
           <span class="ev-acts">
             <button class="ev-b ${mine === true ? 'on' : ''}" data-rsvp="${p.id}" data-v="si" type="button" aria-pressed="${mine === true}">${icon('check')}<span>Ci sono</span></button>
-            <button class="ev-b ev-b-no ${mine === false ? 'on' : ''}" data-rsvp="${p.id}" data-v="no" type="button" aria-pressed="${mine === false}">${icon('x')}</button>
+            <button class="ev-b ev-b-no ${mine === false ? 'on' : ''}" data-rsvp="${p.id}" data-v="no" type="button" aria-label="Non ci sono" aria-pressed="${mine === false}">${icon('x')}</button>
           </span>
         </div>
       </article>`;
-    }).join('')}</div>`;
+    }
   }
   function addToCalendar(p) {
     if (!p) return;
@@ -635,22 +726,30 @@
     const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
     const dayChips = [['Oggi', isoOf(t0)], ['Domani', iso], ['Sabato', isoOf(sat)]].filter((c, i, all) => all.findIndex(x => x[1] === c[1]) === i);
     openSheet(`${newHead('evento', 'Organizza un evento')}
-      <button class="quick-cena" data-quickcena="1" type="button"><span aria-hidden="true">${icon('cena')}</span><span><b>Cena stasera?</b><small>Un tocco e la proponi a tutti</small></span>${icon('right')}</button>
-      <p class="or-line"><span>oppure organizza altro</span></p>
-      <form class="evt-form" data-form="evento">
-        <label class="field"><span>Cosa si fa?</span><input class="input" name="titolo" maxlength="60" required placeholder="Es. Cena tutti insieme"></label>
-        <div class="chips">${['Cena insieme', 'Serata film', 'Festa', 'Pulizia grossa', 'Partita'].map(t => `<button class="chip" data-fill="titolo" data-val="${t}" type="button">${t}</button>`).join('')}</div>
-        <div class="field"><span>Quando?</span>
+      <form class="evt-form wz" data-form="evento" data-step="0">
+        <div class="wz-step" data-need="titolo">
+          <button class="quick-cena" data-quickcena="1" type="button"><span aria-hidden="true">${icon('cena')}</span><span><b>Cena stasera?</b><small>Un tocco e la proponi a tutti</small></span>${icon('right')}</button>
+          <p class="or-line"><span>oppure organizza altro</span></p>
+          <p class="wz-q">Cosa si fa?</p>
+          <input class="input" name="titolo" maxlength="60" placeholder="Es. Cena tutti insieme" aria-label="Cosa si fa" autocomplete="off">
+          <div class="chips">${['Cena insieme', 'Serata film', 'Festa', 'Pulizia grossa', 'Partita'].map(t => `<button class="chip" data-fill="titolo" data-val="${t}" data-wznext="1" type="button">${t}</button>`).join('')}</div>
+        </div>
+        <div class="wz-step" data-need="giorno" hidden>
+          <p class="wz-q">Quando?</p>
           <div class="chips">${dayChips.map(([l, v]) => `<button class="chip ${v === iso ? 'on' : ''}" data-fill="giorno" data-val="${v}" type="button">${l}</button>`).join('')}</div>
+          <div class="field-row">
+            <label class="field"><span>Giorno</span><input class="input" name="giorno" type="date" value="${iso}"></label>
+            <label class="field"><span>Ora <em>se c'è</em></span><input class="input" name="ora" type="time"></label>
+          </div>
+          <div class="chips">${['19:30', '20:30', '21:30', '22:30'].map(t => `<button class="chip" data-fill="ora" data-val="${t}" type="button">${t}</button>`).join('')}</div>
         </div>
-        <div class="field-row">
-          <label class="field"><span>Giorno</span><input class="input" name="giorno" type="date" required value="${iso}"></label>
-          <label class="field"><span>Ora (se c'è)</span><input class="input" name="ora" type="time"></label>
+        <div class="wz-step" hidden>
+          <p class="wz-q">Tutto giusto?</p>
+          <div class="evt-prev" data-evtprev></div>
+          <label class="field"><span>Una nota <em>se vuoi</em></span><input class="input" name="nota" maxlength="140" placeholder="Es. Porta il vino" autocomplete="off"></label>
         </div>
-        <div class="chips">${['19:30', '20:30', '21:30', '22:30'].map(t => `<button class="chip" data-fill="ora" data-val="${t}" type="button">${t}</button>`).join('')}</div>
-        <label class="field"><span>Note (se vuoi)</span><input class="input" name="nota" maxlength="140" placeholder="Es. Porta il vino"></label>
         <p class="login-err" id="evtErr" role="alert"></p>
-        <button class="btn btn-purple btn-block" type="submit">${icon('send')}Pubblica l'evento</button>
+        ${wzFoot(3, "Pubblica l'evento", 'btn-purple')}
       </form>`);
     setTimeout(() => $('#sheet [name="titolo"]')?.focus(), 350);
   }
@@ -853,13 +952,19 @@
 
     // la tabella: 4 persone x 7 giorni, tutta la settimana in un colpo d'occhio
     const head = `<div class="g-corner"></div>${days.map((t, i) => `<button class="g-day ${t === today ? 'is-today' : ''} ${t === sel ? 'is-sel' : ''}" data-sel="${t}" type="button" aria-pressed="${t === sel}" aria-label="${DOW_LONG[i]} ${dnum(t)}"><i>${t === today ? 'oggi' : DOW[i].charAt(0)}</i><b>${dnum(t)}</b></button>`).join('')}<span class="g-band" style="grid-column:${days.indexOf(sel) + 2} / span 1" aria-hidden="true"></span>`;
-    const rows = people.map(p => `<div class="g-who p-${p} ${p === id ? 'is-me' : ''}">${av(p)}<b>${p === id ? 'Tu' : nick(p)}</b></div>${days.map((t, i) => {
+    const dotsOf = p => {
+      const ts = days.flatMap(t => tasksOn(t).filter(x => x.who === p));
+      if (!ts.length) return '';
+      const n = ts.filter(x => state.done[x.id]).length;
+      return `<span class="gw-dots ${n === ts.length ? 'is-full' : ''}" title="${n} di ${ts.length} fatti">${ts.map((x, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('')}</span>`;
+    };
+    const rows = people.map(p => `<div class="g-who p-${p} ${p === id ? 'is-me' : ''}">${av(p)}<b>${p === id ? 'Tu' : nick(p)}</b>${dotsOf(p)}</div>${days.map((t, i) => {
       const ts = tasksOn(t).filter(x => x.who === p);
       const aw = isAway(p, t) ? ' is-away' : '';
       if (!ts.length) return `<button class="g-cell is-empty${aw} ${t === sel ? 'is-sel' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: libero"><span></span></button>`;
       const x = ts[0];
       const done = ts.every(y => state.done[y.id]);
-      const late = !done && t < today;
+      const late = !done && t < today && t >= LAUNCH;
       const swapped = ts.some(y => y.orig !== y.who) || ts.some(y => pendingSwap(y.id));
       return `<button class="g-cell p-${p} k-${x.kind}${aw} ${done ? 'is-done' : ''} ${late ? 'is-late' : ''} ${t === sel ? 'is-sel' : ''} ${t === today ? 'is-today' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: ${ts.map(y => KINDS[y.kind].label).join(' e ')}${done ? ', fatto' : late ? ', non ancora fatto' : ''}">${icon(done ? 'check' : KINDS[x.kind].icon)}${swapped ? '<em aria-hidden="true">⇄</em>' : ''}</button>`;
     }).join('')}`).join('');
@@ -867,7 +972,7 @@
     // il giorno scelto, con i tasti
     const st = tasksOn(sel);
     const si = dowOf(sel);
-    const selTag = sel === today ? '<span class="tday-tag">Oggi</span>' : sel === today + DAY ? '<span class="tday-tag tday-soon">Domani</span>' : '';
+    const selTag = sel === today ? '<span class="tday-tag">Oggi</span>' : sel === today + DAY ? '<span class="tday-tag tday-soon">Domani</span>' : sel === today - DAY ? '<span class="tday-tag tday-past">Ieri</span>' : '';
     const nx = nextTaskFor(id);
     const nextTxt = nx ? (nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`) + ' · ' + nx.tasks.map(x => KINDS[x.kind].label).join(' + ') : '';
 
@@ -876,7 +981,7 @@
           <button class="round-btn" data-week="-1" type="button" aria-label="Settimana prima">${icon('left')}</button>
           <button class="wp-lbl" data-week="0" type="button" aria-label="Torna a questa settimana"><b>${weekName}</b><span>${weekRange(w)}</span></button>
           <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
-        </div>`)}
+        </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
       <div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
       <div class="g-legend" aria-hidden="true">${Object.values(KINDS).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><i></i>In ritardo</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
 
@@ -884,7 +989,7 @@
         <header class="tsel-head"><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b>${selTag}</header>
         ${st.length ? st.map(x => taskHtml(x)).join('') : `<p class="tsel-free">${icon('divano')}Nessun turno: giorno libero</p>`}
       </section>
-      ${nextTxt ? `<p class="t-next">${icon('clock')}<span>Il tuo prossimo turno: <b>${nextTxt}</b></span></p>` : ''}
+      ${nextTxt && !days.some(x => x === nx.t) ? `<p class="t-next">${icon('clock')}<span>Il tuo prossimo turno: <b>${nextTxt}</b></span></p>` : ''}
 
       <details class="card legend-box">
         <summary>${icon('alert')}Come funziona</summary>
@@ -932,21 +1037,22 @@
       <span class="miss-ic">${icon(iconFor(m.item))}</span>
       <div class="miss-body">
         <b>${esc(m.item)}${plus ? `<span class="plus1">+${plus}</span>` : ''}</b>
-        <small>${m.solvedBy ? `preso da ${nick(m.solvedBy)} · ${ago(m.solvedAt)}` : `${nick(m.author)} · ${ago(m.at)}`}</small>
+        <small>${m.solvedBy ? `preso da ${m.solvedBy === me() ? 'te' : nick(m.solvedBy)}${m.markedBy && m.markedBy !== m.solvedBy ? ` (segnato da ${m.markedBy === me() ? 'te' : nick(m.markedBy)})` : ''} · ${ago(m.solvedAt)}` : `${nick(m.author)} · ${ago(m.at)}`}</small>
       </div>
       ${m.solvedBy
-        ? (m.solvedBy === me() ? `<button class="mini-btn" data-unsolve="${m.id}" type="button">Annulla</button>` : '')
+        ? (m.solvedBy === me() || m.markedBy === me() ? `<button class="mini-btn" data-unsolve="${m.id}" type="button">Annulla</button>` : '')
         : `${m.author === me() ? `<button class="del" data-delmiss="${m.id}" type="button" aria-label="Togli ${esc(m.item)}">${icon('trash')}</button>` : ''}<button class="btn btn-sm" data-solve="${m.id}" type="button">${icon('cart')}Preso</button>`}
     </div>`;
   }
   function renderSpesa() {
     const open = openMisses();
-    const solved = posts().filter(p => p.type === 'manca' && p.solvedBy).slice(0, 8);
+    const solved = posts().filter(p => p.type === 'manca' && p.solvedBy && Date.now() - (p.solvedAt || p.at) < 3 * DAY).sort((a, b) => (b.solvedAt || 0) - (a.solvedAt || 0)).slice(0, 6);
     return `<div class="screen">
-      ${pageHead('spesa', 'Spesa', open.length ? `${open.length === 1 ? 'Manca 1 cosa' : `Mancano ${open.length} cose`}` : 'Non manca niente', `<button class="ph-add" data-new="manca" type="button"><span class="ph-add-ic">${icon('plus')}</span><span><b>Manca qualcosa?</b><small>Aggiungilo alla lista della casa</small></span></button>`)}
-      ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare <span class="count">${open.length}</span></h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
+      ${pageHead('spesa', 'Spesa', open.length ? `${open.length === 1 ? 'Manca 1 cosa' : `Mancano ${open.length} cose`}` : 'Non manca niente', `${liveSuper().some(p => p.author === me()) ? '' : `<button class="ph-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}`)}
+      ${liveHtml('super')}
+      ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare <span class="count">${open.length}</span>${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
       ${contiHtml()}
-      ${solved.length ? `<h2 class="section-title">Comprati di recente</h2>${solved.map(missHtml).join('')}` : ''}
+      ${solved.length ? `<h2 class="section-title">Comprati di recente</h2><div class="solved-list">${solved.map(missHtml).join('')}</div>` : ''}
     </div>`;
   }
 
@@ -961,9 +1067,154 @@
           <span class="conti-txt">${v > 0 ? `<b>${nick(p)}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${nick(p)}</b>`}</span>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Pagato'}</span></button>
         </div>`).join('') : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
-      ${recent.length ? `<p class="conti-recent">${recent.map(x => `${nick(x.by)} · ${esc(x.what || 'spesa')} <b>${euro(x.amount)}</b>${x.by === me() ? ` <button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}`).join('<br>')}</p>` : ''}
+      ${recent.length ? `<p class="conti-recent">${recent.map(x => `${nick(x.by)} · ${esc(x.what || 'spesa')} <b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? ` <button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}`).join('<br>')}</p>` : ''}
     </section>`;
   }
+  // ---------- fogli a passi: una domanda per schermata ----------
+  // <form class="wz"> con dentro .wz-step (data-need = cosa serve per andare avanti) e wzFoot()
+  function wzFoot(n, goLabel, goCls = '') {
+    return `<div class="wz-foot">
+      <div class="wz-prog" aria-hidden="true">${Array.from({ length: n }, (_, k) => `<i class="${k === 0 ? 'on' : ''}"></i>`).join('')}<span class="wz-n">1 di ${n}</span></div>
+      <p class="login-err wz-err" role="alert"></p>
+      <div class="wz-btns">
+        <button class="wz-back" data-wz="prev" type="button" aria-label="Indietro" hidden>${icon('left')}</button>
+        <button class="btn btn-block wz-next" data-wz="next" type="button"><span>Avanti</span>${icon('right')}</button>
+        <button class="btn btn-block wz-go ${goCls}" type="submit" hidden>${icon('check')}<span data-wzgo>${goLabel}</span></button>
+      </div>
+    </div>`;
+  }
+  function wzCheck(f, step) {
+    const need = step.dataset.need;
+    if (need === 'turno' && !f.querySelector('input[name="turno"]:checked')) return 'Tocca il turno da cambiare';
+    if (need === 'items' && !f.querySelector('input[name="it"]:checked')) return 'Scegli almeno una cosa';
+    if (need === 'titolo' && !f.titolo.value.trim()) return 'Scrivi cosa si fa, o tocca un\'idea';
+    if (need === 'giorno') {
+      const [y, mo, da] = (f.giorno.value || '').split('-').map(Number);
+      if (!y) return 'Scegli il giorno';
+      if (endOfDay(new Date(y, mo - 1, da, 12).getTime()) < Date.now()) return 'Questo giorno è già passato';
+    }
+    return '';
+  }
+  function wzGo(f, to) {
+    const steps = [...f.querySelectorAll('.wz-step')];
+    const cur = Number(f.dataset.step || 0);
+    to = Math.max(0, Math.min(steps.length - 1, to));
+    if (to > cur) {
+      const err = wzCheck(f, steps[cur]);
+      f.querySelector('.wz-err').textContent = err;
+      if (err) { steps[cur].classList.remove('wz-shake'); void steps[cur].offsetWidth; steps[cur].classList.add('wz-shake'); return; }
+    }
+    f.querySelector('.wz-err').textContent = '';
+    f.dataset.step = to;
+    steps.forEach((st, k) => { st.hidden = k !== to; st.classList.toggle('wz-in-r', k === to && to > cur); st.classList.toggle('wz-in-l', k === to && to < cur); });
+    f.querySelectorAll('.wz-prog i').forEach((d, k) => { d.classList.toggle('on', k <= to); });
+    f.querySelector('.wz-n').textContent = `${to + 1} di ${steps.length}`;
+    const last = to === steps.length - 1;
+    f.querySelector('.wz-back').hidden = to === 0;
+    f.querySelector('.wz-next').hidden = last;
+    f.querySelector('.wz-go').hidden = !last;
+    f.dispatchEvent(new CustomEvent('wzstep', { bubbles: true }));
+    const first = steps[to].querySelector('input:not([type=radio]):not([type=checkbox]), textarea');
+    if (first && !first.value && first.type !== 'date') setTimeout(() => first.focus({ preventScroll: true }), 220);
+    else if (document.activeElement && f.contains(document.activeElement)) document.activeElement.blur();
+  }
+  function openTakeSheet(id) {
+    $('#sheet').dataset.locked = '0';
+    const open = openMisses();
+    const people = [me(), ...IDS.filter(p => p !== me())];
+    const manyItems = open.length > 1;
+    const one = open.find(m => m.id === id) || open[0];
+    const itemsStep = `<div class="wz-step" data-need="items">
+        <p class="wz-q">Cosa è stato preso?<button class="tk-allbtn" data-tkall="1" type="button">${id === '*' ? 'Nessuno' : 'Tutto'}</button></p>
+        <div class="tk-items">${open.map(m => {
+          const plus = Object.keys(m.plus || {}).length;
+          return `<label class="tk"><input type="checkbox" name="it" value="${m.id}" ${m.id === id || id === '*' ? 'checked' : ''}>
+            <span class="tk-box" aria-hidden="true">${icon('check')}</span>
+            <span class="tk-ic" aria-hidden="true">${icon(iconFor(m.item))}</span>
+            <span class="tk-txt"><b>${esc(m.item)}${plus ? ` <em>+${plus}</em>` : ''}</b><small>chiesto da ${m.author === me() ? 'te' : nick(m.author)} · ${ago(m.at)}</small></span>
+          </label>`;
+        }).join('')}</div>
+      </div>`;
+    openSheet(`<div class="tk-hero">
+        <span class="tk-hero-ic" aria-hidden="true">${icon('cart')}</span>
+        <div><h2 id="sheetTitle">Preso!</h2><p data-tksub>${manyItems ? 'Segna cosa è stato comprato' : esc(one.item)}</p></div>
+        <button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button>
+      </div>
+      <form class="sheet-form take-form wz" data-form="take" data-step="0">
+        ${manyItems ? itemsStep : `<input type="checkbox" name="it" value="${one.id}" checked hidden>`}
+        <div class="wz-step" ${manyItems ? 'hidden' : ''}>
+          <p class="wz-q">Chi l'ha comprato?</p>
+          <div class="tk-who">${people.map(p => `<label class="tw p-${p}"><input type="radio" name="who" value="${p}" ${p === me() ? 'checked' : ''}>${av(p, 'av-lg')}<span>${p === me() ? 'Io' : nick(p)}</span></label>`).join('')}</div>
+          <p class="wz-hint">Se l'ha preso un altro, scegli lui: lo segni tu al suo posto.</p>
+        </div>
+        <div class="wz-step" hidden>
+          <p class="wz-q">Quanto è costato?</p>
+          <label class="tk-eur"><input class="input input-eur" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Quanto è costato, in euro"><b aria-hidden="true">€</b></label>
+          <div class="chips">${['2', '5', '10', '20'].map(v => `<button class="chip" data-fill="amount" data-val="${v}" type="button">${v} €</button>`).join('')}</div>
+          <div class="tk-recap" data-share aria-live="polite"></div>
+        </div>
+        ${wzFoot(manyItems ? 3 : 2, 'Segna preso', 'btn-take')}
+      </form>`);
+    updateTake();
+  }
+  function celebrateTake(names, who, cents) {
+    document.querySelector('.tk-party')?.remove();
+    const colors = ['#2b8000', '#ffc800', '#2f63d8', '#8a4be0', '#ff9600', '#ff4b4b'];
+    const bits = Array.from({ length: 22 }, (_, i) => {
+      const a = (i / 22) * Math.PI * 2, r = 110 + (i % 4) * 28;
+      return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r)}px;--r:${(i * 47) % 360}deg;background:${colors[i % colors.length]};animation-delay:${(i % 5) * 0.02}s"></i>`;
+    }).join('');
+    const el = document.createElement('div');
+    el.className = 'tk-party';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<div class="tk-burst">${bits}<span class="tk-big">${icon('check')}</span></div>
+      <b>${who === me() ? 'Grazie!' : `Segnato per ${esc(nick(who))}`}</b>
+      <p>${names.map(esc).join(', ')}</p>
+      ${cents ? `<em>${euro(cents)} · ${euro(cents / IDS.length)} a testa</em>` : ''}`;
+    document.body.appendChild(el);
+    if (navigator.vibrate) try { navigator.vibrate([12, 40, 18]); } catch (e) {}
+    const bye = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
+    el.addEventListener('click', bye);
+    setTimeout(bye, 1700);
+  }
+  // l'ultimo passo riassume in parole semplici cosa succede
+  function updateTake(e) {
+    const f = $('#sheet [data-form="take"]');
+    if (!f) return;
+    // scegliere una persona porta subito al passo dopo
+    if (e && e.type === 'change' && e.target.name === 'who') setTimeout(() => wzGo(f, Number(f.dataset.step || 0) + 1), 180);
+    const who = (f.querySelector('input[name="who"]:checked') || {}).value || me();
+    const items = [...f.querySelectorAll('input[name="it"]:checked')].map(x => state.posts[x.value]?.item).filter(Boolean);
+    const typed = String(f.amount.value).trim();
+    const cents = typed ? parseCents(f.amount.value) : 0;
+    const bad = typed && !(cents > 0 && cents <= 100000);
+    const meWho = who === me();
+    const list = items.length <= 1 ? (items[0] || '') : `${items.slice(0, -1).join(', ')} e ${items.at(-1)}`;
+    const row = (ic, html, cls = '') => `<p class="${cls}">${icon(ic)}<span>${html}</span></p>`;
+    f.querySelector('[data-share]').innerHTML = [
+      row('check', `<b>${esc(list)}</b> · ${meWho ? 'presi da te' : `presi da <b>${nick(who)}</b>`}`),
+      bad ? row('alert', 'Cifra non valida, es. 4,50', 'is-warn')
+        : cents > 0 ? row('cart', `${meWho ? 'Ognuno ti deve' : `Ognuno deve a ${nick(who)}`} <b>${euro(cents / IDS.length)}</b>`, 'is-money')
+        : row('cart', 'Senza cifra: niente nei conti', 'is-off')
+    ].join('');
+    const go = f.querySelector('.wz-go');
+    go.classList.toggle('is-wait', !!bad);
+    f.querySelector('[data-wzgo]').textContent = bad ? 'Correggi la cifra' : cents > 0 ? `Conferma · ${euro(cents)}` : 'Segna preso, senza cifra';
+    const sub = $('#sheet [data-tksub]');
+    if (sub && items.length) sub.textContent = list;
+  }
+  document.addEventListener('wzstep', e => {
+    const f = e.target;
+    if (f.dataset.form !== 'evento') return;
+    const box = f.querySelector('[data-evtprev]');
+    const [y, mo, da] = (f.giorno.value || '').split('-').map(Number);
+    if (!y || !box) return;
+    const [hh, mm] = f.ora.value ? f.ora.value.split(':').map(Number) : [20, 0];
+    const t = new Date(y, mo - 1, da, hh, mm).getTime();
+    box.innerHTML = `<span class="ep-ic">${icon('festa')}</span><span><b>${esc(f.titolo.value.trim())}</b><small>${esc(whenFull({ quando: t, tuttoIlGiorno: !f.ora.value }))}</small></span>`;
+  });
+  document.addEventListener('change', e => { if (e.target.closest?.('[data-form="take"]')) updateTake(e); });
+  document.addEventListener('input', e => { if (e.target.closest?.('[data-form="take"]')) updateTake(e); });
   function openPaySheet(what) {
     $('#sheet').dataset.locked = '0';
     openSheet(`${sheetHead(what ? `Preso: ${esc(what)}` : 'Ho pagato io')}
@@ -987,7 +1238,7 @@
       <form class="sheet-form" data-form="away">
         <p class="field-help" style="text-align:left">Segna quando non ci sei: i tuoi turni di quei giorni finiscono in Bacheca come “Cerco un cambio”.</p>
         <div class="field-row">
-          <label class="field"><span>Dal</span><input class="input" name="from" type="date" required min="${iso(t)}" value="${iso(a && a.to >= t ? a.from : t + DAY)}"></label>
+          <label class="field"><span>Dal</span><input class="input" name="from" type="date" required min="${iso(a && a.to >= t ? Math.min(a.from, t) : t)}" value="${iso(a && a.to >= t ? a.from : t + DAY)}"></label>
           <label class="field"><span>Al</span><input class="input" name="to" type="date" required min="${iso(t)}" value="${iso(a && a.to >= t ? a.to : t + 2 * DAY)}"></label>
         </div>
         <label class="check-row"><input type="checkbox" name="swap" checked><span>Chiedi un cambio per i miei turni</span></label>
@@ -1010,62 +1261,137 @@
     } else if (p.type === 'evento') {
       const past = endOfDay(p.quando) < Date.now();
       kind = past ? 'is-past' : 'is-evt';
-      body = `<div class="post-tag">${icon('calendario')}${past ? 'Evento passato' : 'Evento'}</div>
-        <p class="post-text"><b>${esc(p.titolo)}</b><br><span class="evt-when">${cap(whenLabel(p.quando, p.tuttoIlGiorno))}${past ? '' : ` · ${untilLabel(p.quando)}`}</span></p>
+      if (!past) body = evCard(p, true);
+      else body = `<div class="post-tag">${icon('calendario')}Evento passato</div>
+        <p class="post-text"><b>${esc(p.titolo)}</b><br><span class="evt-when">${past ? cap(whenLabel(p.quando, p.tuttoIlGiorno)) : whenFull(p)}</span></p>
         ${p.nota ? `<p class="task-note">${esc(p.nota)}</p>` : ''}
         ${goingHtml(p)}`;
+    } else if (p.type === 'sondaggio') {
+      kind = 'is-poll';
+      const votes = p.votes || {};
+      const voters = Object.keys(votes).filter(u => PEOPLE[u]);
+      const mineV = votes[me()];
+      const opts = Array.isArray(p.opzioni) ? p.opzioni : Object.values(p.opzioni || {});
+      const counts = opts.map((_, k) => voters.filter(u => votes[u] === k).length);
+      const max = Math.max(0, ...counts);
+      body = `<div class="post-tag">${icon('grafico')}Sondaggio</div>
+        <p class="post-text"><b>${richText(p.domanda)}</b></p>
+        <div class="poll">${opts.map((o, k) => {
+          const n = counts[k], pct = voters.length ? Math.round(n / voters.length * 100) : 0;
+          return `<button class="poll-o ${mineV === k ? 'is-mine' : ''} ${n && n === max ? 'is-top' : ''}" data-vote="${p.id}" data-o="${k}" type="button" aria-pressed="${mineV === k}">
+            <i style="width:${mineV === undefined && p.author !== me() ? 0 : pct}%"></i>
+            <span class="po-t">${mineV === k ? icon('check') : ''}${esc(o)}</span>
+            <span class="po-who">${voters.filter(u => votes[u] === k).map(u => av(u, 'av-xs')).join('')}${mineV !== undefined || p.author === me() ? `<b>${pct}%</b>` : ''}</span>
+          </button>`;
+        }).join('')}</div>
+        <p class="poll-foot">${voters.length === IDS.length ? 'Hanno votato tutti' : voters.length ? `${voters.length} su ${IDS.length} hanno votato` : 'Ancora nessun voto'}${mineV === undefined ? ' · tocca per votare' : ' · puoi cambiare il voto'}</p>`;
     } else if (p.type === 'cambio') {
       kind = p.acceptedBy ? 'is-done' : 'is-swap';
-      body = `<div class="post-tag">${icon('swap')}Cerco un cambio</div>
-        <p class="post-text"><b>${esc(p.kindLabel)}</b> di ${esc(p.dayLabel)}. Qualcuno lo fa al posto mio?</p>
-        ${p.acceptedBy ? `<p class="task-note">Lo fa ${nick(p.acceptedBy)}</p>` : ''}`;
+      body = `<div class="post-tag">${icon('swap')}${p.to ? `Chiede a ${p.to === me() ? 'te' : nick(p.to)}` : 'Cerco un cambio'}</div>
+        <p class="post-text"><b>${esc(p.kindLabel)}</b> di ${esc(p.dayLabel)}. ${p.to ? `${p.to === me() ? 'Lo fai' : `${nick(p.to)}, lo fai`} al posto mio?` : 'Qualcuno lo fa al posto mio?'}</p>
+        ${p.nota ? `<p class="sw-nota">“${esc(p.nota)}”</p>` : ''}
+        ${p.acceptedBy ? `<p class="task-note">Lo fa ${nick(p.acceptedBy)}</p>` : mine && p.to ? `<p class="task-note">In attesa di ${nick(p.to)} · <button class="link-btn" data-swapall="${p.id}" type="button">chiedi a tutti</button></p>` : ''}`;
     } else {
-      body = `<p class="post-text">${esc(p.text)}</p>`;
+      body = `<p class="post-text ${openTexts.has(p.id) ? '' : 'clamp'}" data-tid="${p.id}">${richText(p.text)}</p>`;
     }
     const reacts = p.reacts || {};
     let extra = '';
     if (p.type === 'manca' && !p.solvedBy) extra = `<button class="btn btn-sm" data-solve="${p.id}" type="button">${icon('cart')}Preso</button>`;
-    if (p.type === 'evento' && endOfDay(p.quando) >= Date.now()) extra = `${goingBtn(p)}<button class="react" data-ics="${p.id}" type="button" aria-label="Aggiungi al calendario" title="Aggiungi al calendario">${icon('calendario')}</button>`;
-    if (p.type === 'cambio' && !p.acceptedBy && !mine) extra = `<button class="btn btn-sm btn-blue" data-accept="${p.id}" type="button">${icon('swap')}Lo faccio io</button>`;
+    if (p.type === 'cambio' && !p.acceptedBy && !mine && (!p.to || p.to === me()) && !((findTask(p.taskId) || {}).t < todayUtc())) extra = `<button class="btn btn-sm btn-blue" data-accept="${p.id}" type="button">${icon('swap')}Lo faccio io</button>`;
     const comments = Object.entries(p.comments || {}).map(([cid, c]) => ({ cid, ...c })).filter(c => PEOPLE[c.author]).sort((a, b) => a.at - b.at);
     const open = openReplies.has(p.id);
     const shown = open ? comments : comments.slice(-1);
     const replies = `<div class="replies">
-        ${shown.map(c => `<div class="reply ${justReplied === c.cid ? 'is-new' : ''}">${av(c.author, 'av-xs')}<p><b>${nick(c.author)}</b> ${esc(c.text)}<small>${ago(c.at)}</small></p>${c.author === me() ? `<button class="reply-del" data-delreply="${p.id}" data-c="${c.cid}" type="button" aria-label="Elimina risposta">${icon('x')}</button>` : ''}</div>`).join('')}
+        ${shown.map(c => `<div class="reply ${justReplied === c.cid ? 'is-new' : ''}">${av(c.author, 'av-xs')}<p><b>${nick(c.author)}</b> ${richText(c.text)}<small>${ago(c.at)}</small></p>${c.author === me() ? `<button class="reply-del" data-delreply="${p.id}" data-c="${c.cid}" type="button" aria-label="Elimina risposta">${icon('x')}</button>` : ''}</div>`).join('')}
         ${!open && comments.length > 1 ? `<button class="link-btn more-replies" data-replies="${p.id}" type="button">Vedi tutte le ${comments.length} risposte</button>` : ''}
         ${open ? `<form class="reply-form" data-form="reply" data-id="${p.id}">${av(me(), 'av-xs')}<input class="input" name="reply" maxlength="300" placeholder="Rispondi…" aria-label="Rispondi a ${nick(p.author)}" autocomplete="off"><button class="send-btn" type="submit" aria-label="Invia">${icon('send')}</button></form>` : ''}
       </div>`;
-    return `<article class="post ${kind}" id="post-${p.id}">
-      <div class="post-head">${av(p.author)}<div><b>${nick(p.author)}</b><small>${ago(p.at)}</small></div>
-        ${mine ? `<button class="del" data-del="${p.id}" type="button" aria-label="Elimina post">${icon('trash')}</button>` : ''}</div>
+    const isNew = p.at > seenMark && !mine;
+    if (!mine && mentionsIn(`${p.text || ''} ${Object.values(p.comments || {}).map(c => c.author !== me() ? c.text : '').join(' ')}`).includes(me())) kind += ' mentions-me';
+    return `<article class="post ${kind} ${isNew ? 'is-new' : ''}" id="post-${p.id}">
+      <div class="post-head">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${p.pinned ? ` <em class="pin-dot">${icon('pin')}Fissato</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
+        ${mine ? `<button class="del post-more" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : ''}</div>
       ${body}
       <div class="post-actions">
-        ${REACTS.map(r => {
-          const who = Object.keys(reacts).filter(u => reacts[u] === r);
-          const on = reacts[me()] === r;
-          return `<button class="react ${on ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${on}" aria-label="${REACT_LABEL[r]}" title="${who.map(nick).join(', ')}">${icon(r)}${who.length ? `<span>${who.length}</span>` : ''}</button>`;
-        }).join('')}
+        ${pickFor === p.id
+          ? `<span class="react-pick">${REACTS.map(r => `<button class="react ${reacts[me()] === r ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-label="${REACT_LABEL[r]}">${icon(r)}</button>`).join('')}</span>`
+          : `${REACTS.map(r => {
+              const who = Object.keys(reacts).filter(u => reacts[u] === r && PEOPLE[u]);
+              if (!who.length) return '';
+              const on = reacts[me()] === r;
+              return `<button class="react ${on ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${on}" aria-label="${REACT_LABEL[r]}: ${who.map(nick).join(', ')}" title="${who.map(nick).join(', ')}">${icon(r)}<span>${who.length}</span></button>`;
+            }).join('')}<button class="react react-add" data-pick="${p.id}" type="button" aria-label="Aggiungi una reazione">${icon('ride')}<i>+</i></button>`}
         <button class="react react-reply ${open ? 'on' : ''}" data-replies="${p.id}" type="button" aria-expanded="${open}" aria-label="Rispondi">${icon('chat')}${comments.length ? `<span>${comments.length}</span>` : ''}</button>
         ${extra}
       </div>
       ${comments.length || open ? replies : ''}
     </article>`;
   }
+  // aspetta una mia risposta: cambi aperti di altri, eventi a cui non ho risposto
+  function waitsForMe(p) {
+    if (p.author === me()) return false;
+    if (p.type === 'cambio') return !p.acceptedBy && (!p.to || p.to === me()) && !((findTask(p.taskId) || {}).t < todayUtc());
+    if (p.type === 'evento') return endOfDay(p.quando) >= Date.now() && (p.going || {})[me()] === undefined;
+    if (p.type === 'sondaggio') return (p.votes || {})[me()] === undefined && Date.now() - p.at < 3 * DAY;
+    if (p.type === 'post') return mentionsIn(p.text).includes(me()) && p.at > seenMark;
+    return false;
+  }
+  function dayGroup(ms) {
+    const d = new Date(ms); d.setHours(0, 0, 0, 0);
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const diff = Math.round((t - d) / 864e5);
+    return diff <= 0 ? 'Oggi' : diff === 1 ? 'Ieri' : diff < 7 ? 'Questa settimana' : diff < 31 ? 'Questo mese' : 'Prima';
+  }
+  const FILTERS = [['tutto', 'Tutto'], ['post', 'Messaggi'], ['evento', 'Eventi'], ['cambio', 'Cambi']];
+  const canEdit = p => p && p.author === me() && p.type === 'post' && Date.now() - p.at < 10 * 60000;
+  function openPostMenu(id) {
+    const p = state.posts[id];
+    if (!p || p.author !== me()) return;
+    $('#sheet').dataset.locked = '0';
+    const row = (attr, ic, t, sub, cls = '') => `<button class="pm-row ${cls}" ${attr} type="button"><span class="pm-ic">${icon(ic)}</span><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+    openSheet(`${sheetHead('Il tuo messaggio')}
+      <div class="pm-list">
+        ${canEdit(p) ? row(`data-editpost="${id}"`, 'matita', 'Modifica', 'Si può nei primi 10 minuti') : ''}
+        ${p.type === 'post' ? row(`data-pin="${id}"`, 'pin', p.pinned ? 'Togli dai fissati' : 'Fissa in alto', p.pinned ? '' : 'Resta in cima alla Bacheca, es. password del Wi-Fi') : ''}
+        ${row(`data-del="${id}"`, 'trash', 'Elimina', '', 'pm-danger')}
+      </div>`);
+  }
+  function openEditSheet(id) {
+    const p = state.posts[id];
+    if (!canEdit(p)) { toast('Si può modificare solo nei primi 10 minuti', 'lock'); return closeSheet(); }
+    openSheet(`${sheetHead('Modifica')}
+      <form class="sheet-form" data-form="editpost" data-id="${id}">
+        <textarea class="textarea" name="text" maxlength="500" required aria-label="Testo del messaggio">${esc(p.text)}</textarea>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+      </form>`);
+    setTimeout(() => { const t = $('#sheet textarea'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 350);
+  }
   function renderBacheca() {
+    if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
-    const list = posts().filter(p => p.type !== 'manca').slice(0, 60);
+    const all = posts().filter(p => p.type !== 'manca' && !LIVE_TYPES.includes(p.type)).slice(0, 80);
+    const pinned = feedFilter === 'tutto' ? all.filter(p => p.pinned) : [];
+    const waiting = feedFilter === 'tutto' ? all.filter(p => !p.pinned && waitsForMe(p)) : [];
+    const list = all.filter(p => !waiting.includes(p) && !pinned.includes(p) && (feedFilter === 'tutto' || (feedFilter === 'post' ? !['evento', 'cambio'].includes(p.type) : p.type === feedFilter)));
+    let html = '', lastG = '', wasNew = null;
+    list.forEach(p => {
+      const g = dayGroup(p.at), isNew = p.at > seenMark && p.author !== me();
+      if (wasNew === true && !isNew) html += `<div class="feed-sep sep-read"><span>Già letti</span></div>`;
+      if (g !== lastG) { html += `<h2 class="feed-day">${g}</h2>`; lastG = g; }
+      html += postHtml(p);
+      wasNew = isNew;
+    });
     return `<div class="screen">
       ${pageHead('bacheca', 'Bacheca', 'Messaggi, eventi e cambi')}
-      <form class="card composer" data-form="post">
-        <div class="composer-head">${av(me())}<span>Scrivi alla casa</span></div>
-        <textarea class="textarea" name="text" maxlength="500" placeholder="Es. “Stasera pizza?”" aria-label="Nuovo post"></textarea>
-        <div class="composer-row"><button class="btn" type="submit">${icon('send')}Pubblica</button></div>
-      </form>
+      <div class="feed-filters" role="tablist">${FILTERS.map(([k, l]) => `<button class="ff ${feedFilter === k ? 'on' : ''}" data-filter="${k}" type="button" role="tab" aria-selected="${feedFilter === k}">${l}</button>`).join('')}</div>
+      ${pinned.length ? `<section class="pinned"><h2 class="section-title">${icon('pin')}Fissati</h2>${pinned.map(postHtml).join('')}</section>` : ''}
+      ${waiting.length ? `<section class="waiting"><h2 class="section-title">Aspettano te <span class="count">${waiting.length}</span></h2>${waiting.map(postHtml).join('')}</section>` : ''}
       <div class="feed">
-        ${list.length ? list.map(postHtml).join('') : `<div class="card empty">${icon('chat', 'ic-xl')}<p>Ancora silenzio. Rompi il ghiaccio!</p></div>`}
+        ${html || `<div class="card empty">${icon('chat', 'ic-xl')}<p>${feedFilter === 'tutto' ? 'Ancora silenzio. Rompi il ghiaccio!' : 'Niente qui, per ora.'}</p></div>`}
       </div>
     </div>`;
   }
+
 
   // testata colorata attaccata alla barra in alto (colore della lettera della pagina)
   function pageHead(kind, title, sub, inner = '') {
@@ -1105,17 +1431,26 @@
     const sc = view.querySelector('.screen');
     if (lastScreen === screen) sc?.classList.add('no-anim');
     else if (lastScreen) sc?.classList.add(ORDER.indexOf(screen) > ORDER.indexOf(lastScreen) ? 'from-right' : 'from-left');
+    const screenChanged = lastScreen !== screen;
     lastScreen = screen;
     document.body.classList.toggle('on-home', screen === 'oggi');
     document.body.classList.add('has-head');
+    updateDock();
+    // cambiando pagina il colore della barra cambia subito (la dissolvenza è solo scorrendo)
+    if (screenChanged) { document.body.classList.add('top-swap'); setTimeout(() => document.body.classList.remove('top-swap'), 120); }
     onScroll();
-    if (justDone) { view.querySelector('.hero')?.classList.add('just-done'); justDone = false; }
+    if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
     document.querySelectorAll('main form [name]').forEach(el => {
       const k = `${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`;
       if (drafts[k]) el.value = drafts[k];
       if (k === focusKey) el.focus({ preventScroll: true });
     });
     // piccole animazioni dopo un'azione
+    // messaggi lunghi: "Leggi tutto" solo se il testo è davvero tagliato
+    view.querySelectorAll('.post-text.clamp').forEach(el => {
+      if (el.scrollHeight > el.clientHeight + 2) el.insertAdjacentHTML('afterend', `<button class="read-more" data-moretext="${el.dataset.tid}" type="button">Leggi tutto</button>`);
+      else el.classList.remove('clamp');
+    });
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${poppedReact[1]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
     justReplied = null;
@@ -1135,25 +1470,99 @@
     // numero sull'icona dell'app: cose da comprare + messaggi non letti
     if ('setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
   }
+  // ---------- tenendo premuta una reazione si vede chi l'ha messa ----------
+  let pressT = null, pressFired = false;
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.react[data-react]');
+    pressFired = false;
+    if (!b) return;
+    clearTimeout(pressT);
+    pressT = setTimeout(() => {
+      const p = state.posts[b.dataset.react];
+      const who = Object.keys((p && p.reacts) || {}).filter(u => p.reacts[u] === b.dataset.r && PEOPLE[u]);
+      pressFired = true;
+      navigator.vibrate?.(10);
+      toast(who.length ? `${REACT_LABEL[b.dataset.r]}: ${who.map(nick).join(', ')}` : `Ancora nessun ${REACT_LABEL[b.dataset.r].toLowerCase()}`, b.dataset.r, 'info');
+    }, 450);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => document.addEventListener(t, () => clearTimeout(pressT), true));
+  document.addEventListener('click', e => { if (pressFired && e.target.closest('.react[data-react]')) { e.stopPropagation(); e.preventDefault(); pressFired = false; } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.react[data-react]')) e.preventDefault(); });
+
+  // ---------- riga per scrivere, fissa sopra la barra in basso (Bacheca e Spesa) ----------
+  let dockMode = null;
+  function updateDock() {
+    const mode = !me() ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : '';
+    const d = $('#dock');
+    if (!d || mode === dockMode) return placeDock();
+    dockMode = mode;
+    d.hidden = !mode;
+    document.body.classList.toggle('has-dock', !!mode);
+    d.dataset.form = mode;
+    d.innerHTML = mode === 'post'
+      ? `<div class="smart dock-smart" data-smart></div>${av(me())}<textarea class="dock-in" name="text" rows="1" maxlength="500" placeholder="Scrivi alla casa…" aria-label="Scrivi alla casa" enterkeyhint="send"></textarea>
+         <button class="dock-send" type="submit" aria-label="Pubblica">${icon('send')}</button>`
+      : mode === 'miss'
+      ? `<button class="dock-side" data-new="manca" type="button" aria-label="Idee per la lista">${icon('cart')}</button>
+         <input class="dock-in" name="item" maxlength="40" placeholder="Cosa manca?" aria-label="Cosa manca" autocomplete="off" enterkeyhint="done">
+         <button class="dock-send" type="submit" aria-label="Aggiungi alla lista">${icon('plus')}</button>`
+      : '';
+    placeDock();
+  }
+  // sopra la barra in basso; con la tastiera aperta, appena sopra la tastiera
+  function placeDock() {
+    const d = $('#dock');
+    if (!d || d.hidden) return;
+    const vv = window.visualViewport;
+    let b;
+    if (document.body.classList.contains('typing') && vv) b = Math.max(8, window.innerHeight - (vv.offsetTop + vv.height) + 8);
+    else { const nav = document.querySelector('.nav'); b = nav ? window.innerHeight - nav.getBoundingClientRect().top + 10 : 90; }
+    d.style.bottom = b + 'px';
+  }
+  window.visualViewport?.addEventListener('resize', placeDock);
+  window.visualViewport?.addEventListener('scroll', placeDock);
+  window.addEventListener('resize', placeDock);
+  // scrivendo in un altro campo (es. Rispondi) la riga in basso si fa da parte: un solo campo sopra la tastiera
+  document.addEventListener('focusin', e => { document.body.classList.toggle('dock-away', isField(e.target) && !e.target.closest('#dock')); setTimeout(placeDock, 80); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('dock-away'); }, 60));
+  document.addEventListener('focusout', () => setTimeout(placeDock, 140));
+  document.addEventListener('input', e => {
+    if (e.target.matches?.('textarea') && e.target.form?.querySelector('[data-smart]')) updateSmart(e.target);
+    if (e.target.matches?.('#dock textarea')) { const t = e.target; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
+    if (e.target.closest?.('#dock')) $('#dock').classList.toggle('has-text', !!e.target.value.trim());
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && e.target.matches?.('#dock textarea')) { e.preventDefault(); $('#dock').requestSubmit(); }
+  });
+
   // Home: il riquadro di oggi si rimpicciolisce scorrendo e diventa una barretta in alto
   let scrollTick = false;
-  function onScroll() {
+  function onScroll(e) {
+    if (!e) return updateTop(); // dopo un render: subito, senza aspettare il fotogramma
     if (scrollTick) return;
     scrollTick = true;
-    requestAnimationFrame(() => {
-      scrollTick = false;
+    requestAnimationFrame(() => { scrollTick = false; updateTop(); });
+  }
+  function updateTop() {
+    {
       const y = window.scrollY;
       const top = document.querySelector('.top');
       const th = top ? top.offsetHeight : 60;
       document.documentElement.style.setProperty('--top-h', th + 'px');
-      document.body.classList.toggle('scrolled', y > 4);
+      // la barra prende il colore della testata finché la testata le passa sotto
+      const head = document.querySelector('.screen > .today, .screen > .phead');
       const hero = document.getElementById('today');
-      if (!hero) { document.body.classList.remove('mini-on'); return; }
-      const h = hero.offsetHeight;
-      const pr = Math.max(0, Math.min(1, y / Math.max(1, h - 40)));
-      hero.style.setProperty('--p', pr.toFixed(3));
-      document.body.classList.toggle('mini-on', y > h * 0.5);
-    });
+      let under = false, mini = false;
+      if (head) {
+        const hb = head.getBoundingClientRect().bottom;
+        under = hb > th + 2;
+        document.documentElement.style.setProperty('--top-col', getComputedStyle(head).backgroundColor);
+        // Home: quando il riquadro di oggi è passato, la barretta esce da sotto la barra
+        if (hero === head) mini = hb < th + 30;
+      }
+      document.body.classList.toggle('scrolled', head ? !under && !mini : y > 4);
+      document.body.classList.toggle('mini-on', mini);
+    }
   }
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', onScroll, { passive: true });
@@ -1168,7 +1577,6 @@
   function go(s, day) {
     if (!SCREENS[s]) return;
     screen = s;
-    closeMenu();
     if (s === 'turni') { weekShown = weekOf(day || todayUtc()); showPast = false; daySel = day || null; }
     window.scrollTo({ top: 0 });
     render();
@@ -1183,23 +1591,65 @@
 
   // ---------- Foglio dal basso ----------
   let lastFocus = null;
+  let sheetTimer = null, sheetDrafts = {};
+  const sheetFields = () => [...document.querySelectorAll('#sheet form [name]')].filter(el => el.form && el.form.dataset.form !== 'pay' && !el.readOnly && el.type !== 'hidden' && el.type !== 'checkbox' && el.type !== 'date' && el.type !== 'time');
+  let sheetSeq = 0;
   function openSheet(html) {
-    lastFocus = document.activeElement;
+    clearTimeout(sheetTimer);
+    // le bozze scritte in un foglio restano se si passa a un altro e si torna
+    sheetFields().forEach(el => { sheetDrafts[`${el.form.dataset.form}|${el.name}`] = el.value; });
+    if (!$('#sheet').classList.contains('open')) lastFocus = document.activeElement;
     const sh = $('#sheet');
+    const wasOpen = sh.classList.contains('open') && !sh.hidden;
+    const prevKind = sh.dataset.kind || '';
+    const oldH = wasOpen ? sh.offsetHeight : 0;
     sh.innerHTML = `<div class="sheet-grip"></div>${html}`;
-    sh.dataset.kind = (html.match(/class="nh" data-kind="(\w+)"/) || [])[1] || '';
+    sh.dataset.kind = (html.match(/class="nh" data-kind="(\w+)"/) || [])[1] || (html.includes('class="new-head"') ? 'menu' : '');
+    // fogli del "+": le linguette stanno in basso, a portata di pollice, con la pastiglia che scivola
+    const order = ['menu', ...Object.keys(NEW_KINDS)];
+    const ni = order.indexOf(sh.dataset.kind), oi = order.indexOf(prevKind);
+    const tabs = sh.querySelector('.nh-tabs');
+    if (tabs) {
+      const dock = document.createElement('div');
+      dock.className = 'nh-dock';
+      tabs.insertAdjacentHTML('afterbegin', '<span class="nh-ind" aria-hidden="true"></span>');
+      dock.appendChild(tabs);
+      sh.appendChild(dock);
+      const from = wasOpen && oi > 0 ? oi - 1 : ni - 1;
+      tabs.style.setProperty('--i', from);
+      if (from !== ni - 1) requestAnimationFrame(() => requestAnimationFrame(() => tabs.style.setProperty('--i', ni - 1)));
+    }
+    // passando da un foglio all'altro: il contenuto scivola dal lato giusto e l'altezza cambia morbida
+    sh.classList.remove('nk-r', 'nk-l');
+    if (wasOpen && ni >= 0 && oi >= 0 && ni !== oi) {
+      void sh.offsetWidth;
+      sh.classList.add(ni > oi ? 'nk-r' : 'nk-l');
+      const newH = sh.offsetHeight;
+      if (Math.abs(newH - oldH) > 4 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        sh.style.height = oldH + 'px';
+        void sh.offsetHeight;
+        sh.style.transition = 'height .32s cubic-bezier(.2, .8, .2, 1), transform .4s var(--spring)';
+        sh.style.height = newH + 'px';
+        clearTimeout(sh._hT);
+        sh._hT = setTimeout(() => { sh.style.height = ''; sh.style.transition = ''; }, 340);
+      }
+    }
+    sheetFields().forEach(el => { const v = sheetDrafts[`${el.form.dataset.form}|${el.name}`]; if (v && !el.value) el.value = v; });
     sh.hidden = false;
-    requestAnimationFrame(() => { sh.classList.add('open'); $('#backdrop').classList.add('open'); });
+    const seq = ++sheetSeq;
+    requestAnimationFrame(() => { if (seq !== sheetSeq || sh.hidden) return; sh.classList.add('open'); $('#backdrop').classList.add('open'); });
     document.body.classList.add('sheet-open');
     setTimeout(() => sh.querySelector('button, input')?.focus({ preventScroll: true }), 50);
   }
   function closeSheet() {
     const sh = $('#sheet');
     if (sh.hidden || sh.dataset.locked === '1') return;
+    sheetSeq++;
     sh.classList.remove('open');
     $('#backdrop').classList.remove('open');
     document.body.classList.remove('sheet-open');
-    setTimeout(() => { sh.hidden = true; }, 300);
+    sheetTimer = setTimeout(() => { sh.hidden = true; }, 300);
+    $('#meChip').setAttribute('aria-expanded', 'false');
     lastFocus?.focus?.({ preventScroll: true });
   }
 
@@ -1233,13 +1683,17 @@
       return;
     }
     g.classList.remove('splash');
+    // nella password il colore della persona riempie lo schermo
+    IDS.forEach(p => g.classList.remove('p-' + p));
+    g.classList.toggle('is-person', stage === 'login');
+    if (stage === 'login') g.classList.add('p-' + id);
     const cur = me();
     if (stage === 'who') {
       body.innerHTML = `<div class="gate-step" key="who">
         <h1 class="gate-title">Chi sei?</h1>
         <p class="gate-sub">Scegli il tuo profilo per entrare in casa.</p>
-        <div class="who-grid">${IDS.map((p, i) => `<button class="who p-${p}" style="--i:${i}" data-me="${p}" type="button">
-          ${av(p)}<b>${nick(p)}</b>${PEOPLE[p].real ? `<small>${PEOPLE[p].real}</small>` : '<small>&nbsp;</small>'}</button>`).join('')}</div>
+        <div class="who-grid">${['davide', 'enrico', 'marco', 'kiril'].filter(p => PEOPLE[p]).map((p, i) => `<button class="who p-${p}" style="--i:${i}" data-me="${p}" type="button">
+          <span class="who-ini">${PEOPLE[p].ini}</span><b>${nick(p)}</b>${PEOPLE[p].real ? `<small>${PEOPLE[p].real}</small>` : ''}</button>`).join('')}</div>
         ${cur ? `<button class="text-btn text-muted" data-gate="cancel" type="button">${icon('left')}Torna a ${nick(cur)}</button>` : ''}
       </div>`;
       setTimeout(() => body.querySelector('.who')?.focus({ preventScroll: true }), 400);
@@ -1249,9 +1703,10 @@
         <div class="login-who p-${id}">${av(id)}<b>Ciao ${nick(id)}</b><small>Scrivi la tua password</small></div>
         <form data-form="login" data-id="${id}" class="gate-form" action="#" method="post">
           <input class="sr-only" type="email" name="username" autocomplete="username" value="${emailOf(id)}" readonly tabindex="-1" aria-hidden="true">
-          <label class="pin-wrap">${icon('lock')}<input class="input pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="20" placeholder="••••••••" aria-label="Password di ${nick(id)}"></label>
+          <label class="pin-wrap"><input class="input pin" name="pin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="••••••••" aria-label="Password di ${nick(id)}"><button class="pin-eye" type="button" data-eye="1" aria-label="Mostra la password">${icon('eye')}</button></label>
           <p class="login-err" id="loginErr" role="alert"></p>
-          <button class="btn btn-brand btn-block" type="submit">Entra</button>
+          <button class="btn btn-block login-go" type="submit"><span>Entra</span></button>
+          <p class="login-hint">${icon('lock')}Con Face ID il Portachiavi la scrive da solo</p>
         </form>
       </div>`;
       setTimeout(() => body.querySelector('.pin')?.focus(), 350);
@@ -1396,26 +1851,6 @@
   }
   function renderMenu() { const pr = $('#sheet .prof'); if (pr && !$('#sheet').hidden) pr.outerHTML = profileInner(); }
   function openProfile() { $('#sheet').dataset.locked = '0'; openSheet(profileInner()); $('#meChip').setAttribute('aria-expanded', 'true'); }
-  function toggleMenu() { $('#menu').hidden ? openMenu() : closeMenu(); }
-  function openMenu() {
-    renderMenu();
-    const m = $('#menu');
-    m.hidden = false;
-    $('#meChip').setAttribute('aria-expanded', 'true');
-    requestAnimationFrame(() => m.classList.add('open'));
-    setTimeout(() => m.querySelector('button')?.focus({ preventScroll: true }), 60);
-  }
-  function closeMenu() {
-    const m = $('#menu');
-    if (m.hidden) return;
-    m.classList.remove('open');
-    $('#meChip').setAttribute('aria-expanded', 'false');
-    setTimeout(() => { m.hidden = true; }, 200);
-  }
-  document.addEventListener('pointerdown', e => {
-    if (!$('#menu').hidden && !e.target.closest('#menu, #meChip')) closeMenu();
-  });
-
   // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
   function sheetHead(title, back) {
     return `<div class="sheet-head">${back ? `<button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button>` : ''}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>`;
@@ -1432,7 +1867,23 @@
     const n = openMisses().length;
     const tile = (k, cls, ic, t, sub) => `<button class="nt ${cls}" data-new="${k}" type="button"><span class="nt-emo" aria-hidden="true">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`;
     const cenaOggi = upcomingEvents().some(e => evtTheme(e.titolo)[0] === 'cena' && new Date(e.quando).toDateString() === new Date().toDateString());
-    openSheet(`<div class="new-head"><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
+    const todo = tasksOn(todayUtc()).filter(x => x.who === me() && !state.done[x.id]);
+    const myLav = lavatrici().find(p => p.author === me());
+    const subToday = todo.length ? `Oggi tocca a te: <b>${todo.map(x => KINDS[x.kind].label.toLowerCase()).join(' e ')}</b>`
+      : myLav ? `La tua lavatrice ${Date.now() >= myLav.fine ? 'è finita: da stendere' : `finisce alle ${hm(myLav.fine)}`}`
+      : 'Oggi niente turni per te';
+    const q = (attr, ic, t, cls = '') => `<button class="ntq ${cls}" ${attr} type="button"><span aria-hidden="true">${icon(ic)}</span>${t}</button>`;
+    const quick = [
+      todo[0] ? q(`data-done="${todo[0].id}"`, 'check', `Ho fatto: ${KINDS[todo[0].kind].label.toLowerCase()}`, 'ntq-hot') : '',
+      cenaOggi ? '' : q('data-quickcena="1"', 'cena', 'Cena stasera?'),
+      q('data-poll="1"', 'grafico', 'Sondaggio'),
+      q('data-lav="open"', 'bolle', myLav ? 'La lavatrice' : 'Lavatrice'),
+      q('data-super="1"', 'cart', 'Sono al super'),
+      q('data-ospiti="1"', 'utenti', 'Ho ospiti'),
+      q('data-miss="Carta igienica"', 'carta', 'Manca la carta'),
+      q('data-menu="away"', 'valigia', 'Fuori casa')
+    ].filter(Boolean).slice(0, 6);
+    openSheet(`<div class="new-head"><div><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><p class="nh-sub">${subToday}</p></div><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
       <div class="nt-grid">
         ${tile('manca', 'nt-m', 'cart', 'Manca qualcosa', n ? `${n} già in lista` : 'Carta, olio, Scottex…')}
         ${tile('post', 'nt-k', 'chat', 'Scrivi alla casa', 'Un avviso in Bacheca')}
@@ -1440,38 +1891,163 @@
         ${tile('cambio', 'nt-e', 'swap', 'Cambio turno', 'Qualcuno pulisce per te')}
       </div>
       <p class="nt-label">Al volo</p>
-      <div class="nt-quick">
-        ${cenaOggi ? '' : `<button class="ntq" data-quickcena="1" type="button"><span aria-hidden="true">${icon('cena')}</span>Cena stasera?</button>`}
-        <button class="ntq" data-miss="Carta igienica" type="button"><span aria-hidden="true">${icon('carta')}</span>Manca la carta</button>
-        <button class="ntq" data-menu="away" type="button"><span aria-hidden="true">${icon('valigia')}</span>Sono fuori casa</button>
-      </div>`);
+      <div class="nt-quick">${quick.join('')}</div>`);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
-  const POST_IDEAS = ['Stasera cena insieme?', 'Ospiti in arrivo', 'È arrivato un pacco', 'Chi ha visto le chiavi?', 'Bolletta da pagare'];
-  function openPostSheet() {
-    $('#sheet').dataset.locked = '0';
-    openSheet(`${newHead('post', 'Scrivi alla casa')}
-      <form class="sheet-form" data-form="post">
-        <div class="chips">${POST_IDEAS.map(t => `<button class="chip" data-fill="text" data-val="${esc(t)}" type="button">${esc(t)}</button>`).join('')}</div>
-        <textarea class="textarea" name="text" maxlength="500" rows="4" placeholder="Scrivi qui…" aria-label="Messaggio per la casa"></textarea>
-        <p class="field-help"><span data-count>0</span>/500 · lo vedono tutti in Bacheca</p>
-        <button class="btn btn-block" type="submit">${icon('send')}Pubblica</button>
-      </form>`);
-    setTimeout(() => $('#sheet textarea')?.focus(), 350);
+  const POST_IDEAS = ['È arrivato un pacco', 'Chi ha visto le chiavi?', 'Stasera torno tardi', 'Qualcuno a casa alle 18?', 'Grazie a tutti!'];
+  const POLL_PRESETS = [['Pizza o sushi?', ['Pizza', 'Sushi']], ['A che ora si cena?', ['19:30', '20:30', '21:30']], ['Che film stasera?', []], ['Pulizie grosse quando?', ['Sabato', 'Domenica']]];
+  // "Pizza o sushi?" → domanda + opzioni
+  function pollFrom(text) {
+    const q = String(text || '').trim();
+    const parts = q.replace(/\?+\s*$/, '').split(/\s+o\s+|\s*,\s*/i).map(x => x.trim()).filter(Boolean);
+    const ok = parts.length >= 2 && parts.length <= 4 && parts.every(x => x.length <= 30);
+    return [q, ok ? parts.map(cap) : []];
   }
-  function openSwapSheet() {
+  function openPostSheet(mode = 'msg', prefill = '') {
+    $('#sheet').dataset.locked = '0';
+    const others = IDS.filter(p => p !== me());
+    const [pq, po] = mode === 'poll' ? pollFrom(prefill) : ['', []];
+    const opts = [...po, '', ''].slice(0, Math.max(2, po.length));
+    const seg = `<div class="seg" role="tablist">
+        <button class="seg-b ${mode === 'msg' ? 'on' : ''}" data-postmode="msg" type="button" role="tab" aria-selected="${mode === 'msg'}">${icon('chat')}Messaggio</button>
+        <button class="seg-b ${mode === 'poll' ? 'on' : ''}" data-postmode="poll" type="button" role="tab" aria-selected="${mode === 'poll'}">${icon('grafico')}Sondaggio</button>
+      </div>`;
+    const body = mode === 'poll'
+      ? `<form class="sheet-form" data-form="poll">
+          <div class="chips">${POLL_PRESETS.map(([t], k) => `<button class="chip" data-pollpreset="${k}" type="button">${esc(t)}</button>`).join('')}</div>
+          <label class="field"><span>La domanda</span><input class="input" name="q" maxlength="90" required placeholder="Es. Pizza o sushi?" value="${esc(pq)}" autocomplete="off"></label>
+          <div class="poll-opts">${opts.map((o, k) => `<input class="input" name="o${k}" maxlength="30" placeholder="Opzione ${k + 1}" value="${esc(o)}" autocomplete="off">`).join('')}</div>
+          <button class="btn-text poll-add" data-addopt="1" type="button" ${opts.length >= 4 ? 'hidden' : ''}>${icon('plus')}Aggiungi un'opzione</button>
+          <p class="login-err" id="pollErr" role="alert"></p>
+          <button class="btn btn-block" type="submit">${icon('grafico')}Pubblica il sondaggio</button>
+        </form>`
+      : `<form class="sheet-form" data-form="post">
+          <div class="chips">${POST_IDEAS.map(t => `<button class="chip" data-fill="text" data-val="${esc(t)}" type="button">${esc(t)}</button>`).join('')}</div>
+          <textarea class="textarea" name="text" maxlength="500" rows="4" placeholder="Scrivi qui… usa @ per chiamare qualcuno" aria-label="Messaggio per la casa">${esc(prefill)}</textarea>
+          <div class="m-row">${others.map(p => `<button class="m-chip p-${p}" data-mention="${p}" type="button">${av(p, 'av-xs')}@${nick(p)}</button>`).join('')}</div>
+          <div class="smart" data-smart></div>
+          <p class="field-help"><span data-count>${prefill.length}</span>/500 · lo vedono tutti in Bacheca</p>
+          <button class="btn btn-block" type="submit">${icon('send')}Pubblica</button>
+        </form>`;
+    openSheet(`${newHead('post', mode === 'poll' ? 'Fai un sondaggio' : 'Scrivi alla casa')}${seg}${body}`);
+    setTimeout(() => { const f = $('#sheet [name="q"]') || $('#sheet textarea'); if (f && !f.value) f.focus(); else updateSmart($('#sheet textarea')); }, 350);
+  }
+  // ---------- menzioni e suggerimenti mentre scrivi ----------
+  const NAME_RE = /@(marco|davide|kiril|leryn|enrico)\b/gi;
+  const idOfName = n => { n = n.toLowerCase(); return n === 'leryn' ? 'enrico' : IDS.includes(n) ? n : null; };
+  const mentionsIn = t => [...new Set([...String(t || '').matchAll(NAME_RE)].map(m => idOfName(m[1])).filter(Boolean))];
+  const richText = t => esc(t).replace(NAME_RE, (m, n) => `<b class="mention ${idOfName(n) === me() ? 'is-me' : ''}">@${nick(idOfName(n))}</b>`);
+  function smartFor(text) {
+    const t = String(text || ''), out = [];
+    const m = /\b(?:manca|mancano|è finit[oaie]|sono finit[ie]|finit[oaie]|serve|servono|da comprare|comprare)\s+(?:(?:il|lo|la|i|gli|le|un|una|del|dello|della|dei|degli|delle|ancora|di nuovo)\s+)?(?:l')?([a-zà-ù][a-zà-ù' ]{1,24}?)(?=[.,!?;\n]|\s+(?:e|per|che|da|in|a)\b|$)/i.exec(t);
+    if (m && !/^(niente|nulla|qualcosa|tempo)$/i.test(m[1].trim())) {
+      // se nel testo c'è una cosa della lista pronta (es. "detersivo per i piatti"), si usa quel nome
+      const low = t.toLowerCase();
+      const known = ITEMS.map(([n]) => n).filter(n => n.toLowerCase().split(' ').every(wd => new RegExp(`(^|[^a-zà-ù])${wd.replace(/[oaie]$/, '')}`).test(low))).sort((x, y) => y.length - x.length)[0];
+      const item = known || cap(m[1].trim());
+      if (!openMisses().some(x => x.item.toLowerCase() === item.toLowerCase())) out.push(`<button class="sm-chip sm-m" data-smartmiss="${esc(item)}" type="button">${icon('cart')}Aggiungi «${esc(item)}» alla Spesa</button>`);
+    }
+    if (/\b(cena|pizza|film|festa|aperitivo|partita|serata|grigliata)\b/i.test(t) && /\b(stasera|domani|sabato|domenica|venerdì|chi c'?è|chi viene|ci sta|ci stiamo|facciamo)\b/i.test(t))
+      out.push(`<button class="sm-chip sm-d" data-new="evento" type="button">${icon('festa')}Fallo diventare un evento</button>`);
+    if (/\?\s*$/.test(t) && pollFrom(t)[1].length) out.push(`<button class="sm-chip sm-k" data-poll="${esc(t.trim())}" type="button">${icon('grafico')}Fai un sondaggio</button>`);
+    return out.join('');
+  }
+  function updateSmart(ta) {
+    if (!ta) return;
+    const box = ta.form && ta.form.querySelector('[data-smart]');
+    if (!box) return;
+    // dopo una @ a metà parola: i nomi da scegliere
+    const before = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+    const at = /(^|\s)@(\w*)$/.exec(before);
+    if (at) {
+      const q = at[2].toLowerCase();
+      const list = IDS.filter(p => p !== me() && (nick(p).toLowerCase().startsWith(q) || p.startsWith(q)));
+      box.innerHTML = list.map(p => `<button class="sm-chip m-chip p-${p}" data-mention="${p}" data-replace="1" type="button">${av(p, 'av-xs')}@${nick(p)}</button>`).join('');
+    } else box.innerHTML = smartFor(ta.value);
+    box.classList.toggle('on', !!box.innerHTML);
+  }
+  function insertMention(ta, id, replace) {
+    if (!ta) return;
+    const pos = ta.selectionStart ?? ta.value.length;
+    let before = ta.value.slice(0, pos);
+    const after = ta.value.slice(pos);
+    if (replace) before = before.replace(/@\w*$/, '');
+    else if (before && !/\s$/.test(before)) before += ' ';
+    const ins = `@${nick(id)} `;
+    ta.value = before + ins + after;
+    const c = before.length + ins.length;
+    ta.focus(); ta.setSelectionRange(c, c);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  const SWAP_WHY = ['Sono fuori casa', 'Ho un impegno', 'Non sto bene', 'Poi ti ricambio'];
+  function openSwapSheet(pre) {
+    $('#sheet').dataset.locked = '0';
     const t0 = todayUtc();
     const list = [];
-    for (let i = 0; i < 21 && list.length < 6; i++) {
+    for (let i = 0; i < 21 && list.length < 5; i++) {
       tasksOn(t0 + i * DAY).filter(x => x.who === me() && !state.done[x.id]).forEach(x => list.push(x));
     }
-    openSheet(`${newHead('cambio', 'Quale turno cambi?')}
-      <p class="sub sheet-sub">Scegli il turno: la richiesta arriva a tutti e chi lo prende preme “Lo faccio io”.</p>
-      <div class="new-list">${list.length ? list.map(x => {
-        const pend = pendingSwap(x.id);
-        return `<button class="new-opt ${pend ? 'is-pending' : ''}" ${pend ? 'disabled' : `data-askswap="${x.id}"`} type="button"><span class="new-ic k-${x.kind} kind-ic">${icon(KINDS[x.kind].icon)}</span><span><b>${KINDS[x.kind].label}</b><small>${cap(DOW_LONG[dowOf(x.t)])} ${fmt(x.t)}${pend ? ' · già chiesto' : ''}</small></span>${pend ? icon('clock') : icon('swap')}</button>`;
-      }).join('') : '<p class="sub">Non hai turni nelle prossime tre settimane.</p>'}</div>`);
+    if (!list.length) {
+      openSheet(`${newHead('cambio', 'Cambio turno')}
+        <div class="card empty">${icon('check', 'ic-xl')}<p>Non hai turni nelle prossime tre settimane.</p></div>`);
+      return;
+    }
+    const first = pre && list.find(x => x.id === pre && !pendingSwap(x.id)) ? pre : '';
+    openSheet(`${newHead('cambio', 'Cambio turno')}
+      <form class="sheet-form swap-form wz" data-form="swap" data-step="0">
+        <div class="wz-step" data-need="turno">
+          <p class="wz-q">Quale turno vuoi cambiare?</p>
+          <div class="sw-list">${list.map((x, i) => {
+            const pend = pendingSwap(x.id);
+            const wk = weekOf(x.t) - weekOf(t0);
+            const head = i === 0 || weekOf(list[i - 1].t) !== weekOf(x.t) ? `<p class="nl-week">${wk === 0 ? 'Questa settimana' : wk === 1 ? 'Settimana prossima' : `Tra ${wk} settimane`}</p>` : '';
+            const dd = Math.round((x.t - t0) / DAY);
+            return `${head}<label class="sw ${pend ? 'is-pending' : ''}"><input type="radio" name="turno" value="${x.id}" ${pend ? 'disabled' : ''} ${x.id === first ? 'checked' : ''}>
+              <span class="sw-ic k-${x.kind} kind-ic" aria-hidden="true">${icon(KINDS[x.kind].icon)}</span>
+              <span class="sw-txt"><b>${KINDS[x.kind].label}</b><small>${cap(DOW_LONG[dowOf(x.t)])} ${fmt(x.t)}</small></span>
+              <span class="sw-when ${dd <= 1 ? 'is-soon' : ''}">${pend ? `${icon('clock')}già chiesto` : dd === 0 ? 'oggi' : dd === 1 ? 'domani' : `tra ${dd} g`}</span>
+            </label>`;
+          }).join('')}</div>
+        </div>
+        <div class="wz-step" hidden>
+          <p class="wz-q">A chi lo chiedi?</p>
+          <div class="sw-to" data-swto></div>
+          <p class="tk-lbl sw-why-lbl">Perché? <small>· se vuoi</small></p>
+          <div class="chips">${SWAP_WHY.map(t => `<button class="chip" data-fill="nota" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+          <input type="hidden" name="nota" value="">
+        </div>
+        ${wzFoot(2, 'Chiedi a tutti', 'btn-blue')}
+      </form>`);
+    if (first) setTimeout(() => wzGo($('#sheet [data-form="swap"]'), 1), 60);
   }
+  // passo 2: chi è libero quel giorno
+  function updateSwapTo(f) {
+    const task = findTask((f.querySelector('input[name="turno"]:checked') || {}).value);
+    const box = f.querySelector('[data-swto]');
+    if (!task || !box) return;
+    const cur = (f.querySelector('input[name="to"]:checked') || {}).value || '';
+    const st = p => {
+      if (isAway(p, task.t)) return [2, 'fuori casa quel giorno'];
+      const has = tasksOn(task.t).filter(x => x.who === p);
+      return has.length ? [1, `ha già ${has.map(x => KINDS[x.kind].label.toLowerCase()).join(' e ')}`] : [0, 'libero quel giorno'];
+    };
+    const others = IDS.filter(p => p !== me()).map(p => [p, ...st(p)]).sort((a, b) => a[1] - b[1]);
+    box.innerHTML = `<label class="swt swt-all"><input type="radio" name="to" value="" ${cur ? '' : 'checked'}><span class="swt-av">${icon('utenti')}</span><span class="swt-txt"><b>A tutti</b><small>Chi può, preme “Lo faccio io”</small></span></label>
+      ${others.map(([p, lvl, txt]) => `<label class="swt p-${p} lvl-${lvl}"><input type="radio" name="to" value="${p}" ${cur === p ? 'checked' : ''}>${av(p)}<span class="swt-txt"><b>${nick(p)}</b><small>${txt}</small></span></label>`).join('')}`;
+    updateSwapBtn(f);
+  }
+  function updateSwapBtn(f) {
+    const to = (f.querySelector('input[name="to"]:checked') || {}).value || '';
+    const lbl = f.querySelector('[data-wzgo]');
+    if (lbl) lbl.textContent = to ? `Chiedi a ${nick(to)}` : 'Chiedi a tutti';
+  }
+  document.addEventListener('change', e => {
+    const f = e.target.closest?.('[data-form="swap"]');
+    if (!f) return;
+    if (e.target.name === 'turno') setTimeout(() => wzGo(f, 1), 160);
+    if (e.target.name === 'to') updateSwapBtn(f);
+  });
+  document.addEventListener('wzstep', e => { if (e.target.dataset.form === 'swap') updateSwapTo(e.target); });
 
   function openMissSheet() {
     $('#sheet').dataset.locked = '0';
@@ -1491,14 +2067,7 @@
     const d = b.dataset;
 
     if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
-    if (d.cdopen) { cdOpen = !cdOpen; return render(); }
-    if (d.tonight && false) {
-      const k = keyOf(todayUtc());
-      const cur = ((state.tonight || {})[k] || {})[me()];
-      setPath(`tonight/${k}/${me()}`, cur === d.tonight ? null : d.tonight);
-      if (cur !== d.tonight) toast(d.tonight === 'si' ? 'Ci sei a cena' : 'Ok, stasera no', d.tonight === 'si' ? 'check' : 'x');
-      return;
-    }
+
     if (d.nudge) {
       const task = findTask(d.nudge);
       if (!task || (state.nudges || {})[d.nudge]) return;
@@ -1507,7 +2076,26 @@
       return;
     }
     if (d.pay === 'new') return openPaySheet('');
-    if (d.delpay) { const x = (state.pays || {})[d.delpay]; if (x && x.by === me()) { setPath(`pays/${d.delpay}`, null); toast('Spesa tolta', 'trash'); } return; }
+    if (d.super) {
+      if (b.closest('#sheet')) closeSheet();
+      if (liveSuper().some(p => p.author === me())) return go('spesa');
+      setPath(`posts/${uid()}`, { type: 'super', author: me(), at: Date.now() }).then(() => toast('Ho avvisato la casa', 'cart')).catch(() => {});
+      return;
+    }
+    if (d.lav === 'open') return openLavSheet();
+    if (d.lav) {
+      const m = Number(d.lav), now = Date.now();
+      setPath(`posts/${uid()}`, { type: 'lavatrice', author: me(), at: now, fine: now + m * 60000 }).then(() => toast(`Ti avviso alle ${hm(now + m * 60000)}`, 'bolle')).catch(() => {});
+      closeSheet(); go('oggi');
+      return;
+    }
+    if (d.ospiti) return openOspitiSheet();
+    if (d.delpost) {
+      const p = state.posts[d.delpost];
+      if (p && p.author === me()) setPath(`posts/${d.delpost}`, null);
+      return;
+    }
+    if (d.delpay) { const x = (state.pays || {})[d.delpay]; if (x && (x.by === me() || x.addedBy === me())) { setPath(`pays/${d.delpay}`, null); toast('Spesa tolta', 'trash'); } return; }
     if (d.settle) {
       const v = balances()[d.settle] || 0;
       if (Math.abs(v) < 1) return;
@@ -1542,6 +2130,7 @@
       const q = new Date(); q.setHours(20, 30, 0, 0);
       // se le 20:30 sono già passate: la prossima mezz'ora, almeno fra 20 minuti
       if (q.getTime() < now.getTime() + 20 * 60000) q.setTime(Math.ceil((now.getTime() + 20 * 60000) / 1800000) * 1800000);
+      if (q.toDateString() !== now.toDateString()) { closeSheet(); toast('È un po\' tardi per la cena: proponila per domani da Organizza', 'clock', 'info'); return; }
       const dup = upcomingEvents().find(e => evtTheme(e.titolo)[0] === 'cena' && new Date(e.quando).toDateString() === q.toDateString());
       if (dup) { closeSheet(); go('oggi'); toast('C\'è già una cena stasera', 'alert'); return; }
       setPath(`posts/${uid()}`, { type: 'evento', titolo: 'Cena stasera', quando: q.getTime(), tuttoIlGiorno: false, going: { [me()]: true }, author: me(), at: Date.now() });
@@ -1559,13 +2148,51 @@
     }
     if (d.new === 'back') return openNewSheet();
     if (d.new === 'post') return openPostSheet();
+    if (d.postmode) { const t = $('#sheet textarea'); return openPostSheet(d.postmode, d.postmode === 'poll' && t ? t.value : ''); }
+    if (d.poll) {
+      const txt = d.poll === '1' ? '' : d.poll;
+      if (b.closest('#dock')) { const t = $('#dock textarea'); if (t) { t.value = ''; t.style.height = ''; } const sb = $('#dock [data-smart]'); sb.innerHTML = ''; sb.classList.remove('on'); $('#dock').classList.remove('has-text'); }
+      return openPostSheet('poll', txt);
+    }
+    if (d.pollpreset) {
+      const [q, o] = POLL_PRESETS[Number(d.pollpreset)];
+      const f = b.closest('form');
+      f.q.value = q;
+      const box = f.querySelector('.poll-opts');
+      const n = Math.max(2, o.length);
+      box.innerHTML = Array.from({ length: n }, (_, k) => `<input class="input" name="o${k}" maxlength="30" placeholder="Opzione ${k + 1}" value="${esc(o[k] || '')}" autocomplete="off">`).join('');
+      f.querySelector('.poll-add').hidden = n >= 4;
+      (o.length ? f.q : box.querySelector('input'))?.focus();
+      return;
+    }
+    if (d.addopt) {
+      const box = b.closest('form').querySelector('.poll-opts');
+      const k = box.children.length;
+      if (k >= 4) return;
+      box.insertAdjacentHTML('beforeend', `<input class="input" name="o${k}" maxlength="30" placeholder="Opzione ${k + 1}" autocomplete="off">`);
+      box.lastElementChild.focus();
+      b.hidden = k + 1 >= 4;
+      return;
+    }
+    if (d.mention) return insertMention(b.closest('form')?.querySelector('textarea'), d.mention, !!d.replace);
+    if (d.smartmiss) { reportMissing(d.smartmiss); b.remove(); return; }
+    if (d.vote) {
+      const p = state.posts[d.vote];
+      if (!p) return;
+      const cur = (p.votes || {})[me()];
+      const o = Number(d.o);
+      setPath(`posts/${d.vote}/votes/${me()}`, cur === o ? null : o);
+      return;
+    }
     if (d.fill) {
       const f = b.closest('form');
       const el = f && f.elements[d.fill];
       if (!el) return;
+      if (el.type === 'hidden' && b.classList.contains('on')) { el.value = ''; b.classList.remove('on'); return; }
       el.value = d.val;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       b.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+      if (d.wznext) { wzGo(f, Number(f.dataset.step || 0) + 1); return; }
       if (d.fill === 'text' || d.fill === 'titolo') el.focus();
       return;
     }
@@ -1589,6 +2216,7 @@
     if ('close' in d) return closeSheet();
 
     if (d.me) return openGate('login', d.me);
+    if (d.eye) { const inp = b.parentElement.querySelector('.pin'); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.innerHTML = icon(show ? 'eyeoff' : 'eye'); b.setAttribute('aria-label', show ? 'Nascondi la password' : 'Mostra la password'); inp.focus(); return; }
     if (d.gate === 'who') return openGate('who');
     if (d.gate === 'cancel') return leaveGate();
     if ('logout' in d) return logout();
@@ -1607,6 +2235,8 @@
         if (state.done[d.done].by !== me()) { toast(`L'ha segnato ${nick(state.done[d.done].by)}: solo lui può toglierlo`, 'lock'); return; }
         setPath(`done/${d.done}`, null);
         toast('Ok, segnato come non fatto', 'x');
+      } else if (task && task.who !== me()) {
+        toast(`È il turno di ${nick(task.who)}: lo segna lui`, 'lock');
       } else if (task) {
         justDone = true;
         justDoneTask = d.done;
@@ -1616,12 +2246,15 @@
       }
       return;
     }
-    if (d.askswap) {
-      const task = findTask(d.askswap);
-      if (!task) return;
-      setPath(`posts/${uid()}`, { type: 'cambio', taskId: task.id, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), author: me(), at: Date.now() });
-      toast('Richiesta di cambio in Bacheca', 'swap');
-      if (!$('#sheet').hidden) closeSheet();
+    if (d.askswap) return openSwapSheet(d.askswap);
+    if (d.swapall) {
+      const p = state.posts[d.swapall];
+      if (!p || p.author !== me() || p.acceptedBy) return;
+      const { to, ...rest } = p;
+      delete rest.id;
+      setPath(`posts/${d.swapall}`, null)
+        .then(() => setPath(`posts/${uid()}`, { ...rest, at: Date.now() }))
+        .then(() => toast('Ora lo chiedi a tutti', 'swap')).catch(() => {});
       return;
     }
     if (d.cancelswap) {
@@ -1635,6 +2268,8 @@
       const p = state.posts[d.accept];
       if (!p || p.acceptedBy) return;
       if (p.author === me() || (state.swaps || {})[p.taskId]) return;
+      if (p.to && p.to !== me()) { toast(`L'ha chiesto a ${nick(p.to)}`, 'swap', 'info'); return; }
+      if (((findTask(p.taskId) || {}).t || 0) < todayUtc()) { toast('Questo turno è già passato', 'clock', 'info'); return; }
       setPath(`swaps/${p.taskId}`, { from: p.author, to: me(), at: Date.now() });
       setPath(`posts/${d.accept}/acceptedAt`, Date.now());
       setPath(`posts/${d.accept}/acceptedBy`, me());
@@ -1646,18 +2281,25 @@
       if (!$('#sheet').hidden) closeSheet();
       return;
     }
-    if (d.solve) {
-      const p = state.posts[d.solve];
-      if (!p || p.solvedBy) return;
-      const row = b.closest('.miss, .post');
-      const doIt = () => {
-        setPath(`posts/${d.solve}/solvedAt`, Date.now());
-        setPath(`posts/${d.solve}/solvedBy`, me());
-        toast(`Grazie per ${p.item.toLowerCase()}`, 'cart');
-        setTimeout(() => openPaySheet(p.item), 350);
-      };
-      if (row && !calm()) { row.classList.add('leaving'); setTimeout(doIt, 320); } else doIt();
+    if (d.wkday) {
+      const dd = Number(d.wkday);
+      peekDay = peekDay === dd ? null : dd;
+      render();
       return;
+    }
+    if (d.wz) { const f = b.closest('form'); return wzGo(f, Number(f.dataset.step || 0) + (d.wz === 'next' ? 1 : -1)); }
+    if (d.tkall) {
+      const boxes = [...b.closest('form').querySelectorAll('input[name="it"]')];
+      const all = boxes.every(x => x.checked);
+      boxes.forEach(x => { x.checked = !all; });
+      b.textContent = all ? 'Tutto' : 'Nessuno';
+      return updateTake();
+    }
+    if (d.solve) {
+      if (d.solve === '*') return openMisses().length ? openTakeSheet('*') : null;
+      const p = state.posts[d.solve];
+      if (!p || p.solvedBy) return render();
+      return openTakeSheet(d.solve);
     }
     if (d.replies) {
       if (openReplies.has(d.replies)) openReplies.delete(d.replies); else openReplies.add(d.replies);
@@ -1671,7 +2313,21 @@
       return;
     }
     if (d.ics) return addToCalendar(state.posts[d.ics]);
+    if (d.postmenu) return openPostMenu(d.postmenu);
+    if (d.editpost) return openEditSheet(d.editpost);
+    if (d.pin) {
+      const p = state.posts[d.pin];
+      if (!p || p.author !== me()) return;
+      closeSheet();
+      setPath(`posts/${d.pin}/pinned`, p.pinned ? null : true).then(() => toast(p.pinned ? 'Tolto dai fissati' : 'Fissato in cima alla Bacheca', 'check')).catch(() => {});
+      return;
+    }
+    if (d.moretext) { openTexts.add(d.moretext); render(); return; }
+    if (d.pick) { pickFor = pickFor === d.pick ? null : d.pick; render(); return; }
+    if (d.filter) { feedFilter = d.filter; pickFor = null; render(); window.scrollTo({ top: 0 }); return; }
     if (d.react) {
+      pickFor = null;
+      if (!state.posts[d.react]) return;
       const cur = (state.posts[d.react].reacts || {})[me()];
       if (cur !== d.r) poppedReact = [d.react, d.r];
       setPath(`posts/${d.react}/reacts/${me()}`, cur === d.r ? null : d.r);
@@ -1680,11 +2336,11 @@
     if (d.unsolve) {
       const p = state.posts[d.unsolve];
       if (!p) return;
-      if (p.solvedBy !== me()) return;
+      if (p.solvedBy !== me() && p.markedBy !== me()) return;
       // se nel frattempo qualcuno l'ha già risegnalata, non creo un doppione
       const twin = openMisses().find(m => m.item.toLowerCase() === p.item.toLowerCase());
       if (twin && p.author === me()) setPath(`posts/${d.unsolve}`, null);
-      else { setPath(`posts/${d.unsolve}/solvedAt`, null); setPath(`posts/${d.unsolve}/solvedBy`, null); }
+      else setPath(`posts/${d.unsolve}/solvedAt`, null).then(() => setPath(`posts/${d.unsolve}/solvedBy`, null)).then(() => p.markedBy ? setPath(`posts/${d.unsolve}/markedBy`, null) : null).catch(() => {});
       toast(`${p.item}: di nuovo da comprare`, 'cart');
       return;
     }
@@ -1694,19 +2350,25 @@
       return;
     }
     if (d.del) {
-      if (state.posts[d.del]?.author === me() && confirm('Eliminare questo post?')) setPath(`posts/${d.del}`, null);
+      if (state.posts[d.del]?.author === me() && confirm('Eliminare questo post?')) { if (b.closest('#sheet')) closeSheet(); setPath(`posts/${d.del}`, null); }
     }
   });
 
   document.addEventListener('submit', e => {
     const f = e.target;
     e.preventDefault();
+    if (f.classList.contains('wz')) {
+      const n = f.querySelectorAll('.wz-step').length, cur = Number(f.dataset.step || 0);
+      if (cur < n - 1) return wzGo(f, cur + 1);
+    }
+    if (f.closest('#sheet')) sheetDrafts = {};
     if (f.dataset.form === 'login') {
       const id = f.dataset.id;
       const err = $('#loginErr');
       const pin = f.pin.value.trim();
       const fail = msg => {
-        err.textContent = msg;
+        err.innerHTML = `${icon(/connessione/.test(msg) ? 'clock' : 'alert')}<span>${msg}</span>`;
+        err.classList.add('on');
         f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
         f.pin.select();
       };
@@ -1720,36 +2382,99 @@
         // con Firebase la password la controlla Firebase (account vero per ognuno)
         if (!fbAuth) { err.textContent = 'Un attimo, mi sto collegando…'; return; }
         f.querySelector('button[type="submit"]').disabled = true;
+        f.classList.add('busy'); err.classList.remove('on'); err.textContent = '';
         fbAuth.signInWithEmailAndPassword(emailOf(id), pin)
           .then(ok)
           .catch(e2 => fail(e2 && e2.code === 'auth/network-request-failed' ? 'Niente connessione, riprova' : 'Password sbagliata, riprova'))
-          .finally(() => { const bt = f.querySelector('button[type="submit"]'); if (bt) bt.disabled = false; });
+          .finally(() => { const bt = f.querySelector('button[type="submit"]'); if (bt) bt.disabled = false; f.classList.remove('busy'); });
         return;
       }
       if (!window.crypto?.subtle) { err.textContent = 'Apri il sito da https per entrare'; return; }
       sha256(pin).then(h => (h === PASS[id] ? ok() : fail('Password sbagliata, riprova')));
       return;
     }
+    if (f.dataset.form === 'swap') {
+      const task = findTask((f.querySelector('input[name="turno"]:checked') || {}).value);
+      if (!task) return wzGo(f, 0);
+      if (pendingSwap(task.id)) { toast('Hai già chiesto un cambio per questo turno', 'clock', 'info'); return; }
+      const to = (f.querySelector('input[name="to"]:checked') || {}).value || '';
+      const nota = f.nota.value.trim().slice(0, 80);
+      setPath(`posts/${uid()}`, { type: 'cambio', taskId: task.id, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), author: me(), at: Date.now(), ...(to ? { to } : {}), ...(nota ? { nota } : {}) })
+        .then(() => toast(to ? `Ho chiesto a ${nick(to)}` : 'Richiesta mandata a tutti', 'swap')).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'take') {
+      const ids = [...f.querySelectorAll('input[name="it"]:checked')].map(x => x.value).filter(id => state.posts[id] && !state.posts[id].solvedBy);
+      const who = (f.querySelector('input[name="who"]:checked') || {}).value || me();
+      const hasAmount = String(f.amount.value).trim() !== '';
+      const cents = hasAmount ? parseCents(f.amount.value) : 0;
+      const errBox = f.querySelector('.wz-err');
+      if (!ids.length) { errBox.textContent = 'Scegli almeno una cosa'; return wzGo(f, 0); }
+      if (hasAmount && !(cents > 0 && cents <= 100000)) { errBox.textContent = 'Scrivi una cifra, es. 4,50'; f.amount.focus(); return; }
+      const names = ids.map(id => state.posts[id].item);
+      closeSheet();
+      ids.forEach(id => {
+        const first = who !== me() ? setPath(`posts/${id}/markedBy`, me()) : Promise.resolve();
+        first.then(() => setPath(`posts/${id}/solvedBy`, who))
+          .then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
+          .catch(() => { if (who !== me()) setPath(`posts/${id}/markedBy`, null).catch(() => {}); render(); });
+      });
+      if (cents) setPath(`pays/${uid()}`, { type: 'spesa', by: who, amount: cents, what: names.join(', ').slice(0, 40), at: Date.now(), ...(who !== me() ? { addedBy: me() } : {}) }).catch(() => {});
+      const what = names.length === 1 ? names[0].toLowerCase() : `${names.length} cose`;
+      if (!calm()) return celebrateTake(names, who, cents);
+      toast(who === me() ? (cents ? `Grazie! ${euro(cents)}, ${euro(cents / IDS.length)} a testa` : `Grazie per ${what}`) : `Segnato: ${what} l'ha preso ${nick(who)}${cents ? `, ${euro(cents)}` : ''}`, 'cart');
+      return;
+    }
     if (f.dataset.form === 'pay') {
-      const v = parseFloat(String(f.amount.value).replace(/[^\d,.]/g, '').replace(',', '.'));
-      const cents = Math.round(v * 100);
+      const cents = parseCents(f.amount.value);
       if (!(cents > 0) || cents > 100000) { $('#payErr').textContent = 'Scrivi una cifra, es. 4,50'; return; }
       setPath(`pays/${uid()}`, { type: 'spesa', by: me(), amount: cents, what: f.what.value.trim().slice(0, 40) || 'Spesa', at: Date.now() });
       closeSheet();
       toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart');
       return;
     }
+    if (f.dataset.form === 'ospiti') {
+      const text = f.text.value.trim();
+      const [y, mo, da] = (f.day.value || '').split('-').map(Number);
+      if (!text) { $('#ospErr').textContent = 'Scegli una frase o scrivi tu'; return; }
+      if (!y) { $('#ospErr').textContent = 'Scegli il giorno'; return; }
+      setPath(`posts/${uid()}`, { type: 'ospiti', text: text.slice(0, 80), quando: new Date(y, mo - 1, da, 12).getTime(), author: me(), at: Date.now() })
+        .then(() => toast('Ho avvisato la casa', 'utenti')).catch(() => {});
+      closeSheet(); go('oggi');
+      return;
+    }
+    if (f.dataset.form === 'poll') {
+      const q = f.q.value.trim();
+      const opts = [...f.querySelectorAll('.poll-opts input')].map(x => x.value.trim()).filter(Boolean);
+      if (!q) { $('#pollErr').textContent = 'Scrivi la domanda'; return; }
+      if (opts.length < 2) { $('#pollErr').textContent = 'Servono almeno due opzioni'; return; }
+      if (new Set(opts.map(o => o.toLowerCase())).size !== opts.length) { $('#pollErr').textContent = 'Due opzioni sono uguali'; return; }
+      setPath(`posts/${uid()}`, { type: 'sondaggio', domanda: q.slice(0, 90), opzioni: opts.slice(0, 4), author: me(), at: Date.now() })
+        .then(() => toast('Sondaggio pubblicato', 'grafico')).catch(() => {});
+      closeSheet();
+      if (screen !== 'bacheca') go('bacheca');
+      return;
+    }
+    if (f.dataset.form === 'editpost') {
+      const v = f.text.value.trim(), id = f.dataset.id;
+      if (!v || !canEdit(state.posts[id])) return closeSheet();
+      closeSheet();
+      setPath(`posts/${id}/text`, v).then(() => setPath(`posts/${id}/editedAt`, Date.now())).then(() => toast('Modificato', 'check')).catch(() => {});
+      return;
+    }
     if (f.dataset.form === 'away') {
       const toUtc = s2 => { const [y, mo, da] = (s2 || '').split('-').map(Number); return y ? Date.UTC(y, mo - 1, da) : NaN; };
       const from = toUtc(f.from.value), to = toUtc(f.to.value);
       const err = $('#awayErr');
-      if (!(from >= todayUtc())) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
+      const curAway = awayOf(me());
+      if (!(from >= todayUtc()) && !(curAway && from === curAway.from)) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
       if (!(to >= from)) { err.textContent = 'Il ritorno è prima della partenza'; return; }
       if (to - from > 60 * DAY) { err.textContent = 'Massimo due mesi'; return; }
       setPath(`away/${me()}`, { from, to });
       let n = 0;
       if (f.swap.checked) for (let t = from; t <= to; t += DAY) {
-        tasksOn(t).filter(x => x.who === me() && !state.done[x.id] && !pendingSwap(x.id)).forEach(task => {
+        tasksOn(t).filter(x => x.who === me() && x.orig === x.who && !state.done[x.id] && !pendingSwap(x.id)).forEach(task => {
           setPath(`posts/${uid()}`, { type: 'cambio', taskId: task.id, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), author: me(), at: Date.now() });
           n++;
         });
@@ -1762,8 +2487,10 @@
       const v = f.item.value;
       if (!v.trim()) return;
       f.item.value = '';
-      f.item.blur();
+      if (f.id !== 'dock') f.item.blur();
+      f.classList.remove('has-text');
       reportMissing(v);
+      f.querySelector('[data-smart]') && (f.querySelector('[data-smart]').innerHTML = '');
       if (!$('#sheet').hidden) closeSheet();
     }
     if (f.dataset.form === 'reply') {
@@ -1797,8 +2524,11 @@
       if (!v) return;
       f.text.value = '';
       f.text.blur();
+      f.text.style.height = '';
+      f.classList.remove('has-text');
+      const sb = f.querySelector('[data-smart]'); if (sb) { sb.innerHTML = ''; sb.classList.remove('on'); }
       setPath(`posts/${uid()}`, { type: 'post', text: v, author: me(), at: Date.now() });
-      toast('Pubblicato in Bacheca', 'send');
+      if (f.id !== 'dock') toast('Pubblicato in Bacheca', 'send');
       if (f.closest('#sheet')) { closeSheet(); if (screen !== 'bacheca') go('bacheca'); }
     }
   });
@@ -1808,8 +2538,10 @@
     const c = e.target.form?.querySelector('[data-count]');
     if (c && e.target.name === 'text') c.textContent = e.target.value.length;
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); closeSheet(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { document.querySelector('.burst')?.click(); closeSheet(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  // ogni minuto: lavatrice, supermercato e orari "da X min" restano aggiornati (la pagina cambia solo se serve)
+  setInterval(() => { if (!document.hidden && me() && $('#gate')?.hidden !== false) render(); }, 60000);
 
   boot();
   startFirebase();
