@@ -10,20 +10,52 @@
   const icon = window.icon;
 
   // ---------- Coinquilini ----------
-  const PEOPLE = {
-    marco:  { nick: 'Marco',  ini: 'M' },
-    davide: { nick: 'Davide', ini: 'D' },
-    kiril:  { nick: 'Kiril',  ini: 'K' },
-    enrico: { nick: 'Leryn',  ini: 'E', real: 'Enrico' }
+  // valori di partenza: nel database (casa/config/people) li cambia il gestore
+  const DEFAULT_PEOPLE = {
+    marco:  { nick: 'Marco',  ini: 'M', col: 'purple', login: 'mark', ord: 0 },
+    davide: { nick: 'Davide', ini: 'D', col: 'orange', login: 'davide', ord: 1 },
+    kiril:  { nick: 'Kiril',  ini: 'K', col: 'blue', login: 'kiril', ord: 2 },
+    enrico: { nick: 'Leryn',  ini: 'E', col: 'green', login: 'leryn', real: 'Enrico', ord: 3 }
   };
-  const IDS = Object.keys(PEOPLE);
+  // colori delle persone: [colore, scuro, chiaro notte, testo notte, chiaro giorno, testo giorno, testo sopra]
+  const PCOLS = {
+    purple: ['#8a4be0', '#6531b0', '#362652', '#d7adff', '#f1e4ff', '#6e2fb8', '#fff'],
+    orange: ['#ff9600', '#c87400', '#452f17', '#ffb85c', '#ffecd4', '#a35a00', '#2b1a00'],
+    blue:   ['#2f63d8', '#1f47a8', '#1a2c55', '#9dbbff', '#e2ebff', '#1d3f99', '#fff'],
+    green:  ['#2b8000', '#1e5c00', '#1f3a1b', '#93e65f', '#e3f8d3', '#3a7d00', '#fff'],
+    red:    ['#e5484d', '#b02a2f', '#47202a', '#ff9393', '#ffe1e1', '#a8262b', '#fff'],
+    teal:   ['#0f9d8a', '#0a6e61', '#123a35', '#7fe0d2', '#d8f5f0', '#0a6e61', '#fff'],
+    pink:   ['#d6409f', '#a12a77', '#44203a', '#f5a3d4', '#fde2f2', '#a12a77', '#fff'],
+    yellow: ['#ffc800', '#c79a00', '#423816', '#ffd94d', '#fff4cc', '#8a6a00', '#2b1a00']
+  };
+  const LS_PEOPLE = 'casaDemk.people';
+  const PEOPLE = {};   // tutti, anche chi è uscito (serve per lo storico)
+  const IDS = [];      // solo chi abita in casa adesso, in ordine
+  function applyPeople(pp) {
+    pp = pp && Object.keys(pp).length ? pp : DEFAULT_PEOPLE;
+    Object.keys(PEOPLE).forEach(k => delete PEOPLE[k]);
+    Object.entries(pp).forEach(([id, v]) => { PEOPLE[id] = { ...v, ini: (v.ini || v.nick || '?').charAt(0).toUpperCase(), col: PCOLS[v.col] ? v.col : 'blue' }; });
+    IDS.length = 0;
+    Object.keys(PEOPLE).filter(id => !PEOPLE[id].off).sort((a, b) => (PEOPLE[a].ord ?? 99) - (PEOPLE[b].ord ?? 99)).forEach(id => IDS.push(id));
+    let st = document.getElementById('peopleCss');
+    if (!st) { st = document.createElement('style'); st.id = 'peopleCss'; document.head.appendChild(st); }
+    st.textContent = Object.entries(PEOPLE).map(([id, v]) => {
+      const [c, d, l, tt, dl, dt, on] = PCOLS[v.col];
+      return `.p-${id}{--p:${c};--pd:${d};--pl:${l};--pt:${tt};--on:${on}}:root[data-theme="day"] .p-${id}{--pl:${dl};--pt:${dt}}.hero-me.p-${id},.tw.p-${id}{--h:${c};--hd:${d}}.hero-me.p-${id}{color:${on}}`;
+    }).join('');
+  }
+  try { applyPeople(JSON.parse(localStorage.getItem(LS_PEOPLE) || 'null')); } catch (e) { applyPeople(null); }
+  const darkText = id => PCOLS[PEOPLE[id]?.col]?.[6] !== '#fff';
 
   // ---------- Turni (dal PDF) ----------
-  const KINDS = {
-    SM: { label: 'Scopa + mocio', icon: 'mocio', help: 'Spazzare e lavare per terra ovunque, tutti i locali.' },
-    S:  { label: 'Scopa',         icon: 'scopa', help: 'Spazzare ovunque, tutti i locali.' },
-    B:  { label: 'Bagno',         icon: 'bagno', help: 'Lavare tutto con la candeggina e spazzare per terra.' }
+  // valori di partenza: se nel database c'è casa/config, vincono quelli (li cambia il gestore)
+  const DEFAULT_KINDS = {
+    SM: { label: 'Scopa + mocio', icon: 'mocio', help: 'Spazzare e lavare per terra ovunque, tutti i locali.', col: 'blue', days: [1, 5] },
+    S:  { label: 'Scopa',         icon: 'scopa', help: 'Spazzare ovunque, tutti i locali.', col: 'orange', days: [2, 3, 4] },
+    B:  { label: 'Bagno',         icon: 'bagno', help: 'Lavare tutto con la candeggina e spazzare per terra.', col: 'purple', days: [1, 3, 5] }
   };
+  const KINDS = {};
+  const KIND_FALLBACK = { label: 'Turno', icon: 'scopa', help: '', col: 'green', days: [] };
   // ROT[settimana 0-3][giorno 0=lun … 6=dom]
   const ROT = [
     [[], [['SM','marco'],['B','enrico']], [['S','kiril']],  [['S','marco'],['B','davide']], [['S','enrico']], [['SM','davide'],['B','kiril']],  []],
@@ -32,6 +64,36 @@
     [[], [['SM','davide'],['B','marco']], [['S','enrico']], [['S','davide'],['B','kiril']], [['S','marco']],  [['SM','kiril'],['B','enrico']],  []]
   ];
   const ANCHOR = Date.UTC(2026, 10, 30); // lun 30 nov 2026
+  // ---------- Piani di rotazione (storico): ognuno vale dal suo lunedì ----------
+  // griglia salvata come { "settimana-giorno": "SM:marco,B:enrico" }
+  const gridFromRot = rot => { const g = {}; rot.forEach((wk, w) => wk.forEach((cell, d) => { if (cell.length) g[`${w}-${d}`] = cell.map(([k, p]) => `${k}:${p}`).join(','); })); return g; };
+  const DEFAULT_PLAN = { from: '2026-11-30', weeks: 4, grid: gridFromRot(ROT) };
+  const ymdToUtc = ymd => Date.UTC(...ymd.split('-').map((n, i) => i === 1 ? n - 1 : +n));
+  let PLANS = [];
+  let MANAGERS = { kiril: true };
+  let cfgSig = '';
+  function applyConfig(c) {
+    const sig = JSON.stringify(c || null);
+    if (sig === cfgSig && PLANS.length) return;
+    cfgSig = sig;
+    Object.keys(KINDS).forEach(k => delete KINDS[k]);
+    Object.entries({ ...DEFAULT_KINDS, ...((c && c.kinds) || {}) }).forEach(([k, v]) => { KINDS[k] = { ...KIND_FALLBACK, ...v, days: Array.isArray(v.days) ? v.days : Object.values(v.days || {}) }; });
+    const plans = c && c.plans ? Object.values(c.plans) : [];
+    if (!plans.some(p => p.from <= DEFAULT_PLAN.from)) plans.push(DEFAULT_PLAN);
+    PLANS = plans.filter(p => p && p.from && p.weeks > 0).map(p => {
+      const cells = {};
+      Object.entries(p.grid || {}).forEach(([key, v]) => { cells[key] = String(v).split(',').filter(Boolean).map(x => x.split(':')); });
+      return { from: p.from, fromT: ymdToUtc(p.from), weeks: Number(p.weeks), cells };
+    }).sort((a, b) => b.fromT - a.fromT);
+    MANAGERS = (c && c.managers) || { kiril: true };
+    if (c && c.people) { applyPeople(c.people); try { localStorage.setItem(LS_PEOPLE, JSON.stringify(c.people)); } catch (e) {} }
+    // colori dei tipi di turno
+    let st = document.getElementById('kindCss');
+    if (!st) { st = document.createElement('style'); st.id = 'kindCss'; document.head.appendChild(st); }
+    st.textContent = Object.entries(KINDS).map(([k, v]) => `.k-${k}{--k:var(--${v.col});--kd:var(--${v.col}-d);--kl:var(--${v.col}-l);--kt:var(--${v.col}-t)}`).join('');
+  }
+  const planOf = t => PLANS.find(p => p.fromT <= t) || PLANS[PLANS.length - 1];
+  const isManager = id => !!MANAGERS[id];
   const LAUNCH = Date.UTC(2026, 11, 15); // da qui si contano i turni saltati
   const DAY = 86400000;
   const DOW = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
@@ -52,7 +114,9 @@
   const dayLabel = t => `${DOW[dowOf(t)].toLowerCase()} ${fmt(t)}`;
 
   function tasksOn(t) {
-    return ROT[rotOf(weekOf(t))][dowOf(t)].map(([k, p], i) => {
+    const pl = planOf(t);
+    const w = ((Math.floor((t - pl.fromT) / DAY / 7) % pl.weeks) + pl.weeks) % pl.weeks;
+    return (pl.cells[`${w}-${dowOf(t)}`] || []).map(([k, p], i) => {
       const id = `${keyOf(t)}_${i}`;
       const sw = (state.swaps || {})[id];
       return { id, t, kind: k, who: sw ? sw.to : p, orig: p };
@@ -94,28 +158,29 @@
     return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  let state = { done: {}, posts: {}, swaps: {}, away: {}, tonight: {}, pays: {}, nudges: {} };
+  let state = { done: {}, posts: {}, swaps: {}, away: {}, tonight: {}, pays: {}, nudges: {}, config: null };
   let db = null;
   let fbAuth = null;
   const FB = (window.CASA_CONFIG || {}).firebase || {};
   const FB_ON = !!(FB.apiKey && FB.databaseURL);
   // nome dell'account Firebase di ognuno (Marco è "mark", Enrico è "leryn")
-  const ACCOUNT = Object.assign({ marco: 'mark', enrico: 'leryn' }, (window.CASA_CONFIG || {}).account);
-  const emailOf = id => `${ACCOUNT[id] || id}@${(window.CASA_CONFIG || {}).emailDomain || 'demk.house'}`;
-  const idOfEmail = email => { const n = String(email).split('@')[0]; return Object.keys(ACCOUNT).find(k => ACCOUNT[k] === n) || n; };
+  const DOMAIN = (window.CASA_CONFIG || {}).emailDomain || 'demk.house';
+  const emailOf = id => `${PEOPLE[id]?.login || id}@${DOMAIN}`;
+  const idOfEmail = email => { const n = String(email).split('@')[0]; return Object.keys(PEOPLE).find(k => PEOPLE[k].login === n) || n; };
   if (!FB_ON) try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
+  applyConfig(state.config);
 
   let failToastAt = 0;
-  function setPath(path, value) {
+  function setPath(path, value, raw) {
     if (FB_ON && !db) {
       toast('Un attimo, mi sto collegando alla casa…', 'clock', 'info');
       return Promise.reject(new Error('offline'));
     }
     if (db) {
-      const w = db.ref('casa/' + path).set(value);
+      const w = db.ref((raw ? '' : 'casa/') + path).set(value);
       w.catch(() => { if (Date.now() - failToastAt > 3000) { failToastAt = Date.now(); toast('Non salvato: qualcuno ha appena cambiato la stessa cosa', 'alert', 'err'); } });
       // cose nuove che gli altri devono sapere: dopo il salvataggio avvisa il "postino" (Cloudflare)
-      if (value !== null && NOTIFY_URL && (/^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path) || /^nudges\/[\w-]+$/.test(path))) {
+      if (value !== null && NOTIFY_URL && (raw ? /^dm\/[\w-]+\/[\w-]+$/.test(path) : (/^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path) || /^nudges\/[\w-]+$/.test(path)))) {
         w.then(() => fbAuth.currentUser && fbAuth.currentUser.getIdToken())
           .then(idToken => idToken && fetch(NOTIFY_URL.replace(/\/$/, '') + '/notify', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken, path }), keepalive: true
@@ -128,6 +193,7 @@
     let o = state;
     for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]] = o[parts[i]] || {};
     if (value === null) delete o[parts.at(-1)]; else o[parts.at(-1)] = value;
+    if (parts[0] === 'config' && !raw) applyConfig(state.config);
     localStorage.setItem(LS_DATA, JSON.stringify(state));
     render();
     return Promise.resolve();
@@ -143,6 +209,15 @@
       .then(() => {
         firebase.initializeApp(FB);
         fbAuth = firebase.auth();
+        // chi abita in casa si legge anche prima di entrare: serve alla schermata d'accesso
+        firebase.database().ref('casa/config/people').once('value').then(sn => {
+          const v = sn.val();
+          if (!v) return;
+          applyPeople(v);
+          try { localStorage.setItem(LS_PEOPLE, JSON.stringify(v)); } catch (e) {}
+          const g = $('#gate');
+          if (g && !g.hidden && g.dataset.stage === 'who') openGate('who'); else if (me()) render();
+        }).catch(() => {});
         fbAuth.onAuthStateChanged(user => {
           if (ref) { ref.off(); ref = null; db = null; }
           if (!user) {
@@ -164,17 +239,134 @@
             });
           }
           setTimeout(() => enablePush(true), 1500);
+          listenChats();
           ref.on('value', snap => {
             const val = snap.val() || {};
-            state = { done: val.done || {}, posts: val.posts || {}, swaps: val.swaps || {}, away: val.away || {}, tonight: val.tonight || {}, pays: val.pays || {}, nudges: val.nudges || {} };
+            state = { done: val.done || {}, posts: val.posts || {}, swaps: val.swaps || {}, away: val.away || {}, tonight: val.tonight || {}, pays: val.pays || {}, nudges: val.nudges || {}, config: val.config || null };
+            applyConfig(state.config);
             render();
           }, () => toast('Il database non mi fa entrare: controlla le regole', 'alert'));
         });
       })
       .catch(() => toast('Non riesco a collegarmi a Firebase', 'alert'));
   }
+  // ---------- chat private: dm/{a_b}, le leggono solo quei due ----------
+  const pairOf = (a, b) => [a, b].sort().join('_');
+  let dmState = {}, dmRefs = [];
+  function listenChats() {
+    dmRefs.forEach(r => r.off()); dmRefs = []; dmState = {};
+    if (!db || !me()) return;
+    IDS.filter(p => p !== me()).forEach(p => {
+      const pair = pairOf(me(), p);
+      const r = db.ref('dm/' + pair).limitToLast(300);
+      r.on('value', sn => { dmState[pair] = sn.val() || {}; render(); }, () => {});
+      dmRefs.push(r);
+    });
+  }
+  const chatOf = pair => Object.entries((db ? dmState[pair] : (state.dm || {})[pair]) || {}).map(([id, m]) => ({ id, ...m })).filter(m => m && m.at).sort((a, b) => a.at - b.at);
+  const LS_DMREAD = 'casaDemk.dmread';
+  const dmRead = () => { try { return JSON.parse(localStorage.getItem(LS_DMREAD) || '{}'); } catch (e) { return {}; } };
+  const unreadFrom = p => { const pair = pairOf(me(), p), r = dmRead()[pair] || 0; return chatOf(pair).filter(m => m.by !== me() && m.at > r).length; };
+  const dmUnread = () => IDS.filter(p => p !== me()).reduce((n, p) => n + unreadFrom(p), 0);
+
+  // ---------- foto: rimpicciolite sul telefono, salvate a parte (foto/{id}), cancellate dopo 30 giorni ----------
+  const PHOTO_DAYS = 30;
+  const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const photoCache = {};
+  const photoOld = at => Date.now() - at > PHOTO_DAYS * DAY;
+  async function shrinkPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+      for (const [max, q] of [[1280, 0.72], [1024, 0.6], [800, 0.5]]) {
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const data = c.toDataURL('image/jpeg', q);
+        if (data.length < 420000) return data;
+      }
+      throw new Error('troppo grande');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  // scope: 'casa' (Bacheca) oppure la coppia della chat privata
+  async function savePhoto(data, scope) {
+    const id = uid(), at = Date.now();
+    photoCache[id] = data;
+    await setPath(`foto/${id}`, { by: me(), at, scope, data }, true);
+    await setPath(`fotoidx/${id}`, { by: me(), at }, true);
+    return id;
+  }
+  function photoHtml(id, at) {
+    if (photoOld(at)) return `<div class="photo-gone">${icon('camera')}Foto sparita dopo ${PHOTO_DAYS} giorni</div>`;
+    const src = photoCache[id];
+    return `<button class="photo ${src ? 'ok' : ''}" data-photo="${id}" type="button" aria-label="Apri la foto"><img data-fid="${id}" alt="Foto" ${src && src !== 'x' ? `src="${src}"` : ''}></button>`;
+  }
+  function fillPhotos() {
+    document.querySelectorAll('img[data-fid]:not([src])').forEach(img => {
+      const id = img.dataset.fid;
+      if (photoCache[id] === 'x') { img.closest('.photo')?.classList.add('gone'); return; }
+      if (photoCache[id] instanceof Promise) return;
+      const done = v => { photoCache[id] = v || 'x'; document.querySelectorAll(`img[data-fid="${id}"]`).forEach(el => { if (v) { el.src = v; el.closest('.photo')?.classList.add('ok'); } else el.closest('.photo')?.classList.add('gone'); }); };
+      if (!db) return done((state.foto || {})[id]?.data);
+      photoCache[id] = db.ref(`foto/${id}/data`).once('value').then(sn => done(sn.val())).catch(() => done(null));
+    });
+  }
+  function openPhoto(id) {
+    const src = photoCache[id];
+    if (!src || src === 'x' || src instanceof Promise) return;
+    const box = document.createElement('div');
+    box.className = 'lightbox';
+    box.innerHTML = `<img src="${src}" alt="Foto"><button class="lb-x" type="button" aria-label="Chiudi">${icon('x')}</button>`;
+    box.addEventListener('click', () => box.remove());
+    document.body.appendChild(box);
+  }
+  // un solo campo per scegliere le foto, per tutta l'app
+  let photoFor = null, pendingPhoto = null, photoText = '';
+  const photoIn = document.createElement('input');
+  photoIn.type = 'file'; photoIn.accept = 'image/*'; photoIn.hidden = true;
+  document.body.appendChild(photoIn);
+  photoIn.addEventListener('change', async () => {
+    const file = photoIn.files && photoIn.files[0];
+    photoIn.value = '';
+    if (!file) return;
+    let data;
+    try { data = await shrinkPhoto(file); } catch (e) { return toast('Questa foto non riesco ad aprirla', 'alert', 'err'); }
+    pendingPhoto = data;
+    if (photoFor === 'casa') openPhotoSheet();
+    else if (photoFor) sendDm(photoFor, '', data);
+  });
+  function pickPhoto(target) {
+    photoFor = target;
+    const t = document.querySelector('#sheet textarea[name="text"]') || document.querySelector('#dock textarea');
+    if (target === 'casa' && t && t.value.trim()) photoText = t.value.trim();
+    photoIn.click();
+  }
+  function openPhotoSheet() {
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${newHead('post', 'Foto per la casa')}
+      <form class="sheet-form" data-form="photo">
+        <div class="ph-prev"><img src="${pendingPhoto}" alt="Anteprima"><button class="ph-change" data-pickphoto="casa" type="button">${icon('camera')}Cambia</button></div>
+        <div class="chips">${['Si è rotto', 'Da pulire', 'Di chi è?', 'Guardate qua'].map(t => `<button class="chip" data-fill="text" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+        <textarea class="textarea" name="text" maxlength="500" rows="2" placeholder="Cosa è successo? (si può anche lasciare vuoto)" aria-label="Testo della foto">${esc(photoText)}</textarea>
+        <p class="field-help">La vedono tutti in Bacheca. Sparisce da sola dopo ${PHOTO_DAYS} giorni.</p>
+        <button class="btn btn-block" type="submit">${icon('send')}Pubblica la foto</button>
+      </form>`);
+  }
+  async function sendDm(to, text, photo) {
+    const pair = pairOf(me(), to);
+    const msg = { by: me(), at: Date.now() };
+    if (text) msg.text = text.slice(0, 1000);
+    try {
+      if (photo) msg.foto = await savePhoto(photo, pair);
+      await setPath(`dm/${pair}/${uid()}`, msg, true);
+      markDmRead(to);
+    } catch (e) { toast('Messaggio non inviato, riprova', 'alert', 'err'); }
+  }
+  function markDmRead(p) { const r = dmRead(); r[pairOf(me(), p)] = Date.now(); localStorage.setItem(LS_DMREAD, JSON.stringify(r)); }
+
   window.addEventListener('storage', e => {
-    if (e.key === LS_DATA && !db) { try { state = JSON.parse(e.newValue); render(); } catch (_) {} }
+    if (e.key === LS_DATA && !db) { try { state = JSON.parse(e.newValue); applyConfig(state.config); render(); } catch (_) {} }
   });
 
   // ---------- Tastiera aperta: via la barra in basso (su iPhone finiva a metà schermo) ----------
@@ -474,7 +666,7 @@
     const sunday = mondayOf(weekOf(t)) + 6 * DAY;
     const nextTxt = nx && nx.inDays > 0 ? `${nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`} · ${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}` : '';
     const nextOut = nx && nx.t > sunday;
-    const heroCls = KINDS[mode] ? `hero-${id === 'davide' ? 'S' : 'SM'} hero-me p-${id}` : `hero-${mode}`; // se è in questa settimana si vede già nelle caselle
+    const heroCls = KINDS[mode] ? `hero-${darkText(id) ? 'S' : 'SM'} hero-me p-${id}` : `hero-${mode}`; // se è in questa settimana si vede già nelle caselle
 
     return `<div class="screen home">
       <section class="today ${heroCls}" id="today">
@@ -983,7 +1175,8 @@
           <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
         </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
       <div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
-      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><i></i>In ritardo</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
+      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><i></i>In ritardo</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
+      ${isManager(me()) ? `<button class="tw-manage" data-menu="gestione" type="button">${icon('calendario')}Gestisci i turni<small>gestore</small></button>` : ''}
 
       <section class="tsel ${sel === today ? 'is-today' : ''}" aria-live="polite">
         <header class="tsel-head"><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b>${selTag}</header>
@@ -1292,7 +1485,7 @@
         ${p.nota ? `<p class="sw-nota">“${esc(p.nota)}”</p>` : ''}
         ${p.acceptedBy ? `<p class="task-note">Lo fa ${nick(p.acceptedBy)}</p>` : mine && p.to ? `<p class="task-note">In attesa di ${nick(p.to)} · <button class="link-btn" data-swapall="${p.id}" type="button">chiedi a tutti</button></p>` : ''}`;
     } else {
-      body = `<p class="post-text ${openTexts.has(p.id) ? '' : 'clamp'}" data-tid="${p.id}">${richText(p.text)}</p>`;
+      body = `${p.text ? `<p class="post-text ${openTexts.has(p.id) ? '' : 'clamp'}" data-tid="${p.id}">${richText(p.text)}</p>` : ''}${p.foto ? photoHtml(p.foto, p.at) : ''}`;
     }
     const reacts = p.reacts || {};
     let extra = '';
@@ -1366,6 +1559,36 @@
       </form>`);
     setTimeout(() => { const t = $('#sheet textarea'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 350);
   }
+  // in cima alla Bacheca: Tutti (la Bacheca) e una chat privata per ogni coinquilino
+  function chatRow(on) {
+    return `<nav class="chat-row" aria-label="Con chi scrivi">
+      <button class="cr cr-all ${on === 'tutti' ? 'on' : ''}" ${on === 'tutti' ? 'aria-current="page"' : 'data-go="bacheca"'} type="button"><span class="cr-ic">${icon('casa')}</span><b>Tutti</b></button>
+      ${IDS.filter(p => p !== me()).map(p => { const n = unreadFrom(p); return `<button class="cr p-${p} ${on === p ? 'on' : ''}" ${on === p ? 'aria-current="page"' : `data-chat="${p}"`} type="button">${av(p)}${n ? `<i class="cr-n">${n > 9 ? '9+' : n}</i>` : ''}<b>${esc(nick(p))}</b></button>`; }).join('')}
+    </nav>`;
+  }
+  function renderChat() {
+    const p = chatWith;
+    if (!PEOPLE[p] || p === me()) { screen = 'bacheca'; return renderBacheca(); }
+    markDmRead(p);
+    const list = chatOf(pairOf(me(), p));
+    let html = '', lastG = '';
+    list.forEach((m, i) => {
+      const g = dayGroup(m.at);
+      if (g !== lastG) { html += `<h2 class="feed-day">${g}</h2>`; lastG = g; }
+      const mine = m.by === me(), next = list[i + 1];
+      const tail = !next || next.by !== m.by || dayGroup(next.at) !== g;
+      html += `<div class="msg ${mine ? 'mine' : 'theirs'} p-${m.by} ${tail ? 'tail' : ''} ${m.foto ? 'has-photo' : ''}">
+        ${m.foto ? photoHtml(m.foto, m.at) : ''}${m.text ? `<p>${richText(m.text)}</p>` : ''}
+        ${tail ? `<small>${hhmm(m.at)}</small>` : ''}
+        ${mine && Date.now() - m.at < 10 * 60000 ? `<button class="msg-del" data-dmdel="${m.id}" type="button" aria-label="Elimina">${icon('x')}</button>` : ''}
+      </div>`;
+    });
+    return `<div class="screen chat-screen">
+      ${pageHead('bacheca', esc(nick(p)), `${icon('lock')}Solo tu e ${esc(nick(p))}`)}
+      ${chatRow(p)}
+      <div class="chat">${html || `<div class="card empty">${av(p, 'av-xl')}<p>Scrivi a ${esc(nick(p))}: lo leggete solo voi due.<br><small>Puoi mandare anche una foto: sparisce dopo ${PHOTO_DAYS} giorni.</small></p></div>`}</div>
+    </div>`;
+  }
   function renderBacheca() {
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
@@ -1383,6 +1606,7 @@
     });
     return `<div class="screen">
       ${pageHead('bacheca', 'Bacheca', 'Messaggi, eventi e cambi')}
+      ${chatRow('tutti')}
       <div class="feed-filters" role="tablist">${FILTERS.map(([k, l]) => `<button class="ff ${feedFilter === k ? 'on' : ''}" data-filter="${k}" type="button" role="tab" aria-selected="${feedFilter === k}">${l}</button>`).join('')}</div>
       ${pinned.length ? `<section class="pinned"><h2 class="section-title">${icon('pin')}Fissati</h2>${pinned.map(postHtml).join('')}</section>` : ''}
       ${waiting.length ? `<section class="waiting"><h2 class="section-title">Aspettano te <span class="count">${waiting.length}</span></h2>${waiting.map(postHtml).join('')}</section>` : ''}
@@ -1404,13 +1628,255 @@
     return `<p class="sync-note"><span class="dot ${db ? 'on' : ''}"></span>${db ? 'Sincronizzato con tutta la casa' : 'Modalità locale: i dati restano su questo telefono'}</p>`;
   }
 
+  // ---------- Gestione turni (solo gestori) ----------
+  const KIND_ICONS = ['scopa', 'mocio', 'bagno', 'piatti', 'sacchi', 'bucato', 'spugna', 'candeggina', 'divano', 'stella', 'cart', 'bolle'];
+  const KIND_COLS = ['blue', 'orange', 'purple', 'green', 'red', 'yellow'];
+  const DOW1 = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+  let gDraft = null; // la bozza del gestore: tipi, persone, settimane, griglia
+  const nextMonday = (n = 1) => mondayOf(weekOf(todayUtc()) + n);
+  function newDraft() {
+    const cur = planOf(nextMonday());
+    const grid = {};
+    Object.entries(cur.cells).forEach(([k, v]) => { grid[k] = v.map(x => [...x]); });
+    return {
+      kinds: JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(KINDS).filter(([, v]) => !v.off)))),
+      people: [...IDS], weeks: cur.weeks, from: nextMonday(), grid, dirty: false
+    };
+  }
+  // rotazione equa: ogni posto va a chi ne ha fatti meno di quel tipo, poi meno in tutto, senza due turni nello stesso giorno
+  function genGrid(d) {
+    const ppl = d.people, n = ppl.length, grid = {};
+    if (!n) return grid;
+    const load = Object.fromEntries(ppl.map(p => [p, 0]));
+    const per = Object.fromEntries(ppl.map(p => [p, {}]));
+    const lastDay = Object.fromEntries(ppl.map(p => [p, -9]));
+    let slot = 0;
+    for (let w = 0; w < d.weeks; w++) for (let dd = 0; dd < 7; dd++) {
+      const today = [];
+      Object.entries(d.kinds).forEach(([k, v]) => {
+        if (!v.days.includes(dd)) return;
+        const abs = w * 7 + dd;
+        const pick = [...ppl].sort((a, b) =>
+          (today.includes(a) - today.includes(b)) ||
+          ((per[a][k] || 0) - (per[b][k] || 0)) || (load[a] - load[b]) ||
+          ((abs - lastDay[a] < 2) - (abs - lastDay[b] < 2)) ||
+          (((ppl.indexOf(a) - slot) % n + n) % n - ((ppl.indexOf(b) - slot) % n + n) % n))[0];
+        today.push(pick); load[pick]++; per[pick][k] = (per[pick][k] || 0) + 1; lastDay[pick] = abs; slot++;
+        (grid[`${w}-${dd}`] = grid[`${w}-${dd}`] || []).push([k, pick]);
+      });
+    }
+    return grid;
+  }
+  const kStyle = v => v && v.col ? `style="--k:var(--${v.col});--kd:var(--${v.col}-d)"` : '';
+  function renderGestione() {
+    if (!isManager(me())) return `<div class="screen">${pageHead('turni', 'Gestione turni')}<div class="card empty">${icon('lock', 'ic-xl')}<p>Solo i gestori della casa possono cambiare i turni.</p></div></div>`;
+    if (!gDraft) gDraft = newDraft();
+    const d = gDraft;
+    const kinds = Object.entries(d.kinds);
+    const counts = Object.fromEntries(d.people.map(p => [p, 0]));
+    Object.values(d.grid).forEach(c => c.forEach(([, p]) => { if (p in counts) counts[p]++; }));
+    const mondays = [1, 2, 3].map(nextMonday);
+    const weeksHtml = Array.from({ length: d.weeks }, (_, w) => {
+      const rows = DOW1.map((l, dd) => {
+        const cell = d.grid[`${w}-${dd}`] || [];
+        if (!cell.length) return '';
+        return `<div class="gr-row"><span class="gr-d">${DOW[dd]}</span><div class="gr-cells">${cell.map(([k, p], i) => `<button class="gr-c k-${k}" ${kStyle(d.kinds[k] || KINDS[k])} data-gcell="${w}-${dd}" data-i="${i}" type="button" aria-label="${(KINDS[k] || d.kinds[k] || KIND_FALLBACK).label}: ${nick(p)}, tocca per cambiare">${icon((d.kinds[k] || KINDS[k] || KIND_FALLBACK).icon)}${av(p, 'av-xs')}<b>${nick(p)}</b></button>`).join('')}</div></div>`;
+      }).join('');
+      return `<div class="gr-week"><p class="gr-wh">Settimana ${w + 1}</p>${rows || '<p class="gr-empty">Nessun turno</p>'}</div>`;
+    }).join('');
+    const mgrs = IDS.filter(isManager).length;
+    return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Solo per i gestori')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('utenti')}Coinquilini <small>${IDS.length}</small></h2>
+        <div class="g-people">${IDS.map(p => `<button class="g-person" data-gperson="${p}" type="button">
+          ${av(p)}<span class="gp-txt"><b>${esc(nick(p))}${p === me() ? ' <em>(tu)</em>' : ''}</b><small>${PEOPLE[p].real ? `${esc(PEOPLE[p].real)} · ` : ''}accesso: ${esc(PEOPLE[p].login || p)}</small></span>
+          ${isManager(p) ? '<span class="gp-badge">gestore</span>' : ''}${icon('matita')}
+        </button>`).join('')}</div>
+        <button class="g-add" data-gperson="new" type="button">${icon('plus')}Aggiungi un coinquilino</button>
+        <p class="g-hint g-hint-low">${mgrs === 1 ? 'C\'è un solo gestore: puoi aggiungerne altri dalla scheda di ognuno.' : `${mgrs} gestori: possono tutti cambiare persone e turni.`}</p>
+      </section>
+      <p class="g-sep">Turni</p>
+      <section class="g-card">
+        <h2 class="g-h"><i>1</i>Tipi di turno</h2>
+        ${kinds.map(([k, v]) => `<div class="g-kind">
+          <button class="g-kic k-${k}" ${kStyle(v)} data-gkedit="${k}" type="button" aria-label="Modifica ${esc(v.label)}">${icon(v.icon)}</button>
+          <div class="g-kbody"><button class="g-kname" data-gkedit="${k}" type="button"><b>${esc(v.label)}</b>${icon('matita')}</button>
+            <div class="g-days" role="group" aria-label="Giorni di ${esc(v.label)}">${DOW1.map((l, dd) => `<button class="g-day ${v.days.includes(dd) ? 'on' : ''}" data-gday="${k}" data-d="${dd}" type="button" aria-pressed="${v.days.includes(dd)}" aria-label="${DOW_LONG[dd]}">${l}</button>`).join('')}</div>
+          </div>
+        </div>`).join('')}
+        <button class="g-add" data-gkedit="new" type="button">${icon('plus')}Aggiungi un tipo di turno</button>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h"><i>2</i>Chi partecipa</h2>
+        <div class="g-ppl">${IDS.map(p => `<button class="g-p ${d.people.includes(p) ? 'on' : ''}" data-gppl="${p}" type="button" aria-pressed="${d.people.includes(p)}">${av(p, 'av-xs')}${nick(p)}</button>`).join('')}</div>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h"><i>3</i>Ciclo</h2>
+        <div class="g-row"><span>Si ripete ogni</span>
+          <div class="g-step"><button data-gweeks="-1" type="button" aria-label="Meno settimane">–</button><b>${d.weeks}</b><button data-gweeks="1" type="button" aria-label="Più settimane">+</button></div>
+          <span>${d.weeks === 1 ? 'settimana' : 'settimane'}</span></div>
+        <p class="g-lbl">Parte da</p>
+        <div class="chips">${mondays.map(m => `<button class="chip ${m === d.from ? 'on' : ''}" data-gfrom="${m}" type="button">lun ${fmt(m)}</button>`).join('')}</div>
+        ${d.people.length > 1 && d.weeks % d.people.length ? `<p class="g-warn">${icon('alert')}<span>Con ${d.people.length} persone conviene un ciclo di ${d.people.length} settimane (o un multiplo): così ognuno fa a turno ogni tipo, anche quelli di un solo giorno.</span></p>` : ''}
+        <button class="btn btn-block g-gen" data-ggen="1" type="button">${icon('swap')}Genera la rotazione equa</button>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h"><i>4</i>Controlla e ritocca</h2>
+        <p class="g-hint">Tocca un nome per passarlo alla persona dopo.</p>
+        <div class="g-bal">${d.people.map(p => `<span>${av(p, 'av-xs')}<b>${counts[p]}</b></span>`).join('')}<small>turni a testa per ciclo</small></div>
+        ${weeksHtml}
+      </section>
+      <div class="g-save ${d.dirty ? 'on' : ''}">
+        ${d.dirty ? `<button class="btn btn-block" data-gsave="1" type="button">${icon('check')}Salva: vale da lunedì ${fmt(d.from)}</button>
+        <button class="btn-text g-reset" data-greset="1" type="button">Annulla le modifiche</button>` : '<p class="g-hint">Nessuna modifica da salvare.</p>'}
+      </div>
+    </div>`;
+  }
+  function openKindSheet(k) {
+    const v = k === 'new' ? { label: '', icon: 'piatti', help: '', col: 'green', days: [] } : gDraft.kinds[k];
+    openSheet(`${sheetHead(k === 'new' ? 'Nuovo tipo di turno' : 'Modifica turno')}
+      <form class="sheet-form" data-form="gkind" data-k="${k}">
+        <label class="field"><span>Nome</span><input class="input" name="label" maxlength="24" required value="${esc(v.label)}" placeholder="Es. Cucina" autocomplete="off"></label>
+        <label class="field"><span>Cosa si fa <em>se vuoi</em></span><input class="input" name="help" maxlength="90" value="${esc(v.help || '')}" placeholder="Es. Piano, fornelli e lavello" autocomplete="off"></label>
+        <p class="g-lbl">Icona</p>
+        <div class="g-icons">${KIND_ICONS.map(ic => `<label class="g-ic"><input type="radio" name="icon" value="${ic}" ${ic === v.icon ? 'checked' : ''}><span>${icon(ic)}</span></label>`).join('')}</div>
+        <p class="g-lbl">Colore</p>
+        <div class="g-cols">${KIND_COLS.map(c => `<label class="g-col"><input type="radio" name="col" value="${c}" ${c === v.col ? 'checked' : ''}><span style="background:var(--${c})"></span></label>`).join('')}</div>
+        <p class="login-err" id="gkErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}${k === 'new' ? 'Aggiungi' : 'Fatto'}</button>
+        ${k === 'new' ? '' : `<button class="btn-text g-kdel" data-gkdel="${k}" type="button">${icon('trash')}Togli questo tipo</button>`}
+      </form>`);
+  }
+  // ---------- coinquilini ----------
+  const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  // la prima volta si scrivono nel database anche le 4 persone di partenza
+  function ensureBase() {
+    const c = state.config || {};
+    const w = [];
+    if (!c.managers) w.push(setPath('config/managers', { kiril: true }));
+    if (!c.people) {
+      w.push(setPath('config/people', DEFAULT_PEOPLE));
+      w.push(setPath('config/logins', Object.fromEntries(Object.entries(DEFAULT_PEOPLE).map(([id, v]) => [v.login, id]))));
+    }
+    return Promise.all(w);
+  }
+  async function createLogin(login, pass) {
+    if (!FB_ON) return;
+    const app2 = firebase.apps.find(a => a.name === 'crea') || firebase.initializeApp(FB, 'crea');
+    try { await app2.auth().createUserWithEmailAndPassword(`${login}@${DOMAIN}`, pass); }
+    catch (e) { if (e.code !== 'auth/email-already-in-use') throw e; }
+    finally { await app2.auth().signOut().catch(() => {}); }
+  }
+  function openPersonSheet(id) {
+    const isNew = id === 'new';
+    const v = isNew ? { nick: '', col: Object.keys(PCOLS).find(c => !IDS.some(p => PEOPLE[p].col === c)) || 'teal' } : PEOPLE[id];
+    const soleMgr = !isNew && isManager(id) && IDS.filter(isManager).length === 1;
+    openSheet(`${sheetHead(isNew ? 'Nuovo coinquilino' : esc(v.nick))}
+      <form class="sheet-form" data-form="gperson" data-id="${id}">
+        <label class="field"><span>Nome in casa</span><input class="input" name="nick" maxlength="16" required value="${esc(v.nick)}" placeholder="Es. Giulia" autocomplete="off"></label>
+        <label class="field"><span>Nome vero <em>se il soprannome è diverso</em></span><input class="input" name="real" maxlength="20" value="${esc(v.real || '')}" autocomplete="off"></label>
+        ${isNew ? `<label class="field"><span>Nome utente per entrare</span><input class="input" name="login" maxlength="20" required placeholder="es. giulia" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <label class="field"><span>Password iniziale <em>almeno 6 caratteri: dagliela tu</em></span><input class="input" name="pass" type="text" minlength="6" maxlength="40" required autocomplete="new-password" autocapitalize="none" spellcheck="false"></label>`
+        : `<p class="g-hint">Accede come <b>${esc(v.login || id)}</b>. Il nome utente non si cambia.</p>`}
+        <p class="g-lbl">Colore</p>
+        <div class="g-cols">${Object.entries(PCOLS).map(([c, [hex]]) => `<label class="g-col"><input type="radio" name="col" value="${c}" ${c === v.col ? 'checked' : ''}><span style="background:${hex}"></span></label>`).join('')}</div>
+        <label class="g-switch"><input type="checkbox" name="mgr" ${!isNew && isManager(id) ? 'checked' : ''} ${soleMgr ? 'disabled' : ''}><span></span><b>Gestore</b><small>${soleMgr ? 'è l\'unico gestore: non si può togliere' : 'può cambiare persone e turni'}</small></label>
+        <p class="login-err" id="gpErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}${isNew ? 'Aggiungi alla casa' : 'Salva'}</button>
+        ${isNew || id === me() ? '' : `<button class="btn-text g-kdel" data-gpdel="${id}" type="button">${icon('trash')}Togli dalla casa</button>`}
+      </form>`);
+    if (isNew) {
+      const f = $('#sheet [data-form="gperson"]');
+      f.nick.addEventListener('input', () => { if (!f.login.dataset.touched) f.login.value = slug(f.nick.value).slice(0, 20); });
+      f.login.addEventListener('input', () => { f.login.dataset.touched = '1'; });
+      setTimeout(() => f.nick.focus(), 300);
+    }
+  }
+  async function savePerson(f) {
+    const err = $('#gpErr');
+    const id0 = f.dataset.id, isNew = id0 === 'new';
+    const nick0 = f.nick.value.trim().slice(0, 16);
+    const real = f.real.value.trim().slice(0, 20);
+    const col = (f.querySelector('input[name="col"]:checked') || {}).value || 'blue';
+    const mgr = f.mgr.checked;
+    if (!nick0) { err.textContent = 'Scrivi il nome'; return; }
+    if (IDS.some(p => p !== id0 && nick(p).toLowerCase() === nick0.toLowerCase())) { err.textContent = 'C\'è già qualcuno con questo nome'; return; }
+    const btn = f.querySelector('[type="submit"]');
+    btn.disabled = true;
+    try {
+      await ensureBase();
+      if (isNew) {
+        const login = slug(f.login.value);
+        const pass = f.pass.value;
+        if (login.length < 3) throw new Error('Il nome utente deve avere almeno 3 lettere o numeri');
+        if (Object.values(PEOPLE).some(p => p.login === login)) throw new Error('Questo nome utente è già usato');
+        if (pass.length < 6) throw new Error('La password deve avere almeno 6 caratteri');
+        let id = slug(nick0) || 'persona';
+        while (PEOPLE[id]) id += '2';
+        await createLogin(login, pass);
+        await setPath(`config/people/${id}`, { nick: nick0, ini: nick0.charAt(0).toUpperCase(), col, login, ord: Date.now() % 1e9, ...(real ? { real } : {}) });
+        await setPath(`config/logins/${login}`, id);
+        if (mgr) await setPath(`config/managers/${id}`, true);
+        closeSheet(); render();
+        toast(`${nick0} è in casa: entra come «${login}». L'ho messo nei turni: controlla e salva.`, 'utenti');
+        gDraft = gDraft || newDraft();
+        if (!gDraft.people.includes(id)) gDraft.people.push(id);
+        gDraft.grid = genGrid(gDraft); gDraft.dirty = true; render();
+      } else {
+        const v = PEOPLE[id0];
+        await setPath(`config/people/${id0}`, { ...Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'off')), nick: nick0, ini: nick0.charAt(0).toUpperCase(), col, ...(real ? { real } : { real: null }) });
+        const soleMgr = isManager(id0) && IDS.filter(isManager).length === 1;
+        if (!soleMgr) await setPath(`config/managers/${id0}`, mgr ? true : null);
+        closeSheet(); render();
+        toast('Salvato', 'check');
+      }
+    } catch (e) {
+      btn.disabled = false;
+      err.textContent = e.code === 'auth/weak-password' ? 'Password troppo debole' : e.code === 'auth/invalid-email' ? 'Nome utente non valido' : e.code === 'PERMISSION_DENIED' || /permission/i.test(e.message || '') ? 'Il database non mi lascia: solo i gestori possono farlo' : (e.message || 'Qualcosa non va, riprova');
+    }
+  }
+  async function removePerson(id) {
+    const v = PEOPLE[id];
+    if (!v || id === me()) return;
+    if (!confirm(`Togliere ${v.nick} dalla casa? Non potrà più entrare. I suoi turni passati restano nello storico.`)) return;
+    try {
+      await ensureBase();
+      await setPath(`config/people/${id}/off`, true);
+      if (v.login) await setPath(`config/logins/${v.login}`, null);
+      if (isManager(id)) await setPath(`config/managers/${id}`, null);
+      closeSheet();
+      gDraft = gDraft || newDraft();
+      gDraft.people = gDraft.people.filter(p => p !== id);
+      gDraft.grid = genGrid(gDraft); gDraft.dirty = true;
+      render();
+      toast(`${v.nick} non è più in casa: controlla la nuova rotazione e salva`, 'utenti');
+    } catch (e) { toast('Il database non mi lascia: solo i gestori possono farlo', 'alert', 'err'); }
+  }
+  function saveDraft() {
+    const d = gDraft;
+    if (!d.people.length) { toast('Scegli almeno una persona', 'alert', 'err'); return; }
+    const grid = {};
+    Object.entries(d.grid).forEach(([key, c]) => { const [w] = key.split('-').map(Number); if (w < d.weeks && c.length) grid[key] = c.map(([k, p]) => `${k}:${p}`).join(','); });
+    const kinds = {};
+    Object.entries({ ...KINDS, ...d.kinds }).forEach(([k, v]) => { kinds[k] = { label: v.label, icon: v.icon, help: v.help || '', col: v.col, days: v.days || [], ...(d.kinds[k] ? {} : { off: true }) }; });
+    const from = keyOf(d.from);
+    // la prima volta si salvano anche la rotazione di partenza (storico) e il gestore
+    const first = !state.config || !state.config.plans;
+    const writes = [ensureBase()];
+    if (first) writes.push(setPath(`config/plans/${DEFAULT_PLAN.from}`, DEFAULT_PLAN));
+    writes.push(setPath('config/kinds', kinds), setPath(`config/plans/${from}`, { from, weeks: d.weeks, grid, by: me(), at: Date.now() }));
+    Promise.all(writes).then(() => { gDraft = null; toast(`Turni salvati: partono lunedì ${fmt(d.from)}`, 'check'); go('turni', d.from); }).catch(() => {});
+  }
+
   // ---------- Disegno ----------
-  const SCREENS = { oggi: renderOggi, turni: renderTurni, spesa: renderSpesa, bacheca: renderBacheca };
+  const SCREENS = { oggi: renderOggi, turni: renderTurni, spesa: renderSpesa, bacheca: renderBacheca, gestione: renderGestione, chat: renderChat };
+  let chatWith = null;
   let lastScreen = null;
-  const ORDER = ['oggi', 'turni', 'spesa', 'bacheca'];
+  const ORDER = ['oggi', 'turni', 'spesa', 'bacheca', 'chat'];
   let justDone = false;
 
-  let lastSig = '', pendingRender = false;
+  let lastSig = '', pendingRender = false, chatCount = 0;
   function render() {
     if (!me()) { const g = $('#gate'); if (!g || g.hidden) openGate('who'); return; }
     const id = me();
@@ -1451,11 +1917,13 @@
       if (el.scrollHeight > el.clientHeight + 2) el.insertAdjacentHTML('afterend', `<button class="read-more" data-moretext="${el.dataset.tid}" type="button">Leggi tutto</button>`);
       else el.classList.remove('clamp');
     });
+    fillPhotos();
+    if (screen === 'chat') { const n = view.querySelectorAll('.msg').length; if (screenChanged || n !== chatCount) window.scrollTo({ top: document.body.scrollHeight }); chatCount = n; }
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${poppedReact[1]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
     justReplied = null;
     document.querySelectorAll('.nav-item[data-go]').forEach(b => {
-      const on = b.dataset.go === screen;
+      const on = b.dataset.go === (screen === 'chat' ? 'bacheca' : screen);
       const was = b.classList.contains('active');
       b.classList.toggle('active', on);
       if (on && !was && !calm()) { b.classList.remove('tap'); void b.offsetWidth; b.classList.add('tap'); }
@@ -1465,7 +1933,7 @@
     const badge = $('#spesaBadge');
     bump(badge, n);
     const seen = Number(localStorage.getItem(LS_SEEN) || 0);
-    const unread = screen === 'bacheca' ? 0 : posts().filter(p => p.type !== 'manca' && p.author !== id && p.at > seen).length;
+    const unread = (screen === 'bacheca' ? 0 : posts().filter(p => p.type !== 'manca' && p.author !== id && p.at > seen).length) + dmUnread();
     bump($('#bachecaBadge'), unread);
     // numero sull'icona dell'app: cose da comprare + messaggi non letti
     if ('setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
@@ -1492,15 +1960,18 @@
   // ---------- riga per scrivere, fissa sopra la barra in basso (Bacheca e Spesa) ----------
   let dockMode = null;
   function updateDock() {
-    const mode = !me() ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : '';
+    const mode = !me() ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : screen === 'chat' ? 'dm:' + chatWith : '';
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
     dockMode = mode;
     d.hidden = !mode;
     document.body.classList.toggle('has-dock', !!mode);
-    d.dataset.form = mode;
-    d.innerHTML = mode === 'post'
-      ? `<div class="smart dock-smart" data-smart></div>${av(me())}<textarea class="dock-in" name="text" rows="1" maxlength="500" placeholder="Scrivi alla casa…" aria-label="Scrivi alla casa" enterkeyhint="send"></textarea>
+    d.dataset.form = mode.startsWith('dm:') ? 'dm' : mode;
+    d.innerHTML = mode.startsWith('dm:')
+      ? `<button class="dock-side dock-cam" data-pickphoto="${chatWith}" type="button" aria-label="Manda una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="1000" placeholder="Scrivi a ${esc(nick(chatWith))}…" aria-label="Scrivi a ${esc(nick(chatWith))}" enterkeyhint="send"></textarea>
+         <button class="dock-send" type="submit" aria-label="Invia">${icon('send')}</button>`
+      : mode === 'post'
+      ? `<div class="smart dock-smart" data-smart></div><button class="dock-side dock-cam" data-pickphoto="casa" type="button" aria-label="Pubblica una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="500" placeholder="Scrivi alla casa…" aria-label="Scrivi alla casa" enterkeyhint="send"></textarea>
          <button class="dock-send" type="submit" aria-label="Pubblica">${icon('send')}</button>`
       : mode === 'miss'
       ? `<button class="dock-side" data-new="manca" type="button" aria-label="Idee per la lista">${icon('cart')}</button>
@@ -1674,6 +2145,7 @@
   function openGate(stage, id) {
     const g = gateEl();
     g.hidden = false;
+    g.dataset.stage = stage;
     g.classList.remove('leaving');
     document.body.classList.add('gate-open');
     const body = $('#gateBody');
@@ -1692,7 +2164,7 @@
       body.innerHTML = `<div class="gate-step" key="who">
         <h1 class="gate-title">Chi sei?</h1>
         <p class="gate-sub">Scegli il tuo profilo per entrare in casa.</p>
-        <div class="who-grid">${['davide', 'enrico', 'marco', 'kiril'].filter(p => PEOPLE[p]).map((p, i) => `<button class="who p-${p}" style="--i:${i}" data-me="${p}" type="button">
+        <div class="who-grid">${IDS.map((p, i) => `<button class="who p-${p}" style="--i:${i}" data-me="${p}" type="button">
           <span class="who-ini">${PEOPLE[p].ini}</span><b>${nick(p)}</b>${PEOPLE[p].real ? `<small>${PEOPLE[p].real}</small>` : ''}</button>`).join('')}</div>
         ${cur ? `<button class="text-btn text-muted" data-gate="cancel" type="button">${icon('left')}Torna a ${nick(cur)}</button>` : ''}
       </div>`;
@@ -1761,6 +2233,7 @@
   // la home si "spacchetta": testata, blocchi e barra arrivano uno alla volta
   function unbox() {
     lastScreen = null;
+    if (openChatAtStart()) return;
     screen = 'oggi';
     document.body.classList.add('unboxing');
     render();
@@ -1772,6 +2245,16 @@
       document.body.classList.remove('unboxing', 'logo-flown');
       if (pendingRender) { pendingRender = false; render(); }
     }, calm() ? 0 : 2400);
+  }
+  // aperta da una notifica di chat privata (?chat=nome): dopo l'apertura si va dritti in quella chat
+  let startChat = new URLSearchParams(location.search).get('chat');
+  if (startChat) history.replaceState(null, '', location.pathname);
+  function openChatAtStart() {
+    const c = startChat;
+    startChat = null;
+    if (!c || !PEOPLE[c] || !me() || c === me()) return false;
+    chatWith = c; screen = 'chat'; render();
+    return true;
   }
   function boot() {
     if (calm()) { me() ? unbox() : openGate('who'); return; }
@@ -1823,6 +2306,7 @@
       </div>
       <div class="pa-links">
         <button class="pa-link" data-menu="regole" type="button">${icon('scopa')}Turni e regole</button>
+        ${isManager(id) ? `<button class="pa-link pa-gest" data-menu="gestione" type="button">${icon('utenti')}Gestione casa<small>gestore</small></button>` : ''}
         <button class="pa-link" data-menu="who" type="button">${icon('utenti')}Cambia utente</button>
       </div>
       <button class="pa-out" data-menu="logout" type="button">${icon('logout')}Esci</button>
@@ -1926,6 +2410,7 @@
           <textarea class="textarea" name="text" maxlength="500" rows="4" placeholder="Scrivi qui… usa @ per chiamare qualcuno" aria-label="Messaggio per la casa">${esc(prefill)}</textarea>
           <div class="m-row">${others.map(p => `<button class="m-chip p-${p}" data-mention="${p}" type="button">${av(p, 'av-xs')}@${nick(p)}</button>`).join('')}</div>
           <div class="smart" data-smart></div>
+          <button class="btn-text add-photo" data-pickphoto="casa" type="button">${icon('camera')}Aggiungi una foto</button>
           <p class="field-help"><span data-count>${prefill.length}</span>/500 · lo vedono tutti in Bacheca</p>
           <button class="btn btn-block" type="submit">${icon('send')}Pubblica</button>
         </form>`;
@@ -1933,10 +2418,12 @@
     setTimeout(() => { const f = $('#sheet [name="q"]') || $('#sheet textarea'); if (f && !f.value) f.focus(); else updateSmart($('#sheet textarea')); }, 350);
   }
   // ---------- menzioni e suggerimenti mentre scrivi ----------
-  const NAME_RE = /@(marco|davide|kiril|leryn|enrico)\b/gi;
-  const idOfName = n => { n = n.toLowerCase(); return n === 'leryn' ? 'enrico' : IDS.includes(n) ? n : null; };
-  const mentionsIn = t => [...new Set([...String(t || '').matchAll(NAME_RE)].map(m => idOfName(m[1])).filter(Boolean))];
-  const richText = t => esc(t).replace(NAME_RE, (m, n) => `<b class="mention ${idOfName(n) === me() ? 'is-me' : ''}">@${nick(idOfName(n))}</b>`);
+  // "@Nome": vale il soprannome, il nome vero o l'id di chi abita in casa
+  const nameKeys = () => Object.fromEntries(Object.entries(PEOPLE).flatMap(([id, v]) => [[id, id], [String(v.nick || '').toLowerCase(), id], ...(v.real ? [[v.real.toLowerCase(), id]] : [])]).filter(([k]) => /^[\wà-ù]+$/i.test(k)));
+  const nameRe = () => new RegExp(`@(${Object.keys(nameKeys()).sort((a, b) => b.length - a.length).join('|') || 'zzz'})\\b`, 'gi');
+  const idOfName = n => nameKeys()[n.toLowerCase()] || null;
+  const mentionsIn = t => [...new Set([...String(t || '').matchAll(nameRe())].map(m => idOfName(m[1])).filter(Boolean))];
+  const richText = t => esc(t).replace(nameRe(), (m, n) => `<b class="mention ${idOfName(n) === me() ? 'is-me' : ''}">@${nick(idOfName(n))}</b>`);
   function smartFor(text) {
     const t = String(text || ''), out = [];
     const m = /\b(?:manca|mancano|è finit[oaie]|sono finit[ie]|finit[oaie]|serve|servono|da comprare|comprare)\s+(?:(?:il|lo|la|i|gli|le|un|una|del|dello|della|dei|degli|delle|ancora|di nuovo)\s+)?(?:l')?([a-zà-ù][a-zà-ù' ]{1,24}?)(?=[.,!?;\n]|\s+(?:e|per|che|da|in|a)\b|$)/i.exec(t);
@@ -2060,6 +2547,13 @@
       ${quickGrid(true)}`);
   }
 
+  // nella chat: toccando un proprio messaggio recente compare la X per cancellarlo
+  document.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    const m = e.target.closest('.msg.mine');
+    document.querySelectorAll('.msg.show-del').forEach(x => { if (x !== m) x.classList.remove('show-del'); });
+    if (m && m.querySelector('.msg-del')) m.classList.toggle('show-del');
+  });
   // ---------- Azioni ----------
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -2067,6 +2561,10 @@
     const d = b.dataset;
 
     if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
+    if (d.chat) { chatWith = d.chat; return go('chat'); }
+    if (d.pickphoto) return pickPhoto(d.pickphoto);
+    if (d.photo) return openPhoto(d.photo);
+    if (d.dmdel) { const pair = pairOf(me(), chatWith); const m = (chatOf(pair).find(x => x.id === d.dmdel)); if (m && m.by === me()) { setPath(`dm/${pair}/${d.dmdel}`, null, true); if (m.foto) { setPath(`foto/${m.foto}`, null, true); setPath(`fotoidx/${m.foto}`, null, true); } } return; }
 
     if (d.nudge) {
       const task = findTask(d.nudge);
@@ -2210,6 +2708,7 @@
       closeSheet();
       if (a === 'who') return openGate('who');
       if (a === 'regole') return go('turni');
+      if (a === 'gestione') { gDraft = null; return go('gestione'); }
       if (a === 'logout') return logout();
       return;
     }
@@ -2281,6 +2780,34 @@
       if (!$('#sheet').hidden) closeSheet();
       return;
     }
+    if (d.gday) {
+      const v = gDraft.kinds[d.gday], dd = Number(d.d);
+      v.days = v.days.includes(dd) ? v.days.filter(x => x !== dd) : [...v.days, dd].sort();
+      gDraft.grid = genGrid(gDraft); gDraft.dirty = true; return render();
+    }
+    if (d.gppl) {
+      const p = d.gppl, pp = gDraft.people;
+      gDraft.people = pp.includes(p) ? pp.filter(x => x !== p) : IDS.filter(x => pp.includes(x) || x === p);
+      gDraft.grid = genGrid(gDraft); gDraft.dirty = true; return render();
+    }
+    if (d.gweeks) { gDraft.weeks = Math.max(1, Math.min(8, gDraft.weeks + Number(d.gweeks))); gDraft.grid = genGrid(gDraft); gDraft.dirty = true; return render(); }
+    if (d.gfrom) { gDraft.from = Number(d.gfrom); gDraft.dirty = true; return render(); }
+    if (d.ggen) { gDraft.grid = genGrid(gDraft); gDraft.dirty = true; toast('Rotazione rifatta: controlla e ritocca', 'swap'); return render(); }
+    if (d.gcell) {
+      const c = gDraft.grid[d.gcell][Number(d.i)];
+      const pp = gDraft.people;
+      c[1] = pp[(pp.indexOf(c[1]) + 1) % pp.length];
+      gDraft.dirty = true; return render();
+    }
+    if (d.gkedit) return openKindSheet(d.gkedit);
+    if (d.gperson) return openPersonSheet(d.gperson);
+    if (d.gpdel) return removePerson(d.gpdel);
+    if (d.gkdel) {
+      if (Object.keys(gDraft.kinds).length <= 1) { toast('Serve almeno un tipo di turno', 'alert', 'err'); return; }
+      delete gDraft.kinds[d.gkdel]; gDraft.grid = genGrid(gDraft); gDraft.dirty = true; closeSheet(); return render();
+    }
+    if (d.gsave) return saveDraft();
+    if (d.greset) { gDraft = null; return render(); }
     if (d.wkday) {
       const dd = Number(d.wkday);
       peekDay = peekDay === dd ? null : dd;
@@ -2391,6 +2918,18 @@
       }
       if (!window.crypto?.subtle) { err.textContent = 'Apri il sito da https per entrare'; return; }
       sha256(pin).then(h => (h === PASS[id] ? ok() : fail('Password sbagliata, riprova')));
+      return;
+    }
+    if (f.dataset.form === 'gperson') return savePerson(f);
+    if (f.dataset.form === 'gkind') {
+      const label = f.label.value.trim();
+      if (!label) { $('#gkErr').textContent = 'Scrivi il nome'; return; }
+      let k = f.dataset.k;
+      if (k === 'new') { k = 'k' + Date.now().toString(36); gDraft.kinds[k] = { days: [] }; }
+      Object.assign(gDraft.kinds[k], { label: label.slice(0, 24), help: f.help.value.trim().slice(0, 90), icon: (f.querySelector('input[name="icon"]:checked') || {}).value || 'scopa', col: (f.querySelector('input[name="col"]:checked') || {}).value || 'green' });
+      gDraft.dirty = true;
+      closeSheet(); render();
+      if (f.dataset.k === 'new') toast('Ora scegli i giorni del nuovo turno', 'calendario');
       return;
     }
     if (f.dataset.form === 'swap') {
@@ -2519,6 +3058,22 @@
       toast('Evento pubblicato', 'calendario');
       return;
     }
+    if (f.dataset.form === 'photo') {
+      if (!pendingPhoto) return;
+      const v = f.text.value.trim(), data = pendingPhoto;
+      f.querySelector('[type="submit"]').disabled = true;
+      savePhoto(data, 'casa').then(fid => setPath(`posts/${uid()}`, { type: 'post', ...(v ? { text: v } : {}), foto: fid, author: me(), at: Date.now() }))
+        .then(() => { pendingPhoto = null; photoText = ''; const dt = $('#dock textarea'); if (dt && screen === 'bacheca') { dt.value = ''; dt.style.height = ''; $('#dock').classList.remove('has-text'); } closeSheet(); if (screen !== 'bacheca') go('bacheca'); toast('Foto pubblicata in Bacheca', 'camera'); })
+        .catch(() => { f.querySelector('[type="submit"]').disabled = false; toast('Foto non pubblicata, riprova', 'alert', 'err'); });
+      return;
+    }
+    if (f.dataset.form === 'dm') {
+      const v = f.text.value.trim();
+      if (!v || !chatWith) return;
+      f.text.value = ''; f.text.style.height = ''; f.classList.remove('has-text');
+      sendDm(chatWith, v);
+      return;
+    }
     if (f.dataset.form === 'post') {
       const v = f.text.value.trim();
       if (!v) return;
@@ -2545,6 +3100,10 @@
 
   boot();
   startFirebase();
+  navigator.serviceWorker?.addEventListener('message', e => {
+    const c = new URLSearchParams((e.data && e.data.page) || '').get('chat');
+    if (c && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); }
+  });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('firebase-messaging-sw.js').catch(() => {}));
   }

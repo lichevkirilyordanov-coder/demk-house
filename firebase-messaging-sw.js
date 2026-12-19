@@ -38,8 +38,11 @@ self.addEventListener('fetch', e => {
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = self.registration.scope;
+  const fcm = (e.notification.data && e.notification.data.FCM_MSG) || {};
+  const page = (fcm.data && fcm.data.page) || ''; // es. "?chat=davide": si apre quella chat
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const w = list.find(c => c.url.startsWith(url));
-    return w ? w.focus() : clients.openWindow(url);
+    if (w) { if (page) w.postMessage({ page }); return w.focus(); }
+    return clients.openWindow(url + page);
   }));
 });
