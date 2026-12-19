@@ -252,21 +252,25 @@
   }
   // ---------- chat private: dm/{a_b}, le leggono solo quei due ----------
   const pairOf = (a, b) => [a, b].sort().join('_');
-  let dmState = {}, dmRefs = [];
+  let dmState = {}, dmRefs = [], dmSeen = {};
   function listenChats() {
-    dmRefs.forEach(r => r.off()); dmRefs = []; dmState = {};
+    dmRefs.forEach(r => r.off()); dmRefs = []; dmState = {}; dmSeen = {};
     if (!db || !me()) return;
     IDS.filter(p => p !== me()).forEach(p => {
       const pair = pairOf(me(), p);
       const r = db.ref('dm/' + pair).limitToLast(300);
       r.on('value', sn => { dmState[pair] = sn.val() || {}; render(); }, () => {});
-      dmRefs.push(r);
+      // fin dove ha letto ognuno dei due: serve per «Visto»
+      const s2 = db.ref('dmread/' + pair);
+      s2.on('value', sn => { dmSeen[pair] = sn.val() || {}; render(); }, () => {});
+      dmRefs.push(r, s2);
     });
   }
   const chatOf = pair => Object.entries((db ? dmState[pair] : (state.dm || {})[pair]) || {}).map(([id, m]) => ({ id, ...m })).filter(m => m && m.at).sort((a, b) => a.at - b.at);
   const LS_DMREAD = 'casaDemk.dmread';
   const dmRead = () => { try { return JSON.parse(localStorage.getItem(LS_DMREAD) || '{}'); } catch (e) { return {}; } };
-  const unreadFrom = p => { const pair = pairOf(me(), p), r = dmRead()[pair] || 0; return chatOf(pair).filter(m => m.by !== me() && m.at > r).length; };
+  const seenOf = pair => (db ? dmSeen[pair] : (state.dmread || {})[pair]) || {};
+  const unreadFrom = p => { const pair = pairOf(me(), p), r = Math.max(dmRead()[pair] || 0, seenOf(pair)[me()] || 0); return chatOf(pair).filter(m => m.by !== me() && m.at > r).length; };
   const dmUnread = () => IDS.filter(p => p !== me()).reduce((n, p) => n + unreadFrom(p), 0);
 
   // ---------- foto: rimpicciolite sul telefono, salvate a parte (foto/{id}), cancellate dopo 30 giorni ----------
@@ -363,7 +367,13 @@
       markDmRead(to);
     } catch (e) { toast('Messaggio non inviato, riprova', 'alert', 'err'); }
   }
-  function markDmRead(p) { const r = dmRead(); r[pairOf(me(), p)] = Date.now(); localStorage.setItem(LS_DMREAD, JSON.stringify(r)); }
+  function markDmRead(p) {
+    const pair = pairOf(me(), p), r = dmRead();
+    r[pair] = Date.now(); localStorage.setItem(LS_DMREAD, JSON.stringify(r));
+    // si scrive nel database solo se c'è un messaggio nuovo dell'altro
+    const last = chatOf(pair).filter(m => m.by !== me()).pop();
+    if (last && last.at > (seenOf(pair)[me()] || 0) && !markDmRead.busy) { markDmRead.busy = true; setTimeout(() => { markDmRead.busy = false; setPath(`dmread/${pair}/${me()}`, Date.now(), true).catch(() => {}); }, 0); }
+  }
 
   window.addEventListener('storage', e => {
     if (e.key === LS_DATA && !db) { try { state = JSON.parse(e.newValue); applyConfig(state.config); render(); } catch (_) {} }
@@ -518,6 +528,28 @@
   let peekDay = null; // giorno toccato nella striscia della Home
   const helloWord = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Buongiorno' : h < 18 && h >= 12 ? 'Buon pomeriggio' : h >= 18 && h < 23 ? 'Buonasera' : 'Buonanotte'; };
   // righe "chi pulisce": faccia, nome, compito, spunta se fatto
+  // giorno senza turni: una frase diversa ogni giorno
+  const FREE_LINES = [
+    'Nessun turno oggi, ma teniamo comunque pulita la casa!',
+    'Oggi niente turni: se vedi qualcosa fuori posto, sistemalo al volo.',
+    'Giornata libera. Un piatto lavato subito è un favore a tutti!',
+    'Niente turni oggi: la casa pulita piace a tutti, teniamola così.'
+  ];
+  // "Oggi puliscono": si apre e si chiude toccando il titolo (resta come l'hai lasciato)
+  const LS_WHO = 'casaDemk.heroWho';
+  const whoBlock = (list, label) => {
+    const open = localStorage.getItem(LS_WHO) !== '0';
+    return `<div class="hero-whobox ${open ? 'open' : ''}">
+      <button class="hw-head" data-herowho="1" type="button" aria-expanded="${open}">
+        <b>${label}</b>
+        <span class="hw-avs">${list.map(x => av(x.who, 'av-xs')).join('')}</span>
+        <span class="hw-chev">${icon('right')}</span>
+      </button>
+      <div class="hw-body"><div>${whoTiles(list)}</div></div>
+    </div>`;
+  };
+  // in Home: chi pulisce oggi, riquadri affiancati a tutta larghezza
+  const whoTiles = list => `<div class="hero-tiles n${Math.min(list.length, 3)}">${list.map(x => `<div class="htile ${state.done[x.id] ? 'is-done' : ''}">${av(x.who)}<span><b>${nick(x.who)}</b><small>${KINDS[x.kind].label}</small></span>${state.done[x.id] ? `<i class="htile-ok">${icon('check')}</i>` : ''}</div>`).join('')}</div>`;
   const whoRows = list => `<div class="hero-who">${list.map(x => `<span class="hwr ${state.done[x.id] ? 'is-done' : ''}">${av(x.who, 'av-xs')}<b>${nick(x.who)}</b><small>${KINDS[x.kind].label}</small>${state.done[x.id] ? icon('check') : ''}</span>`).join('')}</div>`;
   const openTexts = new Set();
   let whoFilter = null; // null = tutti, altrimenti l'id di una persona
@@ -601,9 +633,9 @@
     const others = tasks.filter(x => x.who !== id);
 
     let mode, title, sub, ic, btn = '';
-    if (!tasks.length) { mode = 'free'; ic = 'divano'; title = 'Giorno libero'; sub = 'Oggi nessuno pulisce. Goditi il divano.'; }
-    else if (!mine.length) { mode = 'rest'; ic = 'bolle'; title = 'Oggi sei libero'; sub = `Oggi pulisce:${whoRows(others)}`; }
-    else if (!undone.length) { mode = 'done'; ic = 'stella'; title = 'Fatto, grande!'; sub = 'Il tuo turno di oggi è a posto.'; }
+    if (!tasks.length) { mode = 'free'; ic = 'divano'; title = 'Giorno libero'; sub = FREE_LINES[Math.floor(t / DAY) % FREE_LINES.length]; }
+    else if (!mine.length) { mode = 'rest'; ic = 'bolle'; title = 'Oggi sei libero'; sub = whoBlock(others, others.length === 1 ? 'Oggi pulisce' : 'Oggi puliscono'); }
+    else if (!undone.length) { mode = 'done'; ic = 'stella'; title = 'Fatto, grande!'; sub = `Il tuo turno di oggi è a posto.${others.length ? whoBlock(others, 'Oggi pulisce anche') : ''}`; }
     else {
       const k = KINDS[undone[0].kind];
       mode = undone[0].kind; ic = k.icon; title = k.label; sub = k.help;
@@ -678,13 +710,13 @@
           <div class="today-task">
             <span class="today-ic">${icon(ic)}</span>
             <div class="today-txt">
-              ${mine.length && undone.length ? '<p class="hero-kicker">Oggi tocca a te</p>' : ''}
+              ${mine.length && undone.length ? '<p class="hero-kicker">Oggi tocca a te</p>' : mode === 'rest' ? '<p class="hero-kicker">Niente pulizie per te</p>' : ''}
               <h1 class="hero-title">${title}</h1>
-              <div class="hero-sub">${sub}</div>
             </div>
           </div>
+          <div class="hero-sub hero-sub-${mode === 'rest' ? 'who' : 'txt'}">${sub}</div>
           ${btn}
-          ${nextOut ? `<p class="door-next">${icon('clock')}<span>Prossimo turno: <b>${nextTxt}</b></span></p>` : ''}
+          ${nextOut ? `<p class="door-next"><span class="dn-l">Prossimo</span><b>${nx.inDays === 1 ? 'Domani' : `${cap(DOW_LONG[dowOf(nx.t)]).slice(0, 3)} ${dnum(nx.t)}`}</b><span class="dn-k">${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}</span></p>` : ''}
         </div>
       </section>
       <div class="today-mini ${heroCls}" aria-hidden="true">
@@ -1502,19 +1534,16 @@
     const isNew = p.at > seenMark && !mine;
     if (!mine && mentionsIn(`${p.text || ''} ${Object.values(p.comments || {}).map(c => c.author !== me() ? c.text : '').join(' ')}`).includes(me())) kind += ' mentions-me';
     return `<article class="post ${kind} ${isNew ? 'is-new' : ''}" id="post-${p.id}">
-      <div class="post-head">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${p.pinned ? ` <em class="pin-dot">${icon('pin')}Fissato</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
+      <div class="post-head p-${p.author}">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${p.pinned ? ` <em class="pin-dot">${icon('pin')}Fissato</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
         ${mine ? `<button class="del post-more" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : ''}</div>
       ${body}
       <div class="post-actions">
-        ${pickFor === p.id
-          ? `<span class="react-pick">${REACTS.map(r => `<button class="react ${reacts[me()] === r ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-label="${REACT_LABEL[r]}">${icon(r)}</button>`).join('')}</span>`
-          : `${REACTS.map(r => {
-              const who = Object.keys(reacts).filter(u => reacts[u] === r && PEOPLE[u]);
-              if (!who.length) return '';
-              const on = reacts[me()] === r;
-              return `<button class="react ${on ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${on}" aria-label="${REACT_LABEL[r]}: ${who.map(nick).join(', ')}" title="${who.map(nick).join(', ')}">${icon(r)}<span>${who.length}</span></button>`;
-            }).join('')}<button class="react react-add" data-pick="${p.id}" type="button" aria-label="Aggiungi una reazione">${icon('ride')}<i>+</i></button>`}
-        <button class="react react-reply ${open ? 'on' : ''}" data-replies="${p.id}" type="button" aria-expanded="${open}" aria-label="Rispondi">${icon('chat')}${comments.length ? `<span>${comments.length}</span>` : ''}</button>
+        <span class="ra-reacts">${REACTS.map(r => {
+          const who = Object.keys(reacts).filter(u => reacts[u] === r && PEOPLE[u]);
+          const on = reacts[me()] === r;
+          return `<button class="react ra ${on ? 'on' : ''} ${who.length ? 'has' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${on}" aria-label="${REACT_LABEL[r]}${who.length ? `: ${who.map(nick).join(', ')}` : ''}" ${who.length ? `title="${who.map(nick).join(', ')}"` : ''}>${icon(r)}${who.length ? `<span>${who.length}</span>` : ''}</button>`;
+        }).join('')}</span>
+        <button class="ra-reply ${open ? 'on' : ''}" data-replies="${p.id}" type="button" aria-expanded="${open}">${icon('chat')}${comments.length ? `${comments.length} ${comments.length === 1 ? 'risposta' : 'risposte'}` : 'Rispondi'}</button>
         ${extra}
       </div>
       ${comments.length || open ? replies : ''}
@@ -1562,8 +1591,8 @@
   // in cima alla Bacheca: Tutti (la Bacheca) e una chat privata per ogni coinquilino
   function chatRow(on) {
     return `<nav class="chat-row" aria-label="Con chi scrivi">
-      <button class="cr cr-all ${on === 'tutti' ? 'on' : ''}" ${on === 'tutti' ? 'aria-current="page"' : 'data-go="bacheca"'} type="button"><span class="cr-ic">${icon('casa')}</span><b>Tutti</b></button>
-      ${IDS.filter(p => p !== me()).map(p => { const n = unreadFrom(p); return `<button class="cr p-${p} ${on === p ? 'on' : ''}" ${on === p ? 'aria-current="page"' : `data-chat="${p}"`} type="button">${av(p)}${n ? `<i class="cr-n">${n > 9 ? '9+' : n}</i>` : ''}<b>${esc(nick(p))}</b></button>`; }).join('')}
+      <button class="cr cr-all ${on === 'tutti' ? 'on' : ''}" ${on === 'tutti' ? 'aria-current="page"' : 'data-go="bacheca"'} type="button"><span class="cr-ring"><span class="cr-ic">${icon('casa')}</span></span><b>Tutti</b></button>
+      ${IDS.filter(p => p !== me()).map(p => { const n = unreadFrom(p); return `<button class="cr p-${p} ${on === p ? 'on' : ''} ${n ? 'has-new' : ''}" ${on === p ? 'aria-current="page"' : `data-chat="${p}"`} type="button" aria-label="Chat con ${esc(nick(p))}${n ? `, ${n} da leggere` : ''}"><span class="cr-ring">${av(p)}</span>${n ? `<i class="cr-n">${n > 9 ? '9+' : n}</i>` : ''}<b>${esc(nick(p))}</b></button>`; }).join('')}
     </nav>`;
   }
   function renderChat() {
@@ -1571,6 +1600,8 @@
     if (!PEOPLE[p] || p === me()) { screen = 'bacheca'; return renderBacheca(); }
     markDmRead(p);
     const list = chatOf(pairOf(me(), p));
+    const seenAt = seenOf(pairOf(me(), p))[p] || 0;
+    const lastMine = [...list].reverse().find(m => m.by === me());
     let html = '', lastG = '';
     list.forEach((m, i) => {
       const g = dayGroup(m.at);
@@ -1580,15 +1611,16 @@
       html += `<div class="msg ${mine ? 'mine' : 'theirs'} p-${m.by} ${tail ? 'tail' : ''} ${m.foto ? 'has-photo' : ''}">
         ${m.foto ? photoHtml(m.foto, m.at) : ''}${m.text ? `<p>${richText(m.text)}</p>` : ''}
         ${tail ? `<small>${hhmm(m.at)}</small>` : ''}
+        ${m === lastMine && list[list.length - 1] === m ? `<em class="msg-seen ${seenAt >= m.at ? 'on' : ''}">${seenAt >= m.at ? `${icon('check')}Visto` : 'Inviato'}</em>` : ''}
         ${mine && Date.now() - m.at < 10 * 60000 ? `<button class="msg-del" data-dmdel="${m.id}" type="button" aria-label="Elimina">${icon('x')}</button>` : ''}
       </div>`;
     });
     return `<div class="screen chat-screen">
-      ${pageHead('bacheca', esc(nick(p)), `${icon('lock')}Solo tu e ${esc(nick(p))}`)}
-      ${chatRow(p)}
+      ${pageHead('bacheca', esc(nick(p)), `${icon('lock')}Solo voi due`, chatRow(p))}
       <div class="chat">${html || `<div class="card empty">${av(p, 'av-xl')}<p>Scrivi a ${esc(nick(p))}: lo leggete solo voi due.<br><small>Puoi mandare anche una foto: sparisce dopo ${PHOTO_DAYS} giorni.</small></p></div>`}</div>
     </div>`;
   }
+  const openPins = new Set();
   function renderBacheca() {
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
@@ -1605,10 +1637,9 @@
       wasNew = isNew;
     });
     return `<div class="screen">
-      ${pageHead('bacheca', 'Bacheca', 'Messaggi, eventi e cambi')}
-      ${chatRow('tutti')}
+      ${pageHead('bacheca', 'Bacheca', '', chatRow('tutti'))}
       <div class="feed-filters" role="tablist">${FILTERS.map(([k, l]) => `<button class="ff ${feedFilter === k ? 'on' : ''}" data-filter="${k}" type="button" role="tab" aria-selected="${feedFilter === k}">${l}</button>`).join('')}</div>
-      ${pinned.length ? `<section class="pinned"><h2 class="section-title">${icon('pin')}Fissati</h2>${pinned.map(postHtml).join('')}</section>` : ''}
+      ${pinned.length ? `<section class="pinned">${pinned.map(p => openPins.has(p.id) ? postHtml(p) : `<button class="pin-row" data-pinopen="${p.id}" type="button">${icon('pin')}<span><b>${esc(nick(p.author))}</b> ${esc(p.text || 'Foto')}</span>${icon('right')}</button>`).join('')}</section>` : ''}
       ${waiting.length ? `<section class="waiting"><h2 class="section-title">Aspettano te <span class="count">${waiting.length}</span></h2>${waiting.map(postHtml).join('')}</section>` : ''}
       <div class="feed">
         ${html || `<div class="card empty">${icon('chat', 'ic-xl')}<p>${feedFilter === 'tutto' ? 'Ancora silenzio. Rompi il ghiaccio!' : 'Niente qui, per ora.'}</p></div>`}
@@ -1918,6 +1949,7 @@
       else el.classList.remove('clamp');
     });
     fillPhotos();
+    updateSirio();
     if (screen === 'chat') { const n = view.querySelectorAll('.msg').length; if (screenChanged || n !== chatCount) window.scrollTo({ top: document.body.scrollHeight }); chatCount = n; }
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${poppedReact[1]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
@@ -2554,6 +2586,76 @@
     document.querySelectorAll('.msg.show-del').forEach(x => { if (x !== m) x.classList.remove('show-del'); });
     if (m && m.querySelector('.msg-del')) m.classList.toggle('show-del');
   });
+  // ---------- Sirio: il tram sotto casa (fermata Sant'Anna, dal lunedì al sabato) ----------
+  const SIRIO = {
+    emi: '6:42 6:57 7:24 7:39 8:06 8:21 8:48 9:03 9:30 9:45 10:12 10:27 10:54 11:09 11:36 11:51 12:18 12:33 13:00 13:15 13:42 13:57 14:24 14:39 15:06 15:21 15:48 16:03 16:30 16:45 17:12 17:27 17:54 18:09 18:36 18:51 19:18 19:33 20:00 20:15 20:42 20:57'.split(' '),
+    smp: '7:01 7:16 7:43 7:58 8:25 8:40 9:07 9:22 9:49 10:04 10:31 10:46 11:13 11:28 11:55 12:10 12:37 12:52 13:19 13:34 14:01 14:16 14:43 14:58 15:25 15:40 16:07 16:22 16:49 17:04 17:31 17:46 18:13 18:28 18:55 19:10 19:37 19:52 20:19 20:34 21:01 21:16'.split(' ')
+  };
+  const SIRIO_DIR = { emi: ['Emiciclo', 'Verso Emiciclo Garibaldi'], smp: ['S. Maria', 'Verso Santa Maria di Pisa'] };
+  const SIRIO_FOOT = { emi: '* La corsa delle 6:42 parte dalla Stazione FS.', smp: '* Le corse delle 21:01 e 21:16 arrivano solo alla Stazione FS.' };
+  const SIRIO_NOTE = { emi: { '6:42': 'parte dalla Stazione FS' }, smp: { '21:01': 'arriva solo alla Stazione FS', '21:16': 'arriva solo alla Stazione FS' } };
+  const sMin = t => { const [h, m] = t.split(':'); return h * 60 + Number(m); };
+  const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  // il prossimo Sirio da adesso: { t, k (giorni da oggi), wait (minuti, solo oggi), after (quello dopo) }
+  function sirioNext(dir, now = new Date()) {
+    const nowM = now.getHours() * 60 + now.getMinutes();
+    for (let k = 0; k < 8; k++) {
+      const d = new Date(now); d.setDate(d.getDate() + k);
+      if (d.getDay() === 0) continue;
+      const list = SIRIO[dir], i = list.findIndex(t => k > 0 || sMin(t) >= nowM);
+      if (i < 0) continue;
+      return { t: list[i], k, day: d.getDay(), wait: k === 0 ? sMin(list[i]) - nowM : null, after: list[i + 1] || null };
+    }
+  }
+  const sirioWhen = n => n.k === 0 ? `alle ${n.t}` : n.k === 1 ? `domani alle ${n.t}` : `${GIORNI[n.day]} alle ${n.t}`;
+  const sirioWait = n => n.k !== 0 ? '' : n.wait <= 0 ? 'adesso' : n.wait < 60 ? `tra ${n.wait} min` : `tra ${Math.floor(n.wait / 60)} h ${n.wait % 60 ? `${n.wait % 60} min` : ''}`.trim();
+  const sirioEl = document.createElement('button');
+  sirioEl.id = 'sirio'; sirioEl.type = 'button'; sirioEl.hidden = true; sirioEl.dataset.sirio = 'emi';
+  document.body.appendChild(sirioEl);
+  let sirioSig = '';
+  function updateSirio() {
+    const show = !!me() && screen === 'oggi'; // durante l'ingresso lo nasconde il CSS (gate-open)
+    sirioEl.hidden = !show;
+    document.body.classList.toggle('has-sirio', show);
+    if (!show) return;
+    const nav = document.querySelector('.nav');
+    sirioEl.style.bottom = (nav ? window.innerHeight - nav.getBoundingClientRect().top + 12 : 100) + 'px';
+    const n = sirioNext('emi');
+    const soon = n.k === 0 && n.wait <= 3;
+    const sig = `${n.t}|${n.k}|${sirioWait(n)}`;
+    if (sig === sirioSig) return;
+    const changed = sirioSig && sirioSig.split('|')[0] !== n.t;
+    sirioSig = sig;
+    sirioEl.classList.toggle('soon', soon);
+    sirioEl.setAttribute('aria-label', `Sirio verso Emiciclo ${sirioWhen(n)}${sirioWait(n) ? ', ' + sirioWait(n) : ''}. Tocca per tutti gli orari`);
+    sirioEl.innerHTML = `<span class="sr-ic">${icon('tram')}</span><span class="sr-txt"><b>Sirio ${sirioWhen(n)}</b>${sirioWait(n) ? `<small>${sirioWait(n)}</small>` : '<small>verso Emiciclo</small>'}</span>`;
+    if (changed && !calm()) { sirioEl.classList.remove('flip'); void sirioEl.offsetWidth; sirioEl.classList.add('flip'); }
+  }
+  setInterval(() => { if (!document.hidden) updateSirio(); }, 15000);
+  window.addEventListener('resize', () => { sirioSig = ''; updateSirio(); });
+  function openSirioSheet(dir = 'emi') {
+    $('#sheet').dataset.locked = '0';
+    const n = sirioNext(dir);
+    const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
+    const today = now.getDay() !== 0;
+    const hours = {};
+    SIRIO[dir].forEach(t => (hours[t.split(':')[0]] = hours[t.split(':')[0]] || []).push(t));
+    const note = SIRIO_NOTE[dir];
+    openSheet(`${sheetHead('Sirio · Sant\'Anna')}
+      <div class="seg" role="tablist">${Object.entries(SIRIO_DIR).map(([k, [short]]) => `<button class="seg-b ${k === dir ? 'on' : ''}" data-sirio="${k}" type="button" role="tab" aria-selected="${k === dir}">${icon(k === 'emi' ? 'right' : 'left')}${short}</button>`).join('')}</div>
+      <div class="sr-hero">
+        <span class="sr-hero-ic">${icon('tram')}</span>
+        <div><small>${SIRIO_DIR[dir][1]}</small><b>${n.k === 0 ? n.t : sirioWhen(n)}</b>
+        <span>${n.k === 0 ? `${sirioWait(n)}${n.after ? ` · poi alle ${n.after}` : ' · è l\'ultimo di oggi'}` : today ? 'Per oggi le corse sono finite' : 'La domenica il Sirio non passa'}</span>${note[n.t] ? `<em>Questa corsa ${note[n.t]}</em>` : ''}</div>
+      </div>
+      <div class="sr-list">${Object.entries(hours).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(t => {
+        const past = today && sMin(t) < nowM, next = n.k === 0 && t === n.t;
+        return `<span class="sr-t ${past ? 'past' : ''} ${next ? 'next' : ''}">:${t.split(':')[1]}${note[t] ? '<i>*</i>' : ''}</span>`;
+      }).join('')}</div>`).join('')}</div>
+      <p class="sr-foot">Dal lunedì al sabato, la domenica non passa. ${SIRIO_FOOT[dir]}</p>`);
+    setTimeout(() => $('#sheet .sr-t.next')?.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }), 380);
+  }
+
   // ---------- Azioni ----------
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -2561,7 +2663,17 @@
     const d = b.dataset;
 
     if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
+    if (d.sirio) return openSirioSheet(d.sirio);
+    if (d.herowho) {
+      const open = localStorage.getItem(LS_WHO) === '0';
+      localStorage.setItem(LS_WHO, open ? '1' : '0');
+      const box = b.closest('.hero-whobox');
+      box.classList.toggle('open', open);
+      b.setAttribute('aria-expanded', open);
+      return;
+    }
     if (d.chat) { chatWith = d.chat; return go('chat'); }
+    if (d.pinopen) { openPins.add(d.pinopen); return render(); }
     if (d.pickphoto) return pickPhoto(d.pickphoto);
     if (d.photo) return openPhoto(d.photo);
     if (d.dmdel) { const pair = pairOf(me(), chatWith); const m = (chatOf(pair).find(x => x.id === d.dmdel)); if (m && m.by === me()) { setPath(`dm/${pair}/${d.dmdel}`, null, true); if (m.foto) { setPath(`foto/${m.foto}`, null, true); setPath(`fotoidx/${m.foto}`, null, true); } } return; }
@@ -2609,7 +2721,7 @@
       return;
     }
     if (d.sel) { daySel = Number(d.sel); return render(); }
-    if (b.id === 'plusBtn') return openNewSheet();
+    if (b.id === 'plusBtn') { if (!calm()) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } return openNewSheet(); }
     if (d.tap) return openTap(b, d.tap);
     if (d.new === 'manca') return openMissSheet();
     if (d.new === 'cambio') return openSwapSheet();
