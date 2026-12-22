@@ -5593,6 +5593,10 @@ button.rb-p:active { background: rgba(127, 127, 127, .16); }
 .nv-h { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
 .nv-h h2 { margin: 0; font: 700 14px/1 var(--f); }
 .nv-h .x-btn { width: 44px; height: 44px; margin-right: -4px; background: rgba(0, 0, 0, .22) !important; color: #fff !important; box-shadow: none !important; }
+.nv-no { position: relative; margin: 0 8px 0 auto; padding: 0 14px; height: 34px; border: 0; border-radius: 17px; background: rgba(0, 0, 0, .22); color: #fff; font: 700 14px/1 var(--f); white-space: nowrap; }
+.nv-h h2 { white-space: nowrap; }
+@media (max-width: 345px) { .nv-no { padding: 0 10px; margin-right: 6px; font-size: 12px; } }
+.nv-no::after { content: ""; position: absolute; inset: -5px 0; }
 .nv-ti { display: flex; align-items: center; gap: 14px; }
 .nv-ti > span:last-child { min-width: 0; }
 .nv-ic { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: #fff; color: var(--nc); box-shadow: 0 4px 0 rgba(0, 0, 0, .22); }

@@ -491,8 +491,26 @@
 
   // ---------- Tastiera aperta: via la barra in basso (su iPhone finiva a metà schermo) ----------
   const isField = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|date|time)$/.test(el.type)));
-  document.addEventListener('focusin', e => { if (isField(e.target)) document.body.classList.add('typing'); });
-  document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 60));
+  // La barra sparisce solo con la tastiera davvero aperta: un campo può restare attivo anche dopo che si è chiusa
+  // (succede dopo aver mandato una risposta), e su iPhone un campo tolto dalla pagina non avvisa di aver perso il fuoco.
+  const altezze = {}; // la più alta vista per ogni larghezza: è lo schermo senza tastiera
+  function tastieraAperta() {
+    const vv = window.visualViewport, w = window.innerWidth;
+    altezze[w] = Math.max(altezze[w] || 0, window.innerHeight);
+    return !vv || altezze[w] - vv.height * vv.scale > 120;
+  }
+  let tastT = null;
+  function guardaTastiera() {
+    const on = isField(document.activeElement) && tastieraAperta();
+    if (on === document.body.classList.contains('typing')) return;
+    document.body.classList.toggle('typing', on);
+    placeDock();
+  }
+  const riguarda = ms => { clearTimeout(tastT); tastT = setTimeout(guardaTastiera, ms); };
+  tastieraAperta();
+  document.addEventListener('focusin', e => { if (!isField(e.target)) return; document.body.classList.add('typing'); riguarda(700); }); // il tempo che la tastiera salga
+  document.addEventListener('focusout', () => riguarda(60));
+  window.visualViewport?.addEventListener('resize', () => riguarda(120));
 
   // ---------- Notifiche push ----------
   const VAPID = (window.CASA_CONFIG || {}).vapidKey || '';
@@ -3361,6 +3379,7 @@
       else if (t0 && t0.lett && ca) volaLettera(ca, t0.lett);
       if (sc) entraPagina(sc, verso, dTesta, stessa);
     }
+    if (document.body.classList.contains('typing')) riguarda(700); // il campo può essere sparito con la pagina vecchia
     if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
     document.querySelectorAll('main form [name]').forEach(el => {
       const k = `${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`;
@@ -4036,7 +4055,11 @@
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
   const NEWS_VER = 10;
-  const LS_NEWS = 'casaDemk.newsSeen';
+  // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
+  const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
+  let newsOra = false; // una volta sola per ogni apertura dell'app
+  const newsVolte = () => { const [v, n] = (localStorage.getItem(LS_NEWSN) || '').split(':').map(Number); return v === NEWS_VER ? n : Number(localStorage.getItem(LS_NEWS)) === NEWS_VER ? 1 : 0; }; // LS_NEWS: le versioni di prima segnavano solo "vista"
+  const newsAncora = () => Number(localStorage.getItem(LS_NEWSNO) || 0) < NEWS_VER && newsVolte() < NEWS_VOLTE;
   const nvR = (sx, t, sub, dx = '', cls = '') => `<div class="nx-r ${cls}">${sx}<span class="nx-t"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${dx}</div>`;
   const nvI = (ic, col) => `<span class="nx-ic" style="--c:${col}">${icon(ic)}</span>`;
   const nvLista = l => `<div class="nx-c nx-f">${l.map(x => `<div class="nx-r">${icon('check')}<b>${x}</b></div>`).join('')}</div>`;
@@ -4106,11 +4129,10 @@
     nvTo = i; nvMove(i);
     tr.scrollTo({ left: i * tr.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
   }
-  function openNewsSheet() {
-    localStorage.setItem(LS_NEWS, String(NEWS_VER));
+  function openNewsSheet(daSola) {
     $('#sheet').dataset.locked = '0';
     openSheet(`<div class="nv-top"><div class="nv-bar" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
-        <div class="nv-h"><h2 id="sheetTitle"><span id="nvN" aria-live="polite"></span></h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div><div class="nv-ti"></div></div>
+        <div class="nv-h"><h2 id="sheetTitle"><span id="nvN" aria-live="polite"></span></h2>${daSola ? '<button class="nv-no" data-nvno="1" type="button">Non mostrare più</button>' : ''}<button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div><div class="nv-ti"></div></div>
       <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m" aria-hidden="true">${n.m()}</div><p>${n.s()}</p></section>`).join('')}</div>
       <div class="nv-go"><button class="nv-pr" id="nvPrev" data-nvprev="1" type="button" aria-label="Quella prima">${icon('left')}</button><button class="btn" id="nvNext" data-nvnext="1" type="button"></button></div>`);
     const tr = $('#sheet .nv-track');
@@ -4131,9 +4153,11 @@
     if (!me() || !ready || lim || $('#gate')?.hidden === false) return;
     // al primo ingresso (e a ogni apertura finché non è fatto) si sceglie la propria password
     if (needPass() && !passAsked && !$('#sheet').classList.contains('open')) { passAsked = true; return openPassSheet(true); }
-    if (passAsked || Number(localStorage.getItem(LS_NEWS) || 0) >= NEWS_VER) return;
+    if (passAsked || newsOra || !newsAncora()) return;
     if ($('#sheet').classList.contains('open')) return;
-    openNewsSheet();
+    newsOra = true;
+    localStorage.setItem(LS_NEWSN, `${NEWS_VER}:${newsVolte() + 1}`);
+    openNewsSheet(true);
   }
 
   // back: dove porta la freccia, es. 'data-new="back"'
@@ -4415,7 +4439,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   const hold = e => { e.preventDefault(); e.stopImmediatePropagation(); waitToast(); };
   document.addEventListener('submit', e => { if ((!ready || lim) && !['login', 'pass'].includes(e.target.dataset.form)) hold(e); }, true);
   // senza rete si può solo guardare: turni, Sirio, info casa, tema
-  const LIM_OK = '[data-go], [data-week], [data-sel], [data-tgrid], [data-sirio], [data-close], #meChip, #indietro, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="news"], [data-nvnext], [data-nvprev]';
+  const LIM_OK = '[data-go], [data-week], [data-sel], [data-tgrid], [data-sirio], [data-close], #meChip, #indietro, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="news"], [data-nvnext], [data-nvprev], [data-nvno]';
   document.addEventListener('click', e => { const b = lim && e.target.closest('button'); if (b && !b.closest('#gate') && !b.matches(LIM_OK)) hold(e); }, true);
   document.addEventListener('click', e => { if (!ready && !lim && e.target.closest('#plusBtn, [data-new], [data-pickphoto], [data-super], [data-plus], [data-insieme], [data-lav], [data-poll], [data-smartmiss], [data-menu="away"], [data-menu="gestione"]')) hold(e); }, true);
   document.addEventListener('click', e => {
@@ -4486,6 +4510,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return;
     }
     if (d.nvnext) return nvVai(nvAt + 1);
+    if (d.nvno) { localStorage.setItem(LS_NEWSNO, String(NEWS_VER)); closeSheet(); return toast('Ok. Le ritrovi nel tuo profilo', 'check'); }
     if (d.nvprev) return nvVai(nvAt - 1);
     if (d.gtab === 'info') return go('info');
     if ('gtab' in d) { gTab = d.gtab || null; vaiY = 0; render(); return fermaY(); }
