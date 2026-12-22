@@ -1,60 +1,145 @@
 {
   "rules": {
     "casa": {
-      ".read": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/)",
+      ".read": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists()",
       "done": {
         "$t": {
-          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('by').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('by').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) || (data.exists() && data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()))"
         }
       },
       "swaps": {
         "$t": {
-          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists() && newData.child('to').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && newData.child('to').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) || (data.exists() && !newData.exists() && data.child('to').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !root.child('casa/done').child($t).exists()))"
         }
       },
       "posts": {
         "$p": {
-          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))",
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && newData.child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) || (data.exists() && data.child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()))",
           "reacts": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
+              ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) && data.parent().parent().child('author').exists()"
             }
           },
           "plus": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
+              ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) && data.parent().parent().child('author').exists()"
             }
           },
           "going": {
             "$u": {
-              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
+              ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) && data.parent().parent().child('author').exists()"
             }
           },
           "solvedBy": {
-            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
+            ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists()) && data.parent().child('author').exists() && ((!data.exists() && root.child('casa/config/people').child(newData.val()).exists() && !root.child('casa/config/people').child(newData.val()).child('off').exists() && (newData.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.parent().child('markedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) || (data.exists() && !newData.exists() && (data.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.parent().child('markedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())))"
           },
           "solvedAt": {
-            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && (!data.exists() || data.parent().child('solvedBy').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico'))"
+            ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists()) && data.parent().child('author').exists() && (!data.exists() || data.parent().child('solvedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.parent().child('markedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())"
           },
           "acceptedBy": {
-            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists() && newData.val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && data.parent().child('author').val() !== auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')"
+            ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && newData.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && data.parent().child('author').val() !== root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) || (data.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()))) && data.parent().child('author').exists()"
           },
           "acceptedAt": {
-            ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && !data.exists()"
+            ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (!data.exists() || (!newData.exists() && data.parent().child('acceptedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))) && data.parent().child('author').exists()"
           },
           "comments": {
             "$c": {
-              ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && ((!data.exists() && newData.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')) || (data.exists() && data.child('author').val() === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico') && !newData.exists()))"
+              ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && newData.child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) || (data.exists() && data.child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()))) && data.parent().parent().child('author').exists()"
             }
+          },
+          "text": {
+            ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && data.exists() && data.parent().child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && data.parent().child('type').val() === 'post' && data.parent().child('at').val() > now - 660000 && newData.isString() && newData.val().length > 0 && newData.val().length <= 500"
+          },
+          "editedAt": {
+            ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && data.parent().child('author').exists() && data.parent().child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && (newData.isNumber() || !newData.exists())"
+          },
+          "pinned": {
+            ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && data.parent().child('author').exists() && data.parent().child('author').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && (newData.val() === true || !newData.exists())"
+          },
+          "votes": {
+            "$u": {
+              ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()) && data.parent().parent().child('author').exists() && (newData.isNumber() || !newData.exists())"
+            }
+          },
+          "markedBy": {
+            ".write": "(auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists()) && data.parent().child('author').exists() && ((!data.exists() && newData.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !data.parent().child('solvedBy').exists()) || (data.val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()))"
           }
+        }
+      },
+      "away": {
+        "$u": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
+          ".validate": "!newData.exists() || (newData.child('from').isNumber() && newData.child('to').isNumber() && newData.child('to').val() >= newData.child('from').val())"
+        }
+      },
+      "tonight": {
+        "$d": {
+          "$u": {
+            ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
+            ".validate": "!newData.exists() || newData.val() === 'si' || newData.val() === 'no'"
+          }
+        }
+      },
+      "pays": {
+        "$id": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && root.child('casa/config/people').child(newData.child('by').val()).exists() && (newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || newData.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) || (data.exists() && !newData.exists() && (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())))",
+          ".validate": "!newData.exists() || (newData.child('amount').isNumber() && newData.child('amount').val() > 0 && newData.child('amount').val() <= 100000)"
+        }
+      },
+      "prefs": {
+        "$u": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
+          ".validate": "!newData.child('zitto').exists() || (newData.child('zitto/da').isString() && newData.child('zitto/da').val().matches(/^[0-2][0-9]:[0-5][0-9]$/) && newData.child('zitto/a').isString() && newData.child('zitto/a').val().matches(/^[0-2][0-9]:[0-5][0-9]$/))"
+        }
+      },
+      "nudges": {
+        "$t": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && !data.exists() && newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && newData.child('to').isString() && newData.child('to').val() !== root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()"
+        }
+      },
+      "config": {
+        ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (root.child('casa/config/managers').child(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()).val() === true || (!root.child('casa/config/managers').exists() && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() === 'kiril'))",
+        "people": {
+          ".read": true
         }
       }
     },
     "tokens": {
       "$u": {
         "$k": {
-          ".write": "auth != null && auth.token.email.matches(/^(mark|davide|kiril|leryn)@demk\\.house$/) && $u === auth.token.email.replace('@demk.house', '').replace('mark', 'marco').replace('leryn', 'enrico')",
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
           ".validate": "!newData.exists() || (newData.child('token').isString() && newData.child('token').val().length < 600)"
+        }
+      }
+    },
+    "dm": {
+      "$pair": {
+        ".read": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ($pair.beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || $pair.endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))",
+        "$m": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ($pair.beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || $pair.endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) && (data.exists() ? (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()) : newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())",
+          ".validate": "!newData.exists() || (newData.child('at').isNumber() && (newData.child('text').isString() ? newData.child('text').val().length <= 1000 : newData.child('foto').isString()))"
+        }
+      }
+    },
+    "foto": {
+      "$f": {
+        ".read": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (data.child('scope').val() === 'casa' || (data.child('scope').val().beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || data.child('scope').val().endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())))",
+        ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (data.exists() ? (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()) : newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())",
+        ".validate": "!newData.exists() || (newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/jpeg;base64,') && newData.child('data').val().length < 450000 && newData.child('at').isNumber() && newData.child('scope').isString() && (newData.child('scope').val() === 'casa' || (newData.child('scope').val().beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || newData.child('scope').val().endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))))"
+      }
+    },
+    "fotoidx": {
+      "$f": {
+        ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (data.exists() ? (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() && !newData.exists()) : newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())",
+        ".validate": "!newData.exists() || newData.child('at').isNumber()"
+      }
+    },
+    "dmread": {
+      "$pair": {
+        ".read": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ($pair.beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || $pair.endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))",
+        "$u": {
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ($pair.beginsWith(root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() + '_') || $pair.endsWith('_' + root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
         }
       }
     }

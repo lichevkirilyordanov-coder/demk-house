@@ -22,13 +22,18 @@ self.addEventListener('fetch', e => {
   const lib = url.hostname === 'www.gstatic.com' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (!same && !lib) return; // database, login, Cloudflare: sempre dalla rete
   // la pagina: prima la rete (così si vede subito la versione nuova), senza rete la copia
+  // (se la rete c'è ma non risponde, dopo 4 secondi si apre la copia)
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(ca => ca.put(req, c)); } return r; })
-      .catch(() => caches.match(req).then(r => r || caches.match('./'))));
+    const copy = () => caches.match(url.origin + url.pathname, { ignoreVary: true }).then(r => r || caches.match('./', { ignoreVary: true }));
+    const net = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(ca => ca.put(url.origin + url.pathname, c)); } return r; });
+    e.respondWith(new Promise(ok => {
+      const t = setTimeout(() => copy().then(r => r && ok(r)), 4000);
+      net.then(r => { clearTimeout(t); ok(r); }, () => { clearTimeout(t); copy().then(r => ok(r || Response.error())); });
+    }));
     return;
   }
   // file con versione (?v=), immagini, librerie e font: dalla copia, subito; la rete aggiorna in sottofondo
-  e.respondWith(caches.open(CACHE).then(ca => ca.match(req).then(hit => {
+  e.respondWith(caches.open(CACHE).then(ca => ca.match(req, { ignoreVary: true }).then(hit => {
     const net = fetch(req).then(r => { if (r.ok || r.type === 'opaque') ca.put(req, r.clone()); return r; }).catch(() => hit);
     return hit || net;
   })));

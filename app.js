@@ -145,42 +145,36 @@
     if (meta) meta.content = document.documentElement.dataset.theme === 'day' ? '#eef1f5' : '#111827';
   }
   applyPrefs();
-  // Password di ognuno (impronta SHA-256, non il testo in chiaro).
-  // Per cambiarla: printf 'nuova' | shasum -a 256
-  const PASS = {
-    marco:  '2d0c2af65b08856f715e848940be39eee91db7331153390db40863f0bf61025f',
-    davide: '2d0c2af65b08856f715e848940be39eee91db7331153390db40863f0bf61025f',
-    kiril:  '2d0c2af65b08856f715e848940be39eee91db7331153390db40863f0bf61025f',
-    enrico: '2d0c2af65b08856f715e848940be39eee91db7331153390db40863f0bf61025f'
-  };
-  async function sha256(txt) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  let state = { done: {}, posts: {}, swaps: {}, away: {}, tonight: {}, pays: {}, nudges: {}, config: null };
+  let state = { done: {}, posts: {}, swaps: {}, away: {}, tonight: {}, pays: {}, nudges: {}, prefs: {}, config: null };
   let db = null;
   let fbAuth = null;
+  let lim = ''; // senza rete: vedi "senza internet"
+  let ready = false, onReady = null; // ready: i dati della casa sono arrivati (prima non si mostra e non si salva niente)
   const FB = (window.CASA_CONFIG || {}).firebase || {};
   const FB_ON = !!(FB.apiKey && FB.databaseURL);
   // nome dell'account Firebase di ognuno (Marco è "mark", Enrico è "leryn")
   const DOMAIN = (window.CASA_CONFIG || {}).emailDomain || 'demk.house';
   const emailOf = id => `${PEOPLE[id]?.login || id}@${DOMAIN}`;
   const idOfEmail = email => { const n = String(email).split('@')[0]; return Object.keys(PEOPLE).find(k => PEOPLE[k].login === n) || n; };
+  if (!FB_ON) ready = true;
   if (!FB_ON) try { state = Object.assign(state, JSON.parse(localStorage.getItem(LS_DATA) || '{}')); } catch (e) { /* si riparte */ }
   applyConfig(state.config);
 
+  // rimette com'era una cosa appena tolta (senza avvisare di nuovo gli altri)
+  const putBack = (path, old, raw) => () => setPath(path, old, raw, true).then(() => toast('Rimesso com\'era', 'check')).catch(() => {});
+  const copyOf = v => JSON.parse(JSON.stringify(v));
   let failToastAt = 0;
-  function setPath(path, value, raw) {
-    if (FB_ON && !db) {
-      toast('Un attimo, mi sto collegando alla casa…', 'clock', 'info');
+  const waitToast = () => lim ? toast(lim === 'net' ? 'Serve internet: riprova quando torna la rete' : 'Il server non risponde: riprova tra poco', 'wifi', 'info') : toast('Mi sto ancora collegando: riprova tra un attimo', 'clock', 'info');
+  function setPath(path, value, raw, quiet) {
+    if (!ready || lim) {
+      waitToast();
       return Promise.reject(new Error('offline'));
     }
     if (db) {
       const w = db.ref((raw ? '' : 'casa/') + path).set(value);
       w.catch(() => { if (Date.now() - failToastAt > 3000) { failToastAt = Date.now(); toast('Non salvato: qualcuno ha appena cambiato la stessa cosa', 'alert', 'err'); } });
       // cose nuove che gli altri devono sapere: dopo il salvataggio avvisa il "postino" (Cloudflare)
-      if (value !== null && NOTIFY_URL && (raw ? /^dm\/[\w-]+\/[\w-]+$/.test(path) : (/^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path) || /^nudges\/[\w-]+$/.test(path)))) {
+      if (value !== null && !quiet && NOTIFY_URL && (raw ? /^dm\/[\w-]+\/[\w-]+$/.test(path) : (/^posts\/[\w-]+(\/acceptedBy|\/comments\/[\w-]+)?$/.test(path) || /^(nudges|config\/info\/bollette)\/[\w-]+$/.test(path)))) {
         w.then(() => fbAuth.currentUser && fbAuth.currentUser.getIdToken())
           .then(idToken => idToken && fetch(NOTIFY_URL.replace(/\/$/, '') + '/notify', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken, path }), keepalive: true
@@ -204,10 +198,11 @@
     const load = src => new Promise((ok, ko) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = ko; document.head.appendChild(x); });
     const v = 'https://www.gstatic.com/firebasejs/10.14.1/';
     let ref = null;
+    fbFail = false;
     load(v + 'firebase-app-compat.js')
       .then(() => Promise.all([load(v + 'firebase-auth-compat.js'), load(v + 'firebase-database-compat.js')]))
       .then(() => {
-        firebase.initializeApp(FB);
+        if (!(firebase.apps && firebase.apps.length)) firebase.initializeApp(FB);
         fbAuth = firebase.auth();
         // chi abita in casa si legge anche prima di entrare: serve alla schermata d'accesso
         firebase.database().ref('casa/config/people').once('value').then(sn => {
@@ -220,6 +215,8 @@
         }).catch(() => {});
         fbAuth.onAuthStateChanged(user => {
           if (ref) { ref.off(); ref = null; db = null; }
+          ready = false; passAsked = false; noUser = !user;
+          if (user) planCheck(navigator.onLine === false ? 300 : 3500); else { clearTimeout(netT); setNet('', true); } // chi deve ancora entrare vede solo l'accesso
           if (!user) {
             // sessione scaduta (Safari a volte la cancella): il nome resta, si chiede solo la password
             if (me()) openGate('login', me());
@@ -231,24 +228,136 @@
           ref = db.ref('casa');
           if (!window._demkConn) {
             window._demkConn = true;
-            let t = null;
             db.ref('.info/connected').on('value', sn => {
-              clearTimeout(t);
-              if (sn.val()) { if (document.body.classList.contains('offline')) toast('Di nuovo online: tutto sincronizzato', 'check'); document.body.classList.remove('offline'); }
-              else t = setTimeout(() => document.body.classList.add('offline'), 2500);
+              if (sn.val()) { conn = true; clearTimeout(netT); if (ready) setNet(''); }
+              else { if (conn) stampCopy(); conn = false; if (Date.now() - bootAt > 5000 || navigator.onLine === false) planCheck(navigator.onLine === false ? 1200 : 6000); }
             });
           }
           setTimeout(() => enablePush(true), 1500);
           listenChats();
           ref.on('value', snap => {
             const val = snap.val() || {};
-            state = { done: val.done || {}, posts: val.posts || {}, swaps: val.swaps || {}, away: val.away || {}, tonight: val.tonight || {}, pays: val.pays || {}, nudges: val.nudges || {}, config: val.config || null };
+            state = { done: val.done || {}, posts: val.posts || {}, swaps: val.swaps || {}, away: val.away || {}, tonight: val.tonight || {}, pays: val.pays || {}, nudges: val.nudges || {}, prefs: val.prefs || {}, config: val.config || null };
             applyConfig(state.config);
-            render();
+            saveCopy();
+            if (!ready) { ready = true; if (lim) setNet('', true); firstData(); } else render();
           }, () => toast('Il database non mi fa entrare: controlla le regole', 'alert'));
         });
       })
-      .catch(() => toast('Non riesco a collegarmi a Firebase', 'alert'));
+      .catch(() => { fbFail = true; planCheck(300); });
+  }
+  // ---------- senza internet: restano i turni, il resto è spento ----------
+  // lim: '' = tutto ok · 'net' = niente internet · 'srv' = internet c'è, ma il server della casa non risponde
+  const LS_COPY = 'casaDemk.copia', LS_COPYAT = 'casaDemk.copiaAt';
+  const bootAt = Date.now();
+  let conn = false, netT = null, seenAt = 0, fbFail = false, noUser = false, hasCopy = false, copyT = null;
+  const stampCopy = () => { try { if (localStorage.getItem(LS_COPY)) localStorage.setItem(LS_COPYAT, String(Date.now())); } catch (e) {} };
+  // copia sul telefono: turni, cambi, assenze, wifi, indirizzo e numeri (niente messaggi, conti o bollette)
+  function saveCopy() {
+    clearTimeout(copyT);
+    copyT = setTimeout(() => {
+      if (!me() || !ready) return;
+      const from = keyOf(todayUtc() - 60 * DAY), recent = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k >= from));
+      const c = state.config || {}, i = c.info || {};
+      const swapPosts = {};
+      Object.entries(state.posts || {}).forEach(([id, p]) => { if (p && p.type === 'cambio' && !p.acceptedBy && (p.taskId || '') >= from) swapPosts[id] = { type: 'cambio', taskId: p.taskId, author: p.author, at: p.at || 0, kindLabel: p.kindLabel || '', dayLabel: p.dayLabel || '', ...(p.to ? { to: p.to } : {}) }; });
+      const copy = { done: recent(state.done), swaps: recent(state.swaps), away: state.away, posts: swapPosts, config: { kinds: c.kinds || null, plans: c.plans || null, managers: c.managers || null, people: c.people || null, home: c.home || null, sirio: c.sirio || null, faccende: c.faccende || null, info: { indirizzo: i.indirizzo || '', wifiNome: i.wifiNome || '', wifiPass: i.wifiPass || '', numeri: i.numeri || null } } };
+      try { localStorage.setItem(LS_COPY, JSON.stringify(copy)); localStorage.setItem(LS_COPYAT, String(Date.now())); } catch (e) {}
+    }, 800);
+  }
+  function loadCopy() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LS_COPY) || 'null');
+      if (!c) return false;
+      state = { done: c.done || {}, posts: c.posts || {}, swaps: c.swaps || {}, away: c.away || {}, tonight: {}, pays: {}, nudges: {}, prefs: {}, config: c.config || null };
+      applyConfig(state.config);
+      return true;
+    } catch (e) { return false; }
+  }
+  function copyWhen() {
+    const at = Number(localStorage.getItem(LS_COPYAT) || 0);
+    if (!at) return '';
+    const d = new Date(at), k = Math.round((todayUtc() - utcOf(d)) / DAY);
+    return `${k <= 0 ? 'oggi' : k === 1 ? 'ieri' : `il ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`} alle ${hhmm(at)}`;
+  }
+  // si prova a leggere un file del sito: se risponde, internet c'è e il problema è il server della casa
+  async function probe() {
+    if (navigator.onLine === false) return false;
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 5000);
+    try { await fetch('manifest.webmanifest', { method: 'HEAD', cache: 'no-store', signal: c.signal }); return true; }
+    catch (e) { return false; } finally { clearTimeout(t); }
+  }
+  const planCheck = ms => { clearTimeout(netT); netT = setTimeout(checkNet, ms); };
+  async function checkNet() {
+    if (!FB_ON || noUser || document.hidden || (conn && ready)) return;
+    if (conn || (navigator.onLine !== false && Date.now() - seenAt < 4000)) return planCheck(4000); // appena riaperta, o i dati stanno arrivando
+    const ok = await probe();
+    if (conn || noUser) return;
+    if (ok && fbFail) startFirebase();
+    else if (ok && lim === 'net') kick();
+    if (ok && !lim && Date.now() - bootAt < 10000) return planCheck(3000); // rete lenta: ancora un attimo
+    if (me()) setNet(ok ? 'srv' : 'net');
+    planCheck(12000);
+  }
+  function kick() { try { firebase.database().goOffline(); firebase.database().goOnline(); } catch (e) {} }
+  function setNet(v, quiet) {
+    if (lim === v) return;
+    const was = lim;
+    if (v && !was && !ready) { hasCopy = loadCopy(); if (screen === 'oggi') screen = 'turni'; }
+    lim = v;
+    document.body.classList.toggle('lim', !!v);
+    lastSig = '';
+    if (!v && !quiet) toast('Di nuovo online: tutto aggiornato', 'wifi', 'ok');
+    if (v && !was && onReady) return onReady(); // il logo d'apertura si toglie e si va ai turni
+    document.body.classList.remove('unboxing', 'logo-flown');
+    pendingRender = false;
+    if (me()) render(); // anche mentre il logo sta ancora volando via
+  }
+  async function retryNet(b) {
+    b.classList.add('busy');
+    const ok = await probe();
+    if (ok) { if (fbFail) startFirebase(); else kick(); }
+    setTimeout(() => {
+      b.classList.remove('busy');
+      if (!lim) return;
+      setNet(ok ? 'srv' : 'net');
+      toast(ok ? 'Internet c\'è, il server ancora no' : 'Ancora niente internet', 'wifi', 'info');
+    }, ok ? 2500 : 400);
+  }
+  window.addEventListener('offline', () => planCheck(1200));
+  window.addEventListener('online', () => { if (!conn) { kick(); planCheck(800); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (conn) stampCopy(); return; }
+    seenAt = Date.now();
+    if (!conn) planCheck(4500);
+  });
+  const netTitle = () => lim === 'net' ? 'Non sei connesso a internet' : 'Il server della casa non risponde';
+  const netWhy = () => lim === 'net' ? 'Controlla il wifi o i dati del telefono.' : 'Internet c\'è: il problema non è il tuo telefono.';
+  const netNote = txt => `<div class="net-note" role="status"><span class="net-ic">${icon('nowifi')}</span><span class="net-t"><b>${netTitle()}</b><small>${txt}</small></span><button class="net-try" data-netretry="1" type="button">Riprova</button></div>`;
+  function limHtml() {
+    const copy = ready || hasCopy;
+    if (copy && screen === 'turni') return renderTurni();
+    if (copy && screen === 'info') return renderInfo();
+    const [k, t, what] = { oggi: ['oggi', 'Oggi', 'La Home torna'], turni: ['turni', 'Turni', 'I turni tornano'], spesa: ['spesa', 'Spesa', 'La Spesa torna'], bacheca: ['bacheca', 'Bacheca', 'La Bacheca torna'], chat: ['bacheca', 'Bacheca', 'La chat torna'], info: ['info', 'Info casa', 'Le info tornano'], gestione: ['turni', 'Gestione casa', 'La Gestione torna'] }[screen];
+    const row = (attr, col, ic, b, s) => `<button class="net-row" ${attr} type="button"><span class="pr-ic pr-${col}">${icon(ic)}</span><span class="net-t"><b>${b}</b><small>${s}</small></span>${icon('right')}</button>`;
+    return `<div class="screen limited">
+      ${pageHead(k, t, lim === 'net' ? 'Senza internet' : 'Non collegata')}
+      <section class="net-card"><span class="net-ic">${icon('nowifi')}</span><h2>${netTitle()}</h2>
+        <p>${netWhy()} ${what} da ${/tornano/.test(what) ? 'soli' : 'sola'} appena si ricollega.</p>
+        <button class="btn btn-block net-again" data-netretry="1" type="button">Riprova</button></section>
+      <p class="sp-kick net-kick">Intanto puoi vedere</p>
+      ${copy ? row('data-go="turni"', 'green', 'calendario', 'I turni', `Aggiornati ${copyWhen()}`) : '<p class="g-hint">I turni ci saranno dopo aver aperto l\'app almeno una volta con internet.</p>'}
+      ${row('data-sirio="emi"', 'red', 'tram', 'Gli orari del Sirio', 'Tutte le fermate')}
+      ${copy ? row('data-go="info"', 'purple', 'wifi', 'Wifi e numeri utili', 'E l\'indirizzo di casa') : ''}
+    </div>`;
+  }
+  // arrivano i primi dati: si toglie la schermata d'attesa e si va dove voleva la notifica
+  function firstData() {
+    lastScreen = null; lastSig = ''; pendingRender = false;
+    document.body.classList.remove('unboxing');
+    if (onReady) return onReady();
+    if ($('#gate')?.hidden !== false) { setTimeout(maybeNews, 1200); if (openStart()) return; }
+    render();
   }
   // ---------- chat private: dm/{a_b}, le leggono solo quei due ----------
   const pairOf = (a, b) => [a, b].sort().join('_');
@@ -419,7 +528,7 @@
       if (!silent) toast('Notifiche attive su questo telefono', 'check');
     } catch (e) {
       if (!silent) toast('Non riesco ad attivare le notifiche, riprova', 'alert');
-    } finally { pushBusy = false; renderMenu(); }
+    } finally { pushBusy = false; renderMenu(); refreshSheet(); }
   }
 
   // ---------- Utilità ----------
@@ -440,15 +549,18 @@
   }
 
   let toastTimer;
-  function toast(msg, ic = 'check', kind) {
+  let undoFn = null; // "Annulla" nel messaggio: resta 5 secondi
+  function toast(msg, ic = 'check', kind, undo) {
     const el = $('#toast');
+    undoFn = undo || null;
     kind = kind || (/^(alert|x|lock)$/.test(ic) ? 'err' : 'ok');
     el.className = `toast t-${kind}`;
-    el.innerHTML = `<span class="t-ic">${icon(ic)}</span><span>${esc(msg)}</span>`;
+    el.innerHTML = `<span class="t-ic">${icon(ic)}</span><span>${esc(msg)}</span>${undo ? '<button class="t-undo" data-undo="1" type="button">Annulla</button>' : ''}`;
+    el.classList.toggle('has-undo', !!undo);
     void el.offsetWidth;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 5000 : 2400);
   }
   function confetti() {
     if (document.documentElement.classList.contains('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -491,7 +603,8 @@
   }
   function balances() {
     const id = me();
-    const net = Object.fromEntries(IDS.filter(p => p !== id).map(p => [p, 0]));
+    // anche chi è uscito di casa: i suoi conti restano finché non sono pari
+    const net = Object.fromEntries(Object.keys(PEOPLE).filter(p => p !== id).map(p => [p, 0]));
     Object.values(state.pays || {}).forEach(x => {
       if (!x || !(x.amount > 0)) return;
       if (x.type === 'saldo') {
@@ -504,11 +617,29 @@
         else if (x.for === id && x.by in net) net[x.by] -= x.amount;
         return;
       }
-      const share = x.amount / IDS.length;
-      if (x.by === id) Object.keys(net).forEach(p => { net[p] += share; });
-      else if (x.by in net) net[x.by] -= share;
+      // si divide tra chi abitava in casa quel giorno (le spese vecchie non lo dicono: erano i primi quattro)
+      const tra = Array.isArray(x.tra) && x.tra.length ? x.tra : Object.keys(DEFAULT_PEOPLE);
+      const share = x.amount / tra.length;
+      if (x.by === id) tra.forEach(p => { if (p in net) net[p] += share; });
+      else if (x.by in net && tra.includes(id)) net[x.by] -= share;
     });
     return net;
+  }
+  // cambio che avevo accettato e che posso ancora restituire
+  const canGiveBack = task => !!task && task.who === me() && task.orig !== me() && task.t >= todayUtc() && !state.done[task.id];
+  const gaveBack = p => Object.values(p.comments || {}).some(c => c && c.back && c.author === me());
+  async function giveBack(task) {
+    const p = posts().find(x => x.type === 'cambio' && x.taskId === task.id && x.acceptedBy === me());
+    if (!confirm(`Non puoi più farlo? ${KINDS[task.kind].label} di ${dayLabel(task.t)} torna a ${nick(task.orig)}.`)) return;
+    try {
+      await setPath(`swaps/${task.id}`, null);
+      if (p) {
+        await setPath(`posts/${p.id}/comments/${uid()}`, { author: me(), back: true, text: 'Non riesco più a farlo: il turno torna a te', at: Date.now() });
+        await setPath(`posts/${p.id}/acceptedAt`, null);
+        await setPath(`posts/${p.id}/acceptedBy`, null);
+      }
+      toast(p ? `Il turno torna a ${nick(task.orig)}: l'ho avvisato` : `Il turno torna a ${nick(task.orig)}: avvisalo tu`, 'swap', 'ok');
+    } catch (e) { render(); }
   }
   const pendingSwap = taskId => posts().find(p => p.type === 'cambio' && p.taskId === taskId && !p.acceptedBy);
 
@@ -518,18 +649,20 @@
     const existing = openMisses().find(p => p.item.toLowerCase() === item.toLowerCase());
     if (existing) {
       if (existing.author === me() || (existing.plus || {})[me()]) { toast(`${item}: già segnalato`, 'alert'); return; }
-      setPath(`posts/${existing.id}/plus/${me()}`, true);
-      toast(`+1 su ${item}`);
+      setPath(`posts/${existing.id}/plus/${me()}`, true).then(() => toast(`+1 su ${item}`)).catch(() => {});
       return;
     }
-    setPath(`posts/${uid()}`, { type: 'manca', item, author: me(), at: Date.now() });
-    toast(`Segnalato: manca ${item.toLowerCase()}`, 'alert');
+    setPath(`posts/${uid()}`, { type: 'manca', item, author: me(), at: Date.now() })
+      .then(() => toast(`Segnalato: manca ${item.toLowerCase()}`, 'alert')).catch(() => {});
   }
 
   // ---------- Pezzi comuni ----------
   let screen = 'oggi';
   // aperta da una notifica del supermercato (?go=spesa)
-  if (new URLSearchParams(location.search).get('go') === 'spesa') { screen = 'spesa'; history.replaceState(null, '', location.pathname); }
+  let startPage = '';
+  const goPage = q => { const g = new URLSearchParams(q || '').get('go'); return ['spesa', 'info', 'turni'].includes(g) ? g : ''; };
+  startPage = goPage(location.search);
+  if (startPage) history.replaceState(null, '', location.pathname);
   let weekShown = weekOf(todayUtc());
   const openReplies = new Set();
   let justReplied = null, poppedReact = null, justDoneTask = null;
@@ -578,11 +711,13 @@
         ? `<button class="pill pill-done" data-done="${task.id}" type="button" aria-pressed="true" title="Tocca per annullare">${icon('check')}<span>Fatto</span></button>`
         : `<span class="pill pill-done is-static">${icon('check')}<span>Fatto</span></span>`;
     } else if (task.t <= today) {
-      if (task.t < today && task.t >= LAUNCH) status = 'late';
+      if (task.t < today && task.t >= LAUNCH && !isAway(task.who, task.t)) status = 'late';
       if (mine) action = `<button class="act act-primary" data-done="${task.id}" type="button" aria-pressed="false">${icon('check')}<span>Fatto</span></button>`;
       else if (task.t === today) status = 'todo';
     } else if (mine && !swap && task.orig === task.who) {
       action = `<button class="act act-ghost" data-askswap="${task.id}" type="button">${icon('swap')}<span>Cambio</span></button>`;
+    } else if (canGiveBack(task)) {
+      action = `<button class="act act-ghost" data-giveback="${task.id}" type="button">${icon('x')}<span>Non posso più</span></button>`;
     } else if (mine && swap) {
       action = `<button class="act act-ghost is-on" data-cancelswap="${swap.id}" type="button" title="Tocca per annullare">${icon('clock')}<span>Chiesto</span></button>`;
     } else if (swap) {
@@ -613,6 +748,73 @@
     </div>`;
   }
 
+
+  // ---------- Faccende che si ripetono (config/faccende, le scrive il gestore) ----------
+  // { nome, ogni, unita: 'g' | 's' | 'm', da: 'aaaa-mm-gg', chi: [a turno] }; fatte in done/f_{id}_{giorno}
+  // gli stessi conti li fa il "postino" (notifiche/src/index.js) per i promemoria
+  function facOcc(c, n) {
+    const [y, m, d] = c.da.split('-').map(Number), k = n * c.ogni;
+    if (c.unita !== 'm') return Date.UTC(y, m - 1, d) + k * (c.unita === 's' ? 7 : 1) * DAY;
+    return Date.UTC(y, m - 1 + k, Math.min(d, new Date(Date.UTC(y, m + k, 0)).getUTCDate())); // il 31 nei mesi corti è l'ultimo giorno
+  }
+  function facLast(c, t) { // numero dell'ultima volta arrivata, -1 se deve ancora cominciare
+    if (facOcc(c, 0) > t) return -1;
+    let n = Math.max(0, Math.floor((t - facOcc(c, 0)) / (c.ogni * (c.unita === 'm' ? 31 : c.unita === 's' ? 7 : 1) * DAY)));
+    while (facOcc(c, n + 1) <= t) n++;
+    return n;
+  }
+  function facWho(c, n) { // a turno; chi è fuori casa passa al successivo
+    const l = c.chi.filter(p => IDS.includes(p)), all = l.length ? l : IDS, t = facOcc(c, n);
+    for (let i = 0; i < all.length; i++) { const p = all[(n + i) % all.length]; if (!isAway(p, t)) return p; }
+    return all[n % all.length];
+  }
+  function faccende() {
+    const today = todayUtc();
+    return Object.entries((state.config || {}).faccende || {}).filter(([, c]) => c && c.nome && c.da && c.ogni > 0).map(([id, c]) => {
+      c = { ...c, chi: Object.values(c.chi || {}) };
+      const last = facLast(c, today);
+      const due = last >= 0 && !state.done[`f_${id}_${keyOf(facOcc(c, last))}`];
+      const n = due ? last : last + 1, t = facOcc(c, n);
+      return { id, c, due, n, t, who: facWho(c, n), late: due ? Math.round((today - t) / DAY) : 0 };
+    }).sort((a, b) => a.t - b.t);
+  }
+  const facIcon = n => /carta|plastica|vetro|umido|spazzatura|rifiut|secco|sacch|indifferenz/i.test(n) ? 'trash' : /filtro|acqua|piant|innaffi/i.test(n) ? 'goccia' : /lenzuol|bucato|asciugaman|tovagli/i.test(n) ? 'bucato' : /caldaia|gas/i.test(n) ? 'fiamma' : /frigo|forno|cucina|puli/i.test(n) ? 'spugna' : 'swap';
+  const facEvery = c => c.unita === 's' ? (c.ogni === 1 ? `ogni ${DOW_LONG[dowOf(utcKey(c.da))]}` : `ogni ${c.ogni} settimane`) : c.unita === 'm' ? (c.ogni === 1 ? 'ogni mese' : `ogni ${c.ogni} mesi`) : c.ogni === 1 ? 'ogni giorno' : `ogni ${c.ogni} giorni`;
+  const utcKey = k => Date.UTC(...k.split('-').map((x, i) => i === 1 ? x - 1 : +x));
+  const facWhen = f => f.due ? (f.late ? 'in ritardo' : 'oggi') : f.t === todayUtc() + DAY ? 'domani' : `${DOW_LONG[dowOf(f.t)]} ${fmt(f.t)}`;
+  const facBtn = (f, cls) => `<button class="act ${cls}" data-fatta="${f.id}" type="button" aria-label="Fatto: ${esc(f.c.nome)}">${icon('check')}<span>Fatto</span></button>`;
+  function faccendeHtml() {
+    const l = faccende();
+    if (!l.length) return '';
+    return `<section class="tsel fac-card"><header class="tsel-head"><small>Si ripetono</small><b>Faccende</b></header>
+      ${l.map(f => `<div class="fac-row ${f.late ? 'is-late' : ''}"><span class="fac-ic">${icon(facIcon(f.c.nome))}</span>
+        <span class="now-t"><b>${esc(f.c.nome)}</b><small>${f.who === me() ? 'Tocca a te' : esc(nick(f.who))} · ${facWhen(f)}</small></span>
+        ${f.due ? facBtn(f, f.who === me() ? 'act-primary' : 'act-ghost') : av(f.who, 'av-sm')}</div>`).join('')}
+    </section>`;
+  }
+  function openFacSheet(id) {
+    if (!isManager(me())) return;
+    const f = faccende().find(x => x.id === id), c = f ? f.c : { nome: '', ogni: 1, unita: 's', chi: [...IDS] };
+    const chi = c.chi.filter(p => IDS.includes(p));
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead(f ? 'Modifica faccenda' : 'Nuova faccenda')}
+      <form class="sheet-form fac-form" data-form="gfac" data-id="${f ? id : 'new'}">
+        <label class="field"><span>Cosa c'è da fare</span><input class="input" name="nome" maxlength="40" required value="${esc(c.nome)}" placeholder="Es. Buttare la carta" autocomplete="off"></label>
+        ${f ? '' : `<div class="chips">${['Buttare la carta', 'Buttare la plastica', 'Buttare l\'umido', 'Cambiare il filtro', 'Pulire il frigo'].map(t => `<button class="chip" data-fill="nome" data-val="${t}" type="button">${t}</button>`).join('')}</div>`}
+        <div class="field-row fac-ogni">
+          <label class="field"><span>Ogni</span><input class="input" name="ogni" type="number" inputmode="numeric" min="1" max="60" required value="${c.ogni}"></label>
+          <label class="field"><span>Quanto</span><select class="input" name="unita">${[['g', 'giorni'], ['s', 'settimane'], ['m', 'mesi']].map(([k, l]) => `<option value="${k}" ${k === c.unita ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        </div>
+        <label class="field"><span>${f ? 'Prossima volta' : 'Prima volta'}</span><input class="input" name="da" type="date" required value="${f ? keyOf(f.t) : keyOf(todayUtc())}"></label>
+        <p class="g-lbl">Chi la fa, a turno</p>
+        <div class="gsr-opts pk">${IDS.map(p => `<label class="gsr-o"><input type="checkbox" name="chi" value="${p}" ${chi.includes(p) ? 'checked' : ''}><span>${esc(nick(p))}</span></label>`).join('')}</div>
+        <p class="g-lbl">Comincia</p>
+        <div class="gsr-opts pk">${IDS.map(p => `<label class="gsr-o"><input type="radio" name="primo" value="${p}" ${p === (f ? f.who : IDS[0]) ? 'checked' : ''}><span>${esc(nick(p))}</span></label>`).join('')}</div>
+        <p class="login-err" id="gfacErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${f ? `<button class="btn-text g-kdel" data-gfacdel="${id}" type="button">${icon('trash')}Togli questa faccenda</button>` : ''}
+      </form>`);
+  }
 
   function nextTaskFor(id) {
     const t0 = todayUtc();
@@ -684,18 +886,21 @@
     for (let i = 3; i >= 1; i--) {
       const dd = t - i * DAY;
       if (dd < LAUNCH) continue;
-      tasksOn(dd).filter(x => x.who === id && !state.done[x.id]).forEach(x => missed.push(x));
+      tasksOn(dd).filter(x => x.who === id && !state.done[x.id] && !isAway(id, x.t)).forEach(x => missed.push(x));
     }
     missed.forEach(x => alerts.push(`<div class="alert alert-red"><span class="alert-ic">${icon(KINDS[x.kind].icon)}</span>
         <div class="alert-body"><b>${KINDS[x.kind].label} di ${t - x.t === DAY ? 'ieri' : DOW_LONG[dowOf(x.t)]}</b><small>Non ancora segnato</small></div>
         <button class="act act-primary" data-done="${x.id}" type="button">${icon('check')}<span>Fatto</span></button></div>`));
-    posts().filter(p => p.type === 'cambio' && !p.acceptedBy && p.author !== id && (!p.to || p.to === id)).forEach(p => {
+    posts().filter(p => p.type === 'cambio' && !p.acceptedBy && p.author !== id && (!p.to || p.to === id) && !gaveBack(p)).forEach(p => {
       const task = findTask(p.taskId);
       if (!task || task.t < t) return;
       alerts.push(`<div class="alert alert-blue"><span class="alert-ic">${icon('swap')}</span>
         <div class="alert-body"><b>${nick(p.author)} ${p.to ? 'chiede a te un cambio' : 'cerca un cambio'}</b><small>${esc(p.kindLabel)} · ${esc(p.dayLabel)}${p.nota ? ` · “${esc(p.nota)}”` : ''}</small></div>
         <button class="act act-blue" data-accept="${p.id}" type="button"><span>Lo faccio io</span></button></div>`);
     });
+    faccende().filter(f => f.due && f.who === id).forEach(f => alerts.push(`<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
+        <div class="alert-body"><b>${esc(f.c.nome)}</b><small>${f.late ? `In ritardo di ${f.late === 1 ? '1 giorno' : `${f.late} giorni`}` : 'Oggi tocca a te'}</small></div>
+        ${facBtn(f, 'act-primary')}</div>`));
     const myAway = awayOf(id);
     if (myAway && myAway.to >= t) alerts.unshift(`<div class="alert alert-blue"><span class="alert-ic">${icon('left')}</span>
       <div class="alert-body"><b>${myAway.from > t ? `Sarai fuori dal ${fmt(myAway.from)}` : 'Sei fuori casa'}</b><small>Fino a ${DOW_LONG[dowOf(myAway.to)]} ${fmt(myAway.to)}</small></div>
@@ -736,7 +941,8 @@
 
       ${alerts.length ? `<h2 class="section-title">Da sistemare <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
 
-      ${liveHtml()}
+      ${insHtml()}
+      ${nowHtml()}
       ${homeOn('lastmsg') ? lastMsgHtml() : ''}
       ${homeOn('eventi') ? houseEventsHtml() : ''}
 
@@ -812,9 +1018,10 @@
   function lastMsgHtml() {
     const seen = Number(localStorage.getItem(LS_SEEN) || 0);
     const nuovi = posts().filter(p => !['manca', ...LIVE_TYPES].includes(p.type) && p.author !== me() && p.at > seen);
-    if (!nuovi.length) return '';
-    const p = nuovi[0];
-    const txt = p.type === 'evento' ? `organizza: ${p.titolo}` : p.type === 'cambio' ? `cerca un cambio: ${p.kindLabel || ''} ${p.dayLabel || ''}` : p.type === 'sondaggio' ? `chiede: ${p.domanda}` : p.text;
+    // quello che è già qui in Home (evento, cambio da accettare) non si ripete
+    const p = nuovi.find(x => !(x.type === 'evento' && homeOn('eventi') && endOfDay(x.quando) >= Date.now()) && !insOpen(x) && !(x.type === 'cambio' && waitsForMe(x)));
+    if (!p) return '';
+    const txt = p.type === 'insieme' ? p.titolo : p.type === 'evento' ? `organizza: ${p.titolo}` : p.type === 'cambio' ? `cerca un cambio: ${p.kindLabel || ''} ${p.dayLabel || ''}` : p.type === 'sondaggio' ? `chiede: ${p.domanda}` : p.text;
     return `<button class="last-msg" data-go="bacheca" type="button">${av(p.author)}
       <span class="lm-txt"><small class="lm-k">Nuovo in Bacheca</small><b>${nick(p.author)}</b><span>${esc(txt || '')}</span></span>
       ${nuovi.length > 1 ? `<span class="lm-more">+${nuovi.length - 1}</span>` : ''}${icon('right')}</button>`;
@@ -885,18 +1092,31 @@
     const diff = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / DAY);
     return diff === 0 ? 'oggi' : diff === 1 ? 'domani' : `${DOW_LONG[(d.getDay() + 6) % 7]} ${d.getDate()}`;
   }
-  function liveHtml(only) {
-    const row = (cls, color, ic, title, sub, act = '', extra = '') => `<div class="live ${cls}">
-        <span class="pr-ic pr-${color}">${icon(ic)}</span><span class="live-txt"><b>${title}</b><small>${sub}</small>${extra}</span>${act}</div>`;
-    const out = [];
-    const supers = (!only || only === 'super') ? superCards().map(superCardHtml).join('') : '';
-    const lavs = !only ? lavatrici().sort((a, b) => (b.author === me()) - (a.author === me())).map(lavHomeHtml).join('') : '';
-    if (!only) ospitiList().forEach(p => {
-      const mine = p.author === me();
-      out.push(row('live-osp', 'orange', 'utenti', `Ospiti di ${mine ? 'te' : nick(p.author)} · ${dayWord(p.quando)}`, esc(p.text || ''),
-        mine ? `<button class="x-btn live-x" data-delpost="${p.id}" type="button" aria-label="Togli">${icon('x')}</button>` : ''));
+  // in Spesa: il riquadro intero di chi è al super
+  const liveHtml = () => superCards().map(superCardHtml).join('');
+  // in Home: la mia lavatrice resta grande, il resto è una riga per cosa
+  function nowHtml() {
+    const lavs = lavatrici(), rows = [];
+    const row = (o) => `<${o.go ? 'button type="button"' : 'div'} class="now-row ${o.cls || ''}" ${o.go || ''}><span class="pr-ic pr-${o.col}">${icon(o.ic)}</span><span class="now-t"><b>${o.b}</b><small>${o.s}</small></span>${o.act || (o.go ? icon('right') : '')}</${o.go ? 'button' : 'div'}>`;
+    lavs.filter(p => p.author !== me()).forEach(p => {
+      const end = Date.now() >= p.fine;
+      rows.push(row({ col: 'blue', ic: 'bolle', b: `Lavatrice di ${esc(nick(p.author))}`, s: end ? `Finita alle ${hm(p.fine)}` : `Finisce alle ${hm(p.fine)}`, act: `<b class="lvh-pill ${end ? 'is-end' : ''}" ${end ? '' : `data-lvat="${p.at}" data-lvfine="${p.fine}"`}><span data-lvclock>${end ? 'Finita' : lvClock(p.fine - Date.now())}</span></b>` }));
     });
-    return lavs + supers + (out.length ? `<div class="live-list">${out.join('')}</div>` : '');
+    superCards().forEach(p => {
+      const live = liveSuper().some(x => x.id === p.id), mine = p.author === me(), asks = superAsks(p);
+      const open = asks.filter(a => !a.got && !a.miss), my = asks.filter(a => a.author === me()), thanks = my.filter(a => a.got && !a.thanked);
+      const s2 = mine ? (open.length ? `${open.length} ${open.length === 1 ? 'richiesta' : 'richieste'} da prendere` : 'Nessuna richiesta da prendere')
+        : thanks.length ? `Ti ha preso: ${thanks.map(a => esc(a.text)).join(', ')}` : my.length ? `Hai chiesto: ${my.map(a => esc(a.text)).join(', ')}` : 'Ti serve qualcosa?';
+      const b = mine ? `Sei ${shopAt(p)}` : live ? `${esc(nick(p.author))} è ${shopAt(p)}` : `${esc(nick(p.author))} è tornato`;
+      rows.push(mine || !live || thanks.length ? row({ go: 'data-go="spesa"', col: 'purple', ic: 'cart', b, s: s2 })
+        : row({ col: 'purple', ic: 'cart', b, s: s2, act: `<button class="now-act" data-ask="${p.id}" type="button">Chiedi</button>` }));
+    });
+    ospitiList().forEach(p => {
+      const mine = p.author === me();
+      rows.push(row({ col: 'orange', ic: 'utenti', b: `Ospiti di ${mine ? 'te' : esc(nick(p.author))} · ${dayWord(p.quando)}`, s: esc(p.text || ''),
+        act: mine ? `<button class="x-btn live-x" data-delpost="${p.id}" type="button" aria-label="Togli">${icon('x')}</button>` : '' }));
+    });
+    return lavs.filter(p => p.author === me()).map(lavHomeHtml).join('') + (rows.length ? `<h2 class="section-title">In casa adesso</h2><div class="now-card">${rows.join('')}</div>` : '');
   }
   // ---------- timer della lavatrice in Home: grande per chi l'ha messa, piccolo per gli altri ----------
   const lvClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(x).padStart(2, '0'); };
@@ -910,16 +1130,12 @@
           <span>${doneL ? `Finita alle ${hm(p.fine)}` : `Finisce alle ${hm(p.fine)}`}</span></div>
         <button class="lvh-act" data-delpost="${p.id}" type="button">${icon('check')}${doneL ? 'Stesa' : 'Tolgo'}</button>
       </section>`;
-    return `<div class="lvh is-other ${doneL ? 'is-done' : ''}" data-lvat="${p.at}" data-lvfine="${p.fine}">
-        <span class="lvh-mini">${icon('bolle')}</span>
-        <span class="lvh-txt"><b>${doneL ? `Lavatrice finita · di ${esc(nick(p.author))}` : `Lavatrice di ${esc(nick(p.author))}`}</b><span class="lvh-bar"><i style="width:${pct.toFixed(1)}%"></i></span></span>
-        <b class="lvh-pill" data-lvclock>${doneL ? 'Finita' : lvClock(p.fine - now)}</b>
-      </div>`;
+    return '';
   }
   setInterval(() => {
     if (document.hidden) return;
     let ended = false;
-    document.querySelectorAll('.lvh[data-lvfine]').forEach(el => {
+    document.querySelectorAll('[data-lvfine]').forEach(el => {
       const at = +el.dataset.lvat, fine = +el.dataset.lvfine, now = Date.now();
       if (now >= fine) { if (!el.classList.contains('is-done')) ended = true; return; }
       const c = el.querySelector('[data-lvclock]'); if (c) c.textContent = lvClock(fine - now);
@@ -1033,6 +1249,50 @@
         </div>
       </article>`;
     }
+  }
+  // ---------- "Facciamolo insieme": una cosa chiesta a tutta la casa (cucina, scale…) ----------
+  // post { type: 'insieme', titolo, quando, tuttoIlGiorno }: going = chi ci sta, solvedBy = chi ha segnato fatto
+  const insOpen = p => p.type === 'insieme' && !p.solvedBy && Date.now() < endOfDay(p.quando) + 2 * DAY; // se nessuno la segna, dopo due giorni sparisce dalla Home
+  const insList = () => posts().filter(insOpen).sort((a, b) => a.quando - b.quando);
+  function insCard(p, inPost = false) {
+    const g = p.going || {}, yes = IDS.filter(u => g[u] === true), no = IDS.filter(u => g[u] === false), mine = g[me()];
+    return `<article class="ev ev-casa ev-ins ${inPost ? 'ev-in-post' : ''}">
+        <div class="ev-top">
+          <span class="ev-emo" aria-hidden="true">${icon('spugna')}</span>
+          <div class="ev-txt">
+            <small class="ev-when">${p.author === me() ? 'L\'hai chiesto a tutti' : `${esc(nick(p.author))} lo chiede a tutti`} · ${whenLabel(p.quando, p.tuttoIlGiorno)}</small>
+            <b class="ev-title">${esc(p.titolo)}</b>
+          </div>
+        </div>
+        <div class="ev-bottom">
+          <span class="ev-people">${yes.map(u => `<span class="ev-p yes" title="${esc(nick(u))}">${av(u)}</span>`).join('')}
+            <small>${yes.length === IDS.length ? 'Ci stanno tutti' : yes.length ? `${esc(listNames(yes))} ${yes.length === 1 ? 'ci sta' : 'ci stanno'}` : 'Ancora nessuno: ci stai?'}${no.length ? `<br>${esc(listNames(no))} non ${no.length === 1 ? 'può' : 'possono'}` : ''}</small></span>
+          <span class="ev-acts">
+            ${mine === true ? `<button class="ev-b" data-insdone="${p.id}" type="button">${icon('check')}<span>Fatto</span></button>` : `<button class="ev-b" data-rsvp="${p.id}" data-v="si" type="button">${icon('plus')}<span>Ci sto</span></button>`}
+            <button class="ev-b ev-b-no ${mine === false ? 'on' : ''}" data-rsvp="${p.id}" data-v="no" type="button" aria-label="Non posso" aria-pressed="${mine === false}">${icon('x')}</button>
+          </span>
+        </div>
+      </article>`;
+  }
+  const insHtml = () => { const l = insList().slice(0, 3); return l.length ? `<h2 class="section-title">Facciamolo insieme</h2><div class="ev-list">${l.map(p => insCard(p)).join('')}</div>` : ''; };
+  function openInsSheet() {
+    $('#sheet').dataset.locked = '0';
+    const at = n => ymdOf(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + n, 12)), sab = (6 - new Date().getDay() + 7) % 7;
+    const days = [['Oggi', at(0)], ['Domani', at(1)], ['Sabato', at(sab)]].filter((c, i, all) => all.findIndex(x => x[1] === c[1]) === i);
+    openSheet(`${sheetHead('Chiedi a tutti')}
+      <form class="sheet-form" data-form="insieme">
+        <p class="g-lbl">Cosa facciamo?</p>
+        <div class="chips">${['Puliamo la cucina', 'Puliamo le scale', 'Puliamo il bagno', 'Sistemiamo il salotto', 'Svuotiamo il frigo', 'Buttiamo la spazzatura'].map(t => `<button class="chip" data-fill="cosa" data-val="${t}" type="button">${t}</button>`).join('')}</div>
+        <label class="field"><span>Oppure scrivi tu</span><input class="input" name="cosa" maxlength="60" placeholder="Es. Puliamo il balcone" autocomplete="off"></label>
+        <p class="g-lbl">Quando?</p>
+        <div class="chips">${days.map(([l, v], i) => `<button class="chip ${i ? '' : 'on'}" data-fill="day" data-val="${v}" type="button">${l}</button>`).join('')}</div>
+        <div class="field-row">
+          <label class="field"><span>Giorno</span><input class="input" name="day" type="date" required min="${at(0)}" value="${at(0)}"></label>
+          <label class="field"><span>Ora <em>se vuoi</em></span><input class="input" name="ora" type="time"></label>
+        </div>
+        <p class="login-err" id="insErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('send')}Chiedi a tutti</button>
+      </form>`);
   }
   function addToCalendar(p) {
     if (!p) return;
@@ -1306,7 +1566,7 @@
       if (!ts.length) return `<button class="g-cell is-empty${aw} ${t === sel ? 'is-sel' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: libero"><span></span></button>`;
       const x = ts[0];
       const done = ts.every(y => state.done[y.id]);
-      const late = !done && t < today && t >= LAUNCH;
+      const late = !done && !aw && t < today && t >= LAUNCH;
       const swapped = ts.some(y => y.orig !== y.who) || ts.some(y => pendingSwap(y.id));
       return `<button style="--d:${i}" class="g-cell p-${p} k-${x.kind}${aw} ${done ? 'is-done' : ''} ${late ? 'is-late' : ''} ${t === sel ? 'is-sel' : ''} ${t === today ? 'is-today' : ''}" data-sel="${t}" type="button" tabindex="-1" aria-label="${nick(p)}, ${DOW_LONG[i]}: ${ts.map(y => KINDS[y.kind].label).join(' e ')}${done ? ', fatto' : late ? ', non ancora fatto' : ''}">${icon(done ? 'check' : KINDS[x.kind].icon)}${swapped ? '<em aria-hidden="true">⇄</em>' : ''}${late ? '<u class="g-late" aria-hidden="true">!</u>' : ''}</button>`;
     }).join('')}`).join('');
@@ -1325,6 +1585,7 @@
           <button class="wp-lbl" data-week="0" type="button" aria-label="Torna a questa settimana"><b>${weekName}</b><span>${weekRange(w)}</span></button>
           <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
         </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
+      ${lim ? netNote(`Turni aggiornati ${copyWhen()}. Per segnare “Fatto” serve la rete.`) : ''}
       <div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
       <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><u>!</u>Non fatto</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
       <section class="tsel ${sel === today ? 'is-today' : ''} ${newSel ? 'is-new' : ''}" aria-live="polite">
@@ -1332,6 +1593,7 @@
         ${st.length ? st.map(x => taskHtml(x)).join('') : `<p class="tsel-free">${icon('divano')}Nessun turno: giorno libero</p>`}
       </section>
       ${nextTxt && !days.some(x => x === nx.t) ? `<p class="door-next t-next2"><span class="dn-l">Il tuo prossimo</span><b>${nx.inDays === 1 ? 'Domani' : `${cap(DOW_LONG[dowOf(nx.t)]).slice(0, 3)} ${dnum(nx.t)}`}</b><span class="dn-k">${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}</span></p>` : ''}
+      ${faccendeHtml()}
 
       <details class="card legend-box">
         <summary>${icon('alert')}Come funziona</summary>
@@ -1392,7 +1654,7 @@
     const solved = posts().filter(p => p.type === 'manca' && p.solvedBy && Date.now() - (p.solvedAt || p.at) < 3 * DAY).sort((a, b) => (b.solvedAt || 0) - (a.solvedAt || 0)).slice(0, 6);
     return `<div class="screen spesa">
       ${pageHead('spesa', 'Spesa', open.length ? `${open.length === 1 ? 'Manca 1 cosa' : `Mancano ${open.length} cose`}` : 'Non manca niente', `${liveSuper().some(p => p.author === me()) ? '' : `<button class="ph-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}`)}
-      ${liveHtml('super')}
+      ${liveHtml()}
       ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare <span class="count">${open.length}</span>${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
       ${contiHtml()}
       ${solved.length ? `<section class="sp-card solved-card"><p class="sp-kick">Comprati di recente</p><div class="solved-list">${solved.map(missHtml).join('')}</div></section>` : ''}
@@ -1403,7 +1665,7 @@
   function contiHtml() {
     const net = balances();
     const rows = Object.entries(net).filter(([, v]) => Math.abs(v) >= 1);
-    const recent = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.type !== 'saldo').sort((a, b) => b.at - a.at).slice(0, 3);
+    const recent = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.type !== 'saldo' || x.from === me() || x.to === me()).sort((a, b) => b.at - a.at).slice(0, 3);
     return `<section class="conti">
       <button class="rc-cta" data-receipt="1" type="button"><span class="rc-ic">${icon('camera')}</span><span class="rc-t"><b>Foto dello scontrino</b><small>Leggo prezzi e prodotti, scegli quelli in comune</small></span>${icon('right')}</button>
       <div class="conti-head"><span class="sp-ttl"><small class="sp-kick">Conti di casa</small><b>${rows.length ? (rows.length === 1 ? '1 conto aperto' : `${rows.length} conti aperti`) : 'Tutto a posto'}</b></span><button class="mini-btn" data-pay="new" type="button">${icon('plus')}Ho pagato io</button></div>
@@ -1411,9 +1673,32 @@
           <span class="conti-txt">${v > 0 ? `<b>${nick(p)}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${nick(p)}</b>`}</span>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Pagato'}</span></button>
         </div>`).join('') : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
-      ${recent.length ? `<p class="sp-kick sp-kick-gap">Ultime spese</p><div class="conti-recent">${recent.map(x => `<span class="cr-pay">${av(x.by, 'av-xs')}<span>${esc(x.what || 'spesa')}</span><b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</span>`).join('')}</div>` : ''}
+      ${recent.length ? `<p class="sp-kick sp-kick-gap">Ultimi movimenti</p><div class="conti-recent">${recent.map(x => `<span class="cr-pay">${av(x.by, 'av-xs')}<span>${x.type === 'saldo' ? (x.from === me() ? `Hai pagato ${esc(nick(x.to))}` : `${esc(nick(x.from))} ti ha pagato`) : esc(x.what || 'spesa')}</span><b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</span>`).join('')}</div><button class="btn-text st-all" data-storico="1" type="button">Vedi tutti${icon('right')}</button>` : ''}
     </section>`;
   }
+  // tutti i movimenti, mese per mese (i rimborsi tra due persone li vedono solo loro)
+  function storicoInner() {
+    const mesi = [];
+    Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.amount > 0 && (x.type !== 'saldo' || x.from === me() || x.to === me())).sort((a, b) => b.at - a.at).forEach(x => {
+      const d = new Date(x.at), k = `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
+      let m = mesi.find(y => y.k === k);
+      if (!m) mesi.push(m = { k, list: [], tot: 0, mia: 0 });
+      m.list.push(x);
+      if (x.type === 'saldo' || x.type === 'per') return;
+      const tra = Array.isArray(x.tra) && x.tra.length ? x.tra : Object.keys(DEFAULT_PEOPLE);
+      m.tot += x.amount;
+      if (tra.includes(me())) m.mia += x.amount / tra.length;
+    });
+    const row = x => {
+      const d = new Date(x.at), saldo = x.type === 'saldo';
+      return `<div class="st-row">${av(saldo ? x.from : x.by)}
+        <span class="now-t"><b>${saldo ? (x.from === me() ? `Hai pagato ${esc(nick(x.to))}` : `${esc(nick(x.from))} ti ha pagato`) : esc(x.what || 'Spesa')}</b><small>${d.getDate()} ${MONTHS[d.getMonth()]}${saldo ? ' · rimborso' : ` · ${x.by === me() ? 'pagato da te' : `pagato da ${esc(nick(x.by))}`}`}</small></span>
+        <b class="st-eur">${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</div>`;
+    };
+    return `<div class="sto">${mesi.map(m => `<section class="st-month"><div class="st-head"><b>${cap(m.k)}</b><span><b>${euro(m.tot)}</b><small>la tua parte ${euro(m.mia)}</small></span></div>${m.list.map(row).join('')}</section>`).join('') || '<p class="conti-ok">Ancora nessun movimento</p>'}
+      ${mesi.length ? '<p class="g-hint">Il totale conta le spese divise in casa, non i rimborsi e le cose prese per una persona sola.</p>' : ''}</div>`;
+  }
+  function openStorico() { $('#sheet').dataset.locked = '0'; openSheet(`${sheetHead('Storico dei conti')}${storicoInner()}`); }
   // ---------- fogli a passi: una domanda per schermata ----------
   // <form class="wz"> con dentro .wz-step (data-need = cosa serve per andare avanti) e wzFoot()
   function wzFoot(n, goLabel, goCls = '') {
@@ -1748,6 +2033,51 @@
       </form>`);
     setTimeout(() => $('#sheet [name="amount"]')?.focus(), 350);
   }
+  // Chi ha già scelto la sua password ha il segno PASS_OK sull'account Firebase: vale su tutti i suoi telefoni
+  const PASS_OK = 'pw-ok';
+  let passAsked = false;
+  const needPass = () => FB_ON && ready && !!(fbAuth && fbAuth.currentUser) && fbAuth.currentUser.displayName !== PASS_OK;
+  function openPassSheet(first) {
+    $('#sheet').dataset.locked = '0';
+    const fld = (name, label, ac) => `<label class="field"><span>${label}</span><input class="input" name="${name}" type="password" maxlength="20" required autocomplete="${ac}" autocapitalize="off" spellcheck="false"></label>`;
+    openSheet(`${sheetHead(first ? 'Scegli la tua password' : 'Cambia password')}
+      ${first ? '<p class="field-help" style="text-align:left">Scegline una che conosci solo tu, così nessun altro entra al posto tuo.</p>' : ''}
+      <form class="sheet-form" data-form="pass" action="#" method="post">
+        <input class="sr-only" type="email" name="username" autocomplete="username" value="${emailOf(me())}" readonly tabindex="-1" aria-hidden="true">
+        ${fld('old', 'Password di adesso', 'current-password')}
+        ${fld('pw1', 'Password nuova', 'new-password')}
+        ${fld('pw2', 'Ripeti la nuova', 'new-password')}
+        <p class="field-help" style="text-align:left">Da 8 a 20 caratteri, solo tua. Gli altri telefoni dove sei entrato te la richiederanno.</p>
+        <p class="login-err" id="passErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}${first ? 'Salva la mia password' : 'Cambia password'}</button>
+        ${first ? '<button class="btn-text" data-close type="button">Più tardi</button>' : ''}
+      </form>`);
+  }
+  async function changePass(f) {
+    const err = $('#passErr'), btn = f.querySelector('[type="submit"]');
+    const old = f.old.value.trim(), p1 = f.pw1.value.trim(), p2 = f.pw2.value.trim();
+    const user = fbAuth && fbAuth.currentUser;
+    err.textContent = '';
+    if (!user) { err.textContent = 'Un attimo, mi sto collegando…'; return; }
+    if (p1.length < 8) { err.textContent = 'La nuova deve avere almeno 8 caratteri'; return; }
+    if (p1 !== p2) { err.textContent = 'Le due password nuove sono diverse'; return; }
+    if (p1 === old) { err.textContent = 'La nuova è uguale a quella di adesso'; return; }
+    btn.disabled = true;
+    try {
+      await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, old));
+      await user.updatePassword(p1);
+      await user.updateProfile({ displayName: PASS_OK }).catch(() => {});
+      if (f.isConnected) closeSheet();
+      toast('Password cambiata', 'lock', 'ok');
+    } catch (e) {
+      btn.disabled = false;
+      const c = (e && e.code) || '';
+      err.textContent = /wrong-password|invalid-credential|invalid-login/.test(c) ? 'La password di adesso non è giusta'
+        : c === 'auth/too-many-requests' ? 'Troppi tentativi: riprova tra qualche minuto'
+        : c === 'auth/network-request-failed' ? 'Niente connessione, riprova'
+        : /weak-password|password-does-not-meet/.test(c) ? 'Password troppo debole' : 'Non sono riuscito a cambiarla, riprova';
+    }
+  }
   function openAwaySheet() {
     $('#sheet').dataset.locked = '0';
     const iso = t => keyOf(t);
@@ -1793,6 +2123,11 @@
         <p class="post-text"><b>${esc(p.titolo)}</b><br><span class="evt-when">${past ? cap(whenLabel(p.quando, p.tuttoIlGiorno)) : whenFull(p)}</span></p>
         ${p.nota ? `<p class="task-note">${esc(p.nota)}</p>` : ''}
         ${goingHtml(p)}`;
+    } else if (p.type === 'insieme') {
+      kind = p.solvedBy ? 'is-done' : 'is-evt';
+      const yes = IDS.filter(u => (p.going || {})[u] === true);
+      body = insOpen(p) ? insCard(p, true) : `<div class="post-tag">${icon(p.solvedBy ? 'check' : 'clock')}${p.solvedBy ? 'Fatto insieme' : 'Richiesta passata'}</div>
+        <p class="post-text"><b>${esc(p.titolo)}</b></p>${yes.length ? goingHtml(p) : ''}${p.solvedBy === me() ? `<button class="link-btn" data-insundo="${p.id}" type="button">Non è ancora fatto</button>` : ''}`;
     } else if (p.type === 'sondaggio') {
       kind = 'is-poll';
       const votes = p.votes || {};
@@ -1817,7 +2152,7 @@
       body = `<div class="post-tag">${icon('swap')}${p.to ? `Chiede a ${p.to === me() ? 'te' : nick(p.to)}` : 'Cerco un cambio'}</div>
         <p class="post-text"><b>${esc(p.kindLabel)}</b> di ${esc(p.dayLabel)}. ${p.to ? `${p.to === me() ? 'Lo fai' : `${nick(p.to)}, lo fai`} al posto mio?` : 'Qualcuno lo fa al posto mio?'}</p>
         ${p.nota ? `<p class="sw-nota">“${esc(p.nota)}”</p>` : ''}
-        ${p.acceptedBy ? `<p class="task-note">Lo fa ${nick(p.acceptedBy)}</p>` : mine && p.to ? `<p class="task-note">In attesa di ${nick(p.to)} · <button class="link-btn" data-swapall="${p.id}" type="button">chiedi a tutti</button></p>` : ''}`;
+        ${p.acceptedBy ? `<p class="task-note">${p.acceptedBy === me() ? 'Lo fai tu' : `Lo fa ${nick(p.acceptedBy)}`}${p.acceptedBy === me() && canGiveBack(findTask(p.taskId)) ? ` · <button class="link-btn" data-giveback="${p.taskId}" type="button">non posso più</button>` : ''}</p>` : mine && p.to ? `<p class="task-note">In attesa di ${nick(p.to)} · <button class="link-btn" data-swapall="${p.id}" type="button">chiedi a tutti</button></p>` : ''}`;
     } else {
       body = `${p.text ? `<p class="post-text ${openTexts.has(p.id) ? '' : 'clamp'}" data-tid="${p.id}">${richText(p.text)}</p>` : ''}${p.foto ? photoHtml(p.foto, p.at) : ''}`;
     }
@@ -1849,8 +2184,7 @@
           // stile Instagram/Threads: le emoji usate ammucchiate, storte e sovrapposte, col totale
           const tilt = (e, k) => { let h = k * 7; for (const c of p.id + e) h = (h * 31 + c.charCodeAt(0)) | 0; return (Math.abs(h) % 34) - 17; };
           const stack = tot ? `<button class="ra-stack ${mineE ? 'is-mine' : ''}" data-whoreact="${p.id}" type="button" aria-label="Reazioni: ${used.map(e => `${esc(e)} ${by[e].map(nick).join(', ')}`).join('; ')}">${used.slice(0, 4).map((e, k) => `<i class="emo" style="--r:${tilt(e, k)}deg;--z:${4 - k}">${esc(e)}</i>`).join('')}<span>${tot}</span></button>` : '';
-          return stack + QUICK.map(r => `<button class="react ra ra-q ${mineE === r ? 'on' : ''}" data-react="${p.id}" data-r="${r}" type="button" aria-pressed="${mineE === r}" aria-label="${r}"><i class="emo">${r}</i></button>`).join('')
-            + `<button class="react ra ra-more ${mineE && !QUICK.includes(mineE) ? 'on' : ''}" data-emopick="${p.id}" type="button" aria-label="Altre emoji">${mineE && !QUICK.includes(mineE) ? `<i class="emo">${esc(mineE)}</i>` : icon('plus')}</button>`;
+          return `${stack}<button class="react ra ra-more" data-emopick="${p.id}" type="button" aria-label="${mineE ? 'Cambia la tua reazione' : 'Reagisci'}">${icon('faccina')}</button>`;
         })()}</span>
         <button class="ra-reply ${open ? 'on' : ''}" data-replies="${p.id}" type="button" aria-expanded="${open}">${icon('chat')}${comments.length ? `${comments.length} ${comments.length === 1 ? 'risposta' : 'risposte'}` : 'Rispondi'}</button>
         ${extra}
@@ -1861,8 +2195,9 @@
   // aspetta una mia risposta: cambi aperti di altri, eventi a cui non ho risposto
   function waitsForMe(p) {
     if (p.author === me()) return false;
-    if (p.type === 'cambio') return !p.acceptedBy && (!p.to || p.to === me()) && !((findTask(p.taskId) || {}).t < todayUtc());
+    if (p.type === 'cambio') return !p.acceptedBy && !gaveBack(p) && (!p.to || p.to === me()) && !((findTask(p.taskId) || {}).t < todayUtc());
     if (p.type === 'evento') return endOfDay(p.quando) >= Date.now() && (p.going || {})[me()] === undefined;
+    if (p.type === 'insieme') return insOpen(p) && (p.going || {})[me()] === undefined;
     if (p.type === 'sondaggio') return (p.votes || {})[me()] === undefined && Date.now() - p.at < 3 * DAY;
     if (p.type === 'post') return mentionsIn(p.text).includes(me()) && p.at > seenMark;
     return false;
@@ -1966,7 +2301,7 @@
     </div></section>`;
   }
   function syncNote() {
-    return `<p class="sync-note"><span class="dot ${db ? 'on' : ''}"></span>${db ? 'Sincronizzato con tutta la casa' : 'Modalità locale: i dati restano su questo telefono'}</p>`;
+    return `<p class="sync-note"><span class="dot ${db ? 'on' : ''}"></span>${db ? 'Sincronizzato con tutta la casa' : 'Mi sto collegando…'}</p>`;
   }
 
   // ---------- Gestione turni (solo gestori) ----------
@@ -2027,7 +2362,7 @@
       return `<div class="gr-week"><p class="gr-wh">Settimana ${w + 1}</p>${rows || '<p class="gr-empty">Nessun turno</p>'}</div>`;
     }).join('');
     const mgrs = IDS.filter(isManager).length;
-    const TABS = [['home', 'blue', 'casa', 'Home', 'Conto alla rovescia, riquadri'], ['turni', 'green', 'scopa', 'Turni', 'Tipi, chi partecipa, rotazione'], ['membri', 'purple', 'utenti', 'Membri', `${IDS.length} coinquilini, gestori`], ['bacheca', 'orange', 'chat', 'Bacheca', chatsOn() ? 'Chat private accese' : 'Solo messaggi a tutti'], ['info', 'yellow', 'doc', 'Info casa', 'Wifi, numeri, contratto, bollette']];
+    const TABS = [['home', 'blue', 'casa', 'Home', 'Conto alla rovescia, riquadri'], ['turni', 'green', 'scopa', 'Turni', 'Tipi, chi partecipa, rotazione'], ['faccende', 'red', 'swap', 'Faccende', 'Carta, filtro, cose che si ripetono'], ['membri', 'purple', 'utenti', 'Membri', `${IDS.length} coinquilini, gestori`], ['bacheca', 'orange', 'chat', 'Bacheca', chatsOn() ? 'Chat private accese' : 'Solo messaggi a tutti'], ['info', 'yellow', 'doc', 'Info casa', 'Wifi, numeri, contratto, bollette']];
     const back = t => `<button class="g-back" data-gtab="" type="button">${icon('left')}Gestione</button><p class="g-now">${t}</p>`;
     if (!gTab) return `<div class="screen gestione">
       ${pageHead('turni', 'Gestione casa', 'Solo per i gestori')}
@@ -2049,6 +2384,12 @@
       </section>
       <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
         <section class="g-card">
+          <h2 class="g-h g-h-ic">${icon('tram')}Giorni speciali del Sirio</h2>
+          <p class="g-hint">Domeniche e feste le so già. Qui scrivi scioperi e corse straordinarie.</p>
+          ${Object.entries(sirioSpecials()).filter(([k]) => k >= ymdOf(new Date())).sort().map(([k, x]) => `<button class="g-person gsr-day" data-gsir="${k}" type="button"><span class="gp-txt"><b>${cap(new Date(k + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</b><small>${x.off ? 'Non passa' : `Solo ${x.da}–${x.a}${x.da2 ? ` e ${x.da2}–${x.a2}` : ''}`}${x.nota ? ` · ${esc(x.nota)}` : ''}</small></span>${icon('matita')}</button>`).join('')}
+          <button class="g-add" data-gsir="new" type="button">${icon('plus')}Aggiungi un giorno</button>
+        </section>
+        <section class="g-card">
           <h2 class="g-h g-h-ic">${icon('casa')}Riquadri della Home</h2>
           ${tog('sirio', 'Tram Sirio', 'Il prossimo tram, sopra la barra')}
           ${tog('lastmsg', 'Ultimo messaggio', 'Il messaggio nuovo della Bacheca')}
@@ -2058,6 +2399,16 @@
       </details>
     </div>`;
     }
+    if (gTab === 'faccende') { const l = faccende(); return `<div class="screen gestione">
+      ${pageHead('turni', 'Gestione casa', 'Faccende')}
+      ${back('Faccende')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('swap')}Cose che si ripetono</h2>
+        <p class="g-hint">Le vedono tutti in Turni. Chi è di turno le trova anche nella Home, con un promemoria la mattina.</p>
+        ${l.length ? `<div class="g-people">${l.map(f => `<button class="g-person" data-gfac="${f.id}" type="button">${av(f.who)}<span class="gp-txt"><b>${esc(f.c.nome)}</b><small>${cap(facEvery(f.c))} · ${facWhen(f)}</small></span>${icon('matita')}</button>`).join('')}</div>` : ''}
+        <button class="g-add" data-gfac="new" type="button">${icon('plus')}Aggiungi una faccenda</button>
+      </section>
+    </div>`; }
     if (gTab === 'bacheca') return `<div class="screen gestione">
       ${pageHead('turni', 'Gestione casa', 'Bacheca')}
       ${back('Bacheca')}
@@ -2295,9 +2646,36 @@
   const monthLbl = ym => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; };
   const periodLbl = b => { if (!b.da) return 'Senza periodo'; if (!b.a || b.a === b.da) return cap(monthLbl(b.da)); const [y1] = b.da.split('-'), [y2] = b.a.split('-'); return y1 === y2 ? `${cap(MONTHS_LONG[+b.da.split('-')[1] - 1])} – ${MONTHS_LONG[+b.a.split('-')[1] - 1]} ${y2}` : `${cap(monthLbl(b.da))} – ${monthLbl(b.a)}`; };
   const utilChips = cosa => (cosa || []).filter(k => UTILS[k]).map(k => `<span class="ut ut-${UTILS[k][2]}">${icon(UTILS[k][1])}${UTILS[k][0]}</span>`).join('');
+  // la spesa di una bolletta pagata sta nei Conti con questo nome fisso: non si può segnare due volte
+  const billPay = id => (state.pays || {})[`bol_${id}`];
+  const billCosa = b => { const f = (infoOf().forn || {})[b.forn]; return Object.values((f ? f.cosa : b.cosa) || {}).map(k => UTILS[k] ? UTILS[k][0] : '').filter(Boolean).join(' + '); };
+  function openBillPay(id) {
+    const b = (infoOf().bollette || {})[id];
+    if (!b || !isManager(me())) return;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead(`Bolletta ${esc(billCosa(b).toLowerCase())}`)}
+      <form class="sheet-form" data-form="billpay" data-id="${id}">
+        <p class="g-lbl">Chi l'ha pagata?</p>
+        <div class="gsr-opts pk">${IDS.map(p => `<label class="gsr-o"><input type="radio" name="chi" value="${p}" ${p === me() ? 'checked' : ''}><span>${esc(nick(p))}</span></label>`).join('')}</div>
+        <label class="field"><span>Quanto</span><input class="input input-eur" name="importo" inputmode="decimal" required value="${b.importo ? (b.importo / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00 €" autocomplete="off"></label>
+        <p class="g-lbl">Si divide tra</p>
+        <div class="gsr-opts pk">${IDS.map(p => `<label class="gsr-o"><input type="checkbox" name="tra" value="${p}" checked><span>${esc(nick(p))}</span></label>`).join('')}</div>
+        <p class="bp-each" id="bpEach" aria-live="polite"></p>
+        <p class="login-err" id="bpErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Pagata, metti nei Conti</button>
+      </form>`);
+    bpEach();
+  }
+  function bpEach() {
+    const f = $('#sheet [data-form="billpay"]');
+    if (!f) return;
+    const n = f.querySelectorAll('[name="tra"]:checked').length, c = parseCents(f.importo.value);
+    $('#bpEach').innerHTML = n && c > 0 ? `<b>${euro(c / n)}</b> a testa` : '';
+  }
+  document.addEventListener('input', e => { if (e.target.closest?.('[data-form="billpay"]')) bpEach(); });
   const thumbs = (ids, cls = '') => (ids || []).length ? `<div class="doc-ph ${cls}">${ids.map(id => photoHtml(id, Date.now())).join('')}</div>` : '';
   function renderInfo() {
-    const inf = infoOf(), mgr = isManager(me());
+    const inf = infoOf(), mgr = !lim && isManager(me());
     const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
     const nums = ordered(inf.numeri);
     const forn = ordered(inf.forn);
@@ -2314,13 +2692,14 @@
         <div class="bl-top"><span class="bl-uts">${utilChips(cosa)}</span>${mgr ? `<button class="in-edit" data-ibill="${b.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>
         <div class="bl-mid"><span class="bl-who"><b>${esc(f ? f.nome : (cosa || []).map(k => UTILS[k] ? UTILS[k][0] : '').join(' + ') || 'Bolletta')}</b><small>${b.scad ? `${b.pagata ? 'Scadeva' : 'Scade'} il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : ''}</small></span>
           <span class="bl-eur">${b.importo ? `<b>${euro(b.importo)}</b><small>${euro(b.importo / IDS.length)} a testa</small>` : ''}</span></div>
-        <span class="bl-st">${b.pagata ? `${icon('check')}Pagata` : late ? `${icon('alert')}Scaduta` : 'Da pagare'}</span>
+        <span class="bl-st">${b.pagata ? `${icon('check')}Pagata${billPay(b.id) ? ` da ${billPay(b.id).by === me() ? 'te' : esc(nick(billPay(b.id).by))}, nei Conti` : ''}` : late ? `${icon('alert')}Scaduta` : 'Da pagare'}</span>
         ${thumbs(b.fotos)}
+        ${mgr && !b.pagata ? `<button class="act act-primary bl-pay" data-billpay="${b.id}" type="button">${icon('check')}<span>Segna pagata</span></button>` : ''}
       </div>`;
     };
     return `<div class="screen info">
       ${pageHead('info', 'Info casa', inf.indirizzo ? esc(inf.indirizzo.split(',')[0]) : 'Tutto quello che serve sapere')}
-      <section class="in-card in-con">
+      ${lim ? netNote('Qui restano indirizzo, wifi e numeri. Contratto e bollette tornano con la rete.') : `<section class="in-card in-con">
         <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>In primo piano</small><b>Contratto</b></span>${edit('contratto')}</div>
         ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
         ${thumbs(con.fotos, 'con-ph')}
@@ -2331,7 +2710,7 @@
         ${forn.length || mgr ? `<p class="sp-kick in-per">Chi ci fornisce</p>
         <div class="fo-list">${forn.map(f => `<div class="fo-row"><span class="fo-t"><b>${esc(f.nome)}</b><span class="bl-uts">${utilChips(f.cosa)}</span>${f.codice ? `<small>Cliente ${esc(f.codice)}</small>` : ''}</span>${f.tel ? `<a class="fo-tel" href="tel:${esc(f.tel.replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(f.nome)}">${icon('telefono')}</a>` : ''}${mgr ? `<button class="in-edit" data-iforn="${f.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
         ${mgr ? `<button class="g-add" data-iforn="new" type="button">${icon('plus')}Aggiungi un fornitore</button>` : ''}` : ''}
-      </section>
+      </section>`}
       <section class="in-card">
         <div class="in-head"><span class="in-ic in-ic-green">${icon('mappa')}</span><span class="in-t"><small>Indirizzo</small><b>${inf.indirizzo ? esc(inf.indirizzo) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
         ${inf.indirizzo ? `<div class="in-btns"><a class="in-btn" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="in-btn" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div>` : ''}
@@ -2344,7 +2723,7 @@
         <div class="in-head"><span class="in-ic in-ic-red">${icon('telefono')}</span><span class="in-t"><small>Numeri utili</small><b>${nums.length ? `${nums.length} numer${nums.length === 1 ? 'o' : 'i'}` : 'Ancora nessuno'}</b></span>${mgr ? `<button class="mini-btn" data-inum="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
         <div class="nu-list">${nums.map(n => `<div class="nu-row"><span class="nu-t"><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span><a class="fo-tel" href="tel:${esc(String(n.tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(n.nome)}">${icon('telefono')}</a>${mgr ? `<button class="in-edit" data-inum="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
       </section>
-      ${mgr ? '' : '<p class="g-hint g-hint-low in-foot">Solo i gestori possono cambiare queste informazioni.</p>'}
+      ${mgr || lim ? '' : '<p class="g-hint g-hint-low in-foot">Solo i gestori possono cambiare queste informazioni.</p>'}
     </div>`;
   }
   // foto dei documenti: più grandi delle altre e senza scadenza (non vanno in fotoidx)
@@ -2459,10 +2838,10 @@
           <label class="field"><span>al mese</span><input class="input" name="a" type="month" value="${esc(b.a || ym(now))}"></label>
         </div>
         <div class="field-row">
-          <label class="field"><span>Importo</span><input class="input input-eur" name="importo" inputmode="decimal" value="${b.importo ? (b.importo / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00 €" autocomplete="off"></label>
+          <label class="field"><span>Importo</span><input class="input input-eur" name="importo" inputmode="decimal" ${billPay(id) ? 'readonly' : ''} value="${b.importo ? (b.importo / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00 €" autocomplete="off"></label>
           <label class="field"><span>Scadenza</span><input class="input" name="scad" type="date" value="${esc(b.scad || '')}"></label>
         </div>
-        <label class="check-row"><input type="checkbox" name="pagata" ${b.pagata ? 'checked' : ''}><span>Già pagata</span></label>
+        ${billPay(id) ? `<div class="bp-done">${icon('check')}<span>Pagata da ${esc(nick(billPay(id).by))} e divisa nei Conti</span><button class="act" data-billundo="${id}" type="button"><span>Togli</span></button></div>` : `<label class="check-row"><input type="checkbox" name="pagata" ${b.pagata ? 'checked' : ''}><span>Già pagata e già divisa tra voi</span></label>`}
         <p class="login-err" id="ibErr" role="alert"></p>
         <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
         ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="bollette/${id}" type="button">${icon('trash')}Togli questa bolletta</button>`}
@@ -2473,22 +2852,26 @@
   const SCREENS = { info: renderInfo, oggi: renderOggi, turni: renderTurni, spesa: renderSpesa, bacheca: renderBacheca, gestione: renderGestione, chat: renderChat };
   let chatWith = null;
   let lastScreen = null;
+  const waitHtml = () => `<div class="screen waiting-data"><div class="card empty">${icon('clock', 'ic-xl')}<p><b>Mi sto collegando alla casa…</b><br><small>Se ci mette troppo, controlla la connessione.</small></p></div></div>`;
   const ORDER = ['oggi', 'turni', 'spesa', 'bacheca', 'chat'];
   let justDone = false;
 
+  let keptDrafts = {};
   let lastSig = '', pendingRender = false, chatCount = 0;
   function render() {
     if (!me()) { const g = $('#gate'); if (!g || g.hidden) openGate('who'); return; }
     const id = me();
+    refreshSheet();
     $('#meChip').innerHTML = `${av(id)}<span>${nick(id)}</span>`;
-    const drafts = {};
+    const drafts = { ...keptDrafts };
     document.querySelectorAll('main form [name]').forEach(el => { if (el.value) drafts[`${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`] = el.value; });
+    if (lim) keptDrafts = drafts; // senza rete la pagina cambia: quello che stavi scrivendo torna dopo
     const fEl = document.activeElement?.closest?.('main form');
     const focusKey = fEl ? `${fEl.dataset.form}|${fEl.dataset.id || ''}|${document.activeElement.name}` : null;
     const view = $('#view');
     // mentre la home si "spacchetta" non si ridisegna niente: i dati nuovi arrivano subito dopo, senza far ripartire le animazioni
     if (document.body.classList.contains('unboxing') && lastScreen === screen) { pendingRender = true; return; }
-    const html = SCREENS[screen]();
+    const html = lim ? limHtml() : ready ? SCREENS[screen]() : waitHtml();
     // se non è cambiato niente (Firebase manda spesso gli stessi dati) la pagina resta com'è
     const sig = html.replace(/<span class="cd-u">[\s\S]*?<\/small><\/span>/g, '');
     if (sig === lastSig && lastScreen === screen && view.firstElementChild) return;
@@ -2508,7 +2891,7 @@
     if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
     document.querySelectorAll('main form [name]').forEach(el => {
       const k = `${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`;
-      if (drafts[k]) el.value = drafts[k];
+      if (drafts[k]) { el.value = drafts[k]; delete keptDrafts[k]; }
       if (k === focusKey) el.focus({ preventScroll: true });
     });
     // piccole animazioni dopo un'azione
@@ -2534,10 +2917,10 @@
     const badge = $('#spesaBadge');
     bump(badge, n);
     const seen = Number(localStorage.getItem(LS_SEEN) || 0);
-    const unread = (screen === 'bacheca' ? 0 : posts().filter(p => p.type !== 'manca' && p.author !== id && p.at > seen).length) + dmUnread();
+    const unread = (screen === 'bacheca' ? 0 : posts().filter(p => p.type !== 'manca' && !LIVE_TYPES.includes(p.type) && p.author !== id && p.at > seen).length) + dmUnread();
     bump($('#bachecaBadge'), unread);
     // numero sull'icona dell'app: cose da comprare + messaggi non letti
-    if ('setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
+    if (!lim && 'setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
   }
   // esplosione di emoji, caotica come su Instagram
   function emoBurst(from, e) {
@@ -2599,10 +2982,13 @@
 
   // ---------- riga per scrivere, fissa sopra la barra in basso (Bacheca e Spesa) ----------
   let dockMode = null;
+  let dockKeep = null; // testo scritto quando è caduta la rete
   function updateDock() {
-    const mode = !me() ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : screen === 'chat' ? 'dm:' + chatWith : '';
+    const mode = !me() || lim ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : screen === 'chat' ? 'dm:' + chatWith : '';
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
+    const inp = d.querySelector('.dock-in');
+    if (lim && dockMode && inp && inp.value) dockKeep = { mode: dockMode, v: inp.value };
     dockMode = mode;
     d.hidden = !mode;
     document.body.classList.toggle('has-dock', !!mode);
@@ -2618,6 +3004,7 @@
          <input class="dock-in" name="item" maxlength="40" placeholder="Cosa manca?" aria-label="Cosa manca" autocomplete="off" enterkeyhint="done">
          <button class="dock-send" type="submit" aria-label="Aggiungi alla lista">${icon('plus')}</button>`
       : '';
+    if (mode && dockKeep && dockKeep.mode === mode) { const i2 = d.querySelector('.dock-in'); i2.value = dockKeep.v; dockKeep = null; i2.dispatchEvent(new Event('input', { bubbles: true })); }
     placeDock();
   }
   // sopra la barra in basso; con la tastiera aperta, appena sopra la tastiera
@@ -2687,6 +3074,7 @@
 
   function go(s, day) {
     if (!SCREENS[s]) return;
+    if (!ready) { startPage = ''; startChat = null; } // ha già scelto dove andare: la notifica non lo sposta più
     screen = s;
     if (s === 'turni') { weekShown = weekOf(day || todayUtc()); showPast = false; daySel = day || null; }
     window.scrollTo({ top: 0 });
@@ -2703,7 +3091,7 @@
   // ---------- Foglio dal basso ----------
   let lastFocus = null;
   let sheetTimer = null, sheetDrafts = {};
-  const sheetFields = () => [...document.querySelectorAll('#sheet form [name]')].filter(el => el.form && el.form.dataset.form !== 'pay' && !el.readOnly && el.type !== 'hidden' && el.type !== 'checkbox' && el.type !== 'date' && el.type !== 'time');
+  const sheetFields = () => [...document.querySelectorAll('#sheet form [name]')].filter(el => el.form && /^(post|poll|miss|evento|swap)$/.test(el.form.dataset.form) && !el.readOnly && el.type !== 'hidden' && el.type !== 'checkbox' && el.type !== 'date' && el.type !== 'time');
   let sheetSeq = 0;
   function openSheet(html) {
     clearTimeout(sheetTimer);
@@ -2873,7 +3261,8 @@
   // la home si "spacchetta": testata, blocchi e barra arrivano uno alla volta
   function unbox() {
     lastScreen = null;
-    if (openChatAtStart()) return;
+    if (ready && openStart()) { setTimeout(maybeNews, 1200); return; }
+    if (lim) { screen = 'turni'; document.body.classList.remove('logo-flown'); render(); return; }
     screen = 'oggi';
     document.body.classList.add('unboxing');
     render();
@@ -2890,6 +3279,11 @@
   // aperta da una notifica di chat privata (?chat=nome): dopo l'apertura si va dritti in quella chat
   let startChat = new URLSearchParams(location.search).get('chat');
   if (startChat) history.replaceState(null, '', location.pathname);
+  // aperta da una notifica: Spesa o chat (serve che i dati ci siano già)
+  function openStart() {
+    if (startPage && me()) { screen = startPage; startPage = ''; startChat = null; render(); return true; }
+    return openChatAtStart();
+  }
   function openChatAtStart() {
     const c = startChat;
     startChat = null;
@@ -2900,18 +3294,24 @@
   function boot() {
     if (calm()) { me() ? unbox() : openGate('who'); return; }
     openGate('splash');
-    const go2 = () => {
-      clearTimeout(timer);
+    const t0 = Date.now(), min = me() ? 1800 : 1600;
+    // il logo resta finché arrivano i dati, al massimo 6 secondi (o finché si tocca)
+    const go2 = e => {
+      if (!e && me() && !ready && !lim && Date.now() - t0 < 6000) return;
+      onReady = null;
+      clearTimeout(timer); clearTimeout(late);
       gateEl().removeEventListener('click', go2);
       if (!gateEl().classList.contains('splash')) return; // nel frattempo si è aperta la password
       if (me()) leaveGate(); else openGate('who');
     };
-    const timer = setTimeout(go2, me() ? 1800 : 1600);
+    const timer = setTimeout(go2, min), late = setTimeout(go2, 6000);
+    onReady = () => { if (!gateEl().classList.contains('splash')) { onReady = null; if (lim) { if ($('#gate')?.hidden !== false) { screen = 'turni'; render(); } return; } return firstData(); } if (Date.now() - t0 >= min) go2(); };
     gateEl().addEventListener('click', go2);
   }
 
   function logout() {
     localStorage.removeItem(LS_ME);
+    clearTimeout(copyT); localStorage.removeItem(LS_COPY); localStorage.removeItem(LS_COPYAT);
     if (fbAuth) fbAuth.signOut();
     $('#sheet').dataset.locked = '0';
     closeSheet();
@@ -2937,12 +3337,12 @@
       <div class="pa-card p-${id}">
         <div class="pa-top">${av(id, 'pr-av')}<div class="pr-who"><b>${nick(id)}</b><small>${MONTHS_LONG[new Date(t).getUTCMonth()]} in casa DEMK</small></div>
           <button class="x-btn pr-x" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
-        <div class="pa-stats"><span><b>${st.turni}</b>turni</span><span><b>${st.spesa}</b>spesa</span><span><b>${st.cambi}</b>cambi</span></div>
+        <div class="pa-stats"><span><b>${st.turni}</b>turni</span><span><b>${lim && !ready ? '–' : st.spesa}</b>spesa</span><span><b>${st.cambi}</b>cambi</span></div>
       </div>
       <p class="sp-kick pa-kick">Le tue impostazioni</p>
       <div class="pa-grid">
         ${tile('away', 'blue', 'valigia', 'Fuori casa', aw ? `fino a ${DOW_LONG[dowOf(aw.to)]} ${fmt(aw.to)}` : 'No, sono a casa', !!aw)}
-        ${ps === 'off' ? '' : tile('push', 'red', 'alert', 'Notifiche', ps === 'granted' ? 'Attive' : ps === 'denied' ? 'Bloccate' : 'Spente', ps === 'granted', `role="switch" aria-checked="${ps === 'granted'}"`)}
+        ${ps === 'off' ? '' : tile('push', 'red', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio ${esc(myPrefs().zitto.da)}–${esc(myPrefs().zitto.a)}` : 'Attive') : ps === 'denied' ? 'Bloccate' : 'Spente', ps === 'granted')}
         ${tile('theme', day ? 'orange' : 'purple', day ? 'sole' : 'luna', 'Tema', day ? 'Giorno' : 'Notte', false, `data-val="${day ? 'night' : 'day'}"`)}
         ${tile('calm', 'orange', 'stella', 'Animazioni', isCalm ? 'Spente' : 'Accese', !isCalm, `role="switch" aria-checked="${!isCalm}"`)}
       </div>
@@ -2952,11 +3352,43 @@
         <button class="pa-link" data-menu="regole" type="button"><span class="pl-ic pl-green">${icon('scopa')}</span><span class="pl-t">Turni e regole</span>${icon('right')}</button>
         ${isManager(id) ? `<button class="pa-link pa-gest" data-menu="gestione" type="button"><span class="pl-ic pl-purple">${icon('utenti')}</span><span class="pl-t">Gestione casa</span><small>gestore</small>${icon('right')}</button>` : ''}
         <button class="pa-link" data-menu="news" type="button"><span class="pl-ic pl-yellow">${icon('stella')}</span><span class="pl-t">Novità</span>${icon('right')}</button>
+        ${FB_ON ? `<button class="pa-link" data-menu="pass" type="button"><span class="pl-ic pl-purple">${icon('lock')}</span><span class="pl-t">Cambia password</span>${icon('right')}</button>` : ''}
         <button class="pa-link" data-menu="who" type="button"><span class="pl-ic pl-blue">${icon('swap')}</span><span class="pl-t">Cambia utente</span>${icon('right')}</button>
       </div>
       <button class="pa-out" data-menu="logout" type="button">${icon('logout')}Esci</button>
-      <p class="menu-foot"><span class="dot ${db ? 'on' : ''}"></span>${db ? 'Sincronizzato con la casa' : 'Modalità locale'}</p>
+      <p class="menu-foot"><span class="dot ${db && !lim ? 'on' : ''}"></span>${lim ? netTitle() : ready ? 'Sincronizzato con la casa' : 'Mi sto collegando…'}</p>
     </div>`;
+  }
+  // quali notifiche ricevere (casa/prefs/{persona}): le legge il "postino" prima di mandarle
+  const NTF = [['turni', 'Turni e faccende', 'Promemoria, cambi, richiami'], ['spesa', 'Spesa', 'Cosa manca, chi è al super'], ['bacheca', 'Bacheca', 'Messaggi, eventi, sondaggi, ospiti'], ['chat', 'Chat private', 'Chi ti scrive in privato'], ['bollette', 'Bollette', 'Quando arrivano e prima che scadano']];
+  const myPrefs = () => (state.prefs || {})[me()] || {};
+  function ntfInner() {
+    const p = myPrefs(), z = p.zitto || {}, ps = pushState();
+    const tog = (k, on, t, sub) => `<button class="g-tog ${on ? 'on' : ''}" data-ntf="${k}" type="button" role="switch" aria-checked="${on}"><span class="gs-txt"><b>${t}</b><small>${sub}</small></span><span class="gs-knob" aria-hidden="true"><i></i></span></button>`;
+    return `<div class="ntf">
+      ${ps === 'granted' ? '' : `<div class="ntf-off"><p>${ps === 'denied' ? 'Su questo telefono le notifiche sono bloccate: riattivale nelle impostazioni del telefono.' : ps === 'install' ? 'Su iPhone: Condividi → Aggiungi alla schermata Home, poi apri l\'app da lì.' : ps === 'no' ? 'Questo telefono non supporta le notifiche.' : 'Su questo telefono le notifiche sono spente.'}</p>${ps === 'default' ? `<button class="btn btn-block" data-ntfon="1" type="button">${icon('alert')}Attivale</button>` : ''}</div>`}
+      <p class="sp-kick">Cosa vuoi ricevere</p>
+      ${NTF.filter(([k]) => k !== 'chat' || chatsOn()).map(([k, t, sub]) => tog(k, p[k] !== false, t, sub)).join('')}
+      <p class="sp-kick">Silenzio</p>
+      ${tog('zitto', !!z.on, 'Orario di silenzio', z.on ? 'Quello che arriva te lo dico dopo' : 'Per esempio di notte')}
+      ${z.on ? `<div class="field-row"><label class="field"><span>Dalle</span><input class="input" type="time" data-ntfora="da" value="${esc(z.da)}"></label><label class="field"><span>Alle</span><input class="input" type="time" data-ntfora="a" value="${esc(z.a)}"></label></div>` : ''}
+      <p class="g-hint">Vale per tutti i tuoi telefoni. L'avviso della tua lavatrice arriva sempre, tranne durante il silenzio.</p></div>`;
+  }
+  function openNtf() { $('#sheet').dataset.locked = '0'; openSheet(`${sheetHead('Notifiche')}${ntfInner()}`); }
+  document.addEventListener('change', e => {
+    const k = e.target.dataset?.ntfora;
+    if (!k || !e.target.value) return;
+    if (!ready || lim) return waitToast();
+    setPath(`prefs/${me()}/zitto/${k}`, e.target.value).then(() => toast('Salvato', 'check')).catch(() => {});
+  });
+  // fogli aperti che seguono i dati: storico e notifiche
+  function refreshSheet() {
+    const sh = $('#sheet');
+    if (sh.hidden) return;
+    const st = sh.querySelector('.sto'), nt = sh.querySelector('.ntf');
+    const put = (el, html) => { if (el._h !== html) { el.outerHTML = html; const n = sh.querySelector('.' + el.className); if (n) n._h = html; } };
+    if (st) put(st, storicoInner());
+    if (nt && !nt.contains(document.activeElement?.closest?.('input'))) put(nt, ntfInner());
   }
   // cambio tema: il nuovo colore si allarga a cerchio dal riquadro toccato
   function switchTheme(val, from) {
@@ -2983,15 +3415,17 @@
   // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
   // ---------- Novità: compare una volta dopo un aggiornamento ----------
   // Per un nuovo giro di novità: alza NEWS_VER e cambia la lista.
-  const NEWS_VER = 1;
+  const NEWS_VER = 2;
   const LS_NEWS = 'casaDemk.newsSeen';
   const NEWS = [
-    ['bucato', 'nw-blue', 'Lavatrice per tutti', 'Chi la mette ha il timer grande in Home, gli altri lo vedono piccolo. Con programmi e +10 min.', 'lav'],
-    ['cart', 'nw-yellow', 'Sei al super?', 'Dì in che negozio sei: gli altri ti chiedono cose, tu metti il prezzo e finisce nei conti.', 'super'],
-    ['camera', 'nw-purple', 'Foto dello scontrino', 'In Spesa: leggo prezzi e prodotti, tu scegli quelli in comune.', 'spesa'],
-    ['casa', 'nw-orange', 'Info casa', 'Wifi, indirizzo, numeri utili, contratto e bollette, sempre a portata.', 'info'],
-    ['cuore', 'nw-red', 'Emoji vere in Bacheca', 'Reagisci ai messaggi con qualsiasi emoji, anche dalla tastiera.', 'bacheca'],
-    ['stella', 'nw-green', 'Tutta più bella', 'Schermate nuove, barra in basso nuova, conto alla rovescia dalla Gestione.', '']
+    ['spugna', 'nw-green', 'Chiedi a tutti', 'Puliamo la cucina? Le scale? Lo chiedi dal "+" e vedi chi ci sta.', 'insieme'],
+    ['calendario', 'nw-green', 'Turni anche senza internet', 'L\'app si apre lo stesso: vedi i turni, gli orari del Sirio, il wifi e i numeri utili.', 'turni'],
+    ['tram', 'nw-red', 'Sirio: tutte le fermate', 'Scegli da dove parti. L\'app sa anche quando è festa e non passa.', 'sirio'],
+    ['check', 'nw-blue', 'Tasto Annulla', 'Hai toccato per sbaglio? Per 5 secondi puoi tornare indietro.', ''],
+    ['swap', 'nw-red', 'Faccende che si ripetono', 'Carta, umido, filtro: a turno, con un promemoria. Le trovi in Turni.', 'turni'],
+    ['fiamma', 'nw-orange', 'Bollette nei Conti', 'Un avviso quando arrivano e prima che scadano. Pagate, si dividono da sole.', 'info'],
+    ['cart', 'nw-purple', 'Storico dei conti', 'In Spesa tocca "Vedi tutti": spese e totale, mese per mese.', 'spesa'],
+    ['alert', 'nw-blue', 'Scegli le notifiche', 'Decidi cosa ricevere e quando stare in silenzio.', 'ntf']
   ];
   function openNewsSheet() {
     localStorage.setItem(LS_NEWS, String(NEWS_VER));
@@ -3002,7 +3436,10 @@
       <button class="btn btn-block nw-ok" data-close type="button">${icon('check')}Ho capito!</button>`);
   }
   function maybeNews() {
-    if (!me() || Number(localStorage.getItem(LS_NEWS) || 0) >= NEWS_VER) return;
+    if (!me() || !ready || lim || $('#gate')?.hidden === false) return;
+    // al primo ingresso (e a ogni apertura finché non è fatto) si sceglie la propria password
+    if (needPass() && !passAsked && !$('#sheet').classList.contains('open')) { passAsked = true; return openPassSheet(true); }
+    if (passAsked || Number(localStorage.getItem(LS_NEWS) || 0) >= NEWS_VER) return;
     if ($('#sheet').classList.contains('open')) return;
     openNewsSheet();
   }
@@ -3044,6 +3481,7 @@
         ${tile('cambio', 'nt-e', 'swap', 'Cambio turno', 'Qualcuno pulisce per te')}
       </div>
       <div class="nt-big2">
+        <button class="nb nb-ins" data-insieme="1" type="button"><span class="nb-ic">${icon('spugna')}</span><span class="nb-t"><b>Chiedi a tutti</b><small>Puliamo la cucina, le scale…</small></span></button>
         <button class="nb nb-lav ${myLav ? 'is-on' : ''}" data-lav="open" type="button"><span class="nb-ic">${icon('bolle')}</span><span class="nb-t"><b>Lavatrice</b><small>${myLav ? (Date.now() >= myLav.fine ? 'Finita: da stendere' : `Finisce alle ${hm(myLav.fine)}`) : lavatrici().length ? 'Occupata da ' + nick(lavatrici()[0].author) : 'Avviala e avvisa quando finisce'}</small></span></button>
         <button class="nb nb-super ${liveSuper().some(p => p.author === me()) ? 'is-on' : ''}" data-super="1" type="button"><span class="nb-ic">${icon('cart')}</span><span class="nb-t"><b>Sono al super</b><small>${liveSuper().some(p => p.author === me()) ? 'Gli altri lo sanno' : n ? `${n === 1 ? 'Manca 1 cosa' : `Mancano ${n} cose`}: avvisa la casa` : 'Avvisa la casa: serve qualcosa?'}</small></span></button>
       </div>
@@ -3227,26 +3665,65 @@
     document.querySelectorAll('.msg.show-del').forEach(x => { if (x !== m) x.classList.remove('show-del'); });
     if (m && m.querySelector('.msg-del')) m.classList.toggle('show-del');
   });
-  // ---------- Sirio: il tram sotto casa (fermata Sant'Anna, dal lunedì al sabato) ----------
+  // ---------- Sirio: il tram sotto casa, con tutte le fermate ----------
+  // orari da Sant'Anna (quadro orario ARST, app.arstspa.it/quadri/MSS.html, controllato il 22 dicembre 2026)
   const SIRIO = {
     emi: '6:42 6:57 7:24 7:39 8:06 8:21 8:48 9:03 9:30 9:45 10:12 10:27 10:54 11:09 11:36 11:51 12:18 12:33 13:00 13:15 13:42 13:57 14:24 14:39 15:06 15:21 15:48 16:03 16:30 16:45 17:12 17:27 17:54 18:09 18:36 18:51 19:18 19:33 20:00 20:15 20:42 20:57'.split(' '),
     smp: '7:01 7:16 7:43 7:58 8:25 8:40 9:07 9:22 9:49 10:04 10:31 10:46 11:13 11:28 11:55 12:10 12:37 12:52 13:19 13:34 14:01 14:16 14:43 14:58 15:25 15:40 16:07 16:22 16:49 17:04 17:31 17:46 18:13 18:28 18:55 19:10 19:37 19:52 20:19 20:34 21:01 21:16'.split(' ')
   };
+  // fermate in ordine: [nome, nome corto, minuti rispetto a Sant'Anna andando verso l'Emiciclo] (al ritorno è il contrario)
+  const SIRIO_ST = {
+    smp: ['Santa Maria di Pisa', 'S. Maria', -9], fs: ['Stazione FS', 'Stazione', -4], utz: ['Porta Utzeri', 'Utzeri', -2], ann: ['Sant\'Anna', 'Sant\'Anna', 0],
+    cli: ['Cliniche Universitarie', 'Cliniche', 2], ita: ['Viale Italia', 'V.le Italia', 4], mar: ['Piazza Marconi', 'P. Marconi', 6], emi: ['Emiciclo Garibaldi', 'Emiciclo', 8]
+  };
   const SIRIO_DIR = { emi: ['Emiciclo', 'Verso Emiciclo Garibaldi'], smp: ['S. Maria', 'Verso Santa Maria di Pisa'] };
-  const SIRIO_FOOT = { emi: '* La corsa delle 6:42 parte dalla Stazione FS.', smp: '* Le corse delle 21:01 e 21:16 arrivano solo alla Stazione FS.' };
-  const SIRIO_NOTE = { emi: { '6:42': 'parte dalla Stazione FS' }, smp: { '21:01': 'arriva solo alla Stazione FS', '21:16': 'arriva solo alla Stazione FS' } };
   const sMin = t => { const [h, m] = t.split(':'); return h * 60 + Number(m); };
+  const sTxt = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  // partenze da una fermata: [{ t, note }]. Dal capolinea d'arrivo non si parte.
+  function sirioTimes(dir, st) {
+    if (dir === st) return [];
+    const last = dir === 'smp' ? 2 : 0; // le ultime due verso S. Maria si fermano alla Stazione
+    return SIRIO[dir].map((t, i, all) => {
+      const short = dir === 'emi' ? i === 0 : i >= all.length - last;
+      if (short && (dir === 'emi' ? st === 'smp' : st === 'fs')) return null;
+      return { t: sTxt(sMin(t) + SIRIO_ST[st][2] * (dir === 'emi' ? 1 : -1)), note: !short ? '' : dir === 'smp' ? 'arriva solo alla Stazione FS' : '' };
+    }).filter(Boolean);
+  }
   const GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+  const ymdOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  function isFesta(d) {
+    const md = ymdOf(d).slice(5), y = d.getFullYear();
+    if (['01-01', '01-06', '04-25', '05-01', '06-02', '08-15', '11-01', '12-08', '12-25', '12-26'].includes(md) || (md === '10-04' && y >= 2026)) return true;
+    // Pasquetta
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30,
+      l = (32 + 2 * e + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), q = h + l - 7 * m + 114;
+    const p = new Date(y, Math.floor(q / 31) - 1, q % 31 + 1); p.setDate(p.getDate() + 1);
+    return ymdOf(p) === ymdOf(d);
+  }
+  // com'è il servizio in un giorno: { off, why, bands } (i giorni speciali li scrive il gestore)
+  const sirioSpecials = () => (state.config && state.config.sirio) || {};
+  function sirioDay(d) {
+    const sp = sirioSpecials()[ymdOf(d)];
+    if (sp && sp.off) return { off: true, why: sp.nota || 'non passa', sp: true };
+    if (sp && sp.da) return { off: false, bands: [[sMin(sp.da), sMin(sp.a)], ...(sp.da2 && sp.a2 ? [[sMin(sp.da2), sMin(sp.a2)]] : [])], nota: sp.nota || '', sp: true };
+    if (d.getDay() === 0) return { off: true, why: 'La domenica il Sirio non passa' };
+    if (isFesta(d)) return { off: true, why: 'Nei giorni di festa il Sirio non passa' };
+    return { off: false };
+  }
+  const inBands = (s, m) => !s.bands || s.bands.some(([a, b]) => m >= a && m <= b);
+  const bandsTxt = s => s.bands.map(([a, b]) => `${sTxt(a)}–${sTxt(b)}`).join(' e ');
   // il prossimo Sirio da adesso: { t, k (giorni da oggi), wait (minuti, solo oggi), after (quello dopo) }
-  function sirioNext(dir, now = new Date()) {
+  function sirioNext(dir, st = 'ann', now = new Date()) {
     const nowM = now.getHours() * 60 + now.getMinutes();
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 15; k++) {
       const d = new Date(now); d.setDate(d.getDate() + k);
-      if (d.getDay() === 0) continue;
-      const list = SIRIO[dir], i = list.findIndex(t => k > 0 || sMin(t) >= nowM);
+      const s = sirioDay(d);
+      if (s.off) continue;
+      const list = sirioTimes(dir, st).filter(x => inBands(s, sMin(x.t))), i = list.findIndex(x => k > 0 || sMin(x.t) >= nowM);
       if (i < 0) continue;
-      return { t: list[i], k, day: d.getDay(), wait: k === 0 ? sMin(list[i]) - nowM : null, after: list[i + 1] || null };
+      return { t: list[i].t, note: list[i].note, k, day: d.getDay(), date: d, wait: k === 0 ? sMin(list[i].t) - nowM : null, after: list[i + 1] ? list[i + 1].t : null };
     }
+    return null;
   }
   const sirioWhen = n => n.k === 0 ? `alle ${n.t}` : n.k === 1 ? `domani alle ${n.t}` : `${GIORNI[n.day]} alle ${n.t}`;
   const sirioWait = n => n.k !== 0 ? '' : n.wait <= 0 ? 'adesso' : n.wait < 60 ? `tra ${n.wait} min` : `tra ${Math.floor(n.wait / 60)} h ${n.wait % 60 ? `${n.wait % 60} min` : ''}`.trim();
@@ -3254,14 +3731,17 @@
   sirioEl.id = 'sirio'; sirioEl.type = 'button'; sirioEl.hidden = true; sirioEl.dataset.sirio = 'emi';
   document.body.appendChild(sirioEl);
   let sirioSig = '';
+  // in cima alla Home è intero; appena si scorre resta solo l'icona, così non copre i riquadri
+  const miniSirio = () => sirioEl.classList.toggle('mini', window.scrollY > 24);
+  window.addEventListener('scroll', miniSirio, { passive: true });
   function updateSirio() {
-    const show = !!me() && screen === 'oggi' && homeOn('sirio'); // durante l'ingresso lo nasconde il CSS (gate-open)
-    sirioEl.hidden = !show;
-    document.body.classList.toggle('has-sirio', show);
-    if (!show) return;
+    const n = !!me() && screen === 'oggi' && !lim && homeOn('sirio') ? sirioNext('emi') : null; // durante l'ingresso lo nasconde il CSS (gate-open)
+    sirioEl.hidden = !n;
+    document.body.classList.toggle('has-sirio', !!n);
+    if (!n) return;
+    miniSirio();
     const nav = document.querySelector('.nav');
     sirioEl.style.bottom = (nav ? window.innerHeight - nav.getBoundingClientRect().top + 12 : 100) + 'px';
-    const n = sirioNext('emi');
     const soon = n.k === 0 && n.wait <= 3;
     const sig = `${n.t}|${n.k}|${sirioWait(n)}`;
     if (sig === sirioSig) return;
@@ -3274,40 +3754,133 @@
   }
   setInterval(() => { if (!document.hidden) updateSirio(); }, 15000);
   window.addEventListener('resize', () => { sirioSig = ''; updateSirio(); });
-  function openSirioSheet(dir = 'emi') {
+  function openSirioSheet(dir = 'emi', st = 'ann') {
     $('#sheet').dataset.locked = '0';
-    const n = sirioNext(dir);
+    if (dir === st) dir = dir === 'emi' ? 'smp' : 'emi'; // dal capolinea si parte solo dall'altra parte
+    const oldX = $('#sheet .sr-stops')?.scrollLeft;
     const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-    const today = now.getDay() !== 0;
+    const n = sirioNext(dir, st, now), svc = sirioDay(now), today = !svc.off;
+    const list = sirioTimes(dir, st).filter(x => !today || inBands(svc, sMin(x.t)));
     const hours = {};
-    SIRIO[dir].forEach(t => (hours[t.split(':')[0]] = hours[t.split(':')[0]] || []).push(t));
-    const note = SIRIO_NOTE[dir];
-    openSheet(`${sheetHead('Sirio · Sant\'Anna')}
-      <div class="seg" role="tablist">${Object.entries(SIRIO_DIR).map(([k, [short]]) => `<button class="seg-b ${k === dir ? 'on' : ''}" data-sirio="${k}" type="button" role="tab" aria-selected="${k === dir}">${icon(k === 'emi' ? 'right' : 'left')}${short}</button>`).join('')}</div>
+    list.forEach(x => { const h = x.t.split(':')[0]; (hours[h] = hours[h] || []).push(x); });
+    const why = !today ? (svc.sp ? `Oggi il Sirio non passa${svc.why !== 'non passa' ? `: ${svc.why}` : ''}` : svc.why) : 'Per oggi le corse sono finite';
+    const only = SIRIO_ST[st] && (st === 'emi' || st === 'smp');
+    openSheet(`${sheetHead('Sirio')}
+      <p class="sp-kick sr-kick sr-kick-1">Da che fermata parti?</p>
+      <div class="sr-stops">${Object.entries(SIRIO_ST).map(([k, [, short]]) => `<button class="sr-stop ${k === st ? 'on' : ''}" data-sirio="${dir}" data-st="${k}" type="button" aria-pressed="${k === st}">${k === 'ann' ? icon('casa') : ''}${short}</button>`).join('')}</div>
+      ${only ? '' : `<div class="seg" role="tablist">${Object.entries(SIRIO_DIR).map(([k, [short]]) => `<button class="seg-b ${k === dir ? 'on' : ''}" data-sirio="${k}" data-st="${st}" type="button" role="tab" aria-selected="${k === dir}">${icon(k === 'emi' ? 'right' : 'left')}${short}</button>`).join('')}</div>`}
       <div class="sr-hero">
         <span class="sr-hero-ic">${icon('tram')}</span>
-        <div><small>${SIRIO_DIR[dir][1]}</small><b>${n.k === 0 ? n.t : sirioWhen(n)}</b>
-        <span>${n.k === 0 ? `${sirioWait(n)}${n.after ? ` · poi alle ${n.after}` : ' · è l\'ultimo di oggi'}` : today ? 'Per oggi le corse sono finite' : 'La domenica il Sirio non passa'}</span>${note[n.t] ? `<em>Questa corsa ${note[n.t]}</em>` : ''}</div>
+        <div><small>${SIRIO_DIR[dir][1]}</small>${n ? `<b>${n.k === 0 ? n.t : cap(sirioWhen(n))}</b>
+        <span>${n.k === 0 ? `${sirioWait(n)}${n.after ? ` · poi alle ${n.after}` : ' · è l\'ultimo di oggi'}` : esc(why)}</span>${n.note ? `<em>Questa corsa ${n.note}</em>` : ''}` : `<b>Nessuna corsa</b><span>${esc(why)}</span>`}</div>
       </div>
-      <p class="sp-kick sr-kick">Tutti gli orari da Sant'Anna</p>
-      <div class="sr-list">${Object.entries(hours).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(t => {
-        const past = today && sMin(t) < nowM, next = n.k === 0 && t === n.t;
-        return `<span class="sr-t ${past ? 'past' : ''} ${next ? 'next' : ''}">:${t.split(':')[1]}${note[t] ? '<i>*</i>' : ''}</span>`;
+      ${today && svc.bands ? `<p class="sr-warn">${icon('alert')}Oggi passa solo ${bandsTxt(svc)}${svc.nota ? `: ${esc(svc.nota)}` : ''}</p>` : ''}
+      <p class="sp-kick sr-kick">Tutti gli orari da ${SIRIO_ST[st][0]}</p>
+      <div class="sr-list">${Object.entries(hours).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(x => {
+        const past = today && sMin(x.t) < nowM, next = !!n && n.k === 0 && x.t === n.t;
+        return `<span class="sr-t ${past ? 'past' : ''} ${next ? 'next' : ''}">:${x.t.split(':')[1]}${x.note ? '<i>*</i>' : ''}</span>`;
       }).join('')}</div>`).join('')}</div>
-      <p class="sr-foot">Dal lunedì al sabato, la domenica non passa. ${SIRIO_FOOT[dir]}</p>`);
-    setTimeout(() => $('#sheet .sr-t.next')?.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }), 380);
+      <p class="sr-foot">Dal lunedì al sabato: domeniche e feste non passa.${list.some(x => x.note) ? ' * Arriva solo alla Stazione FS.' : ''} Orari ARST di dicembre 2026.</p>`);
+    const row = $('#sheet .sr-stops'), on = row && row.querySelector('.on');
+    if (on) { if (oldX !== undefined) row.scrollLeft = oldX; row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2, behavior: oldX === undefined || calm() ? 'auto' : 'smooth' }); }
+    setTimeout(() => { const l = $('#sheet .sr-list'), t = l && l.querySelector('.sr-t.next'); if (t) l.scrollTo({ top: t.offsetTop - l.offsetTop - l.clientHeight / 2 + 20, behavior: calm() ? 'auto' : 'smooth' }); }, 380);
+  }
+  // giorni speciali (scioperi, feste con corse ridotte, domeniche con servizio): li scrive il gestore
+  function openSirioDaySheet(ymd) {
+    const v = sirioSpecials()[ymd] || {}, isNew = !sirioSpecials()[ymd];
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead(isNew ? 'Giorno speciale' : 'Modifica giorno')}
+      <form class="sheet-form gsr" data-form="gsirio" data-old="${isNew ? '' : ymd}">
+        <label class="field"><span>Che giorno</span><input class="input" name="day" type="date" required min="${ymdOf(new Date())}" value="${isNew ? ymdOf(new Date()) : ymd}"></label>
+        <p class="g-lbl">Il Sirio quel giorno</p>
+        <div class="gsr-opts"><label class="gsr-o"><input type="radio" name="tipo" value="off" ${v.da ? '' : 'checked'}><span>Non passa</span></label><label class="gsr-o"><input type="radio" name="tipo" value="fasce" ${v.da ? 'checked' : ''}><span>Solo in certi orari</span></label></div>
+        <div class="gsr-fasce">
+          <div class="field-row"><label class="field"><span>Dalle</span><input class="input" name="da" type="time" value="${v.da || '06:30'}"></label><label class="field"><span>Alle</span><input class="input" name="a" type="time" value="${v.a || '09:30'}"></label></div>
+          <div class="field-row"><label class="field"><span>E poi dalle <em>se serve</em></span><input class="input" name="da2" type="time" value="${v.da2 || ''}"></label><label class="field"><span>Alle</span><input class="input" name="a2" type="time" value="${v.a2 || ''}"></label></div>
+          <p class="field-help">In quelle ore mostro le corse normali.</p>
+        </div>
+        <label class="field"><span>Motivo <em>se vuoi</em></span><input class="input" name="nota" maxlength="40" value="${esc(v.nota || '')}" placeholder="Es. Sciopero" autocomplete="off"></label>
+        <p class="login-err" id="gsrErr" role="alert"></p>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${isNew ? '' : `<button class="btn-text g-kdel" data-gsirdel="${ymd}" type="button">${icon('trash')}Togli questo giorno</button>`}
+      </form>`);
+  }
+
+  // una bolletta torna da pagare e la sua spesa esce dai Conti
+  function billUnpay(id, importo) {
+    const pay = `pays/bol_${id}`, flag = `config/info/bollette/${id}/pagata`, old = copyOf(billPay(id) || null);
+    return setPath(pay, null).then(() => setPath(flag, false)).then(() => importo !== undefined ? setPath(`config/info/bollette/${id}/importo`, importo) : null)
+      .then(() => { render(); toast('Bolletta di nuovo da pagare', 'clock', 'ok', old && importo === undefined ? () => setPath(pay, old).then(() => setPath(flag, true)).then(() => { render(); toast('Rimesso com\'era', 'check'); }).catch(() => {}) : null); }).catch(() => {});
   }
 
   // ---------- Azioni ----------
+  // finché non ci sono i dati: quello che si scrive resta nel campo e niente si salva a metà
+  const hold = e => { e.preventDefault(); e.stopImmediatePropagation(); waitToast(); };
+  document.addEventListener('submit', e => { if ((!ready || lim) && !['login', 'pass'].includes(e.target.dataset.form)) hold(e); }, true);
+  // senza rete si può solo guardare: turni, Sirio, info casa, tema
+  const LIM_OK = '[data-go], [data-week], [data-sel], [data-sirio], [data-close], #meChip, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="regole"], [data-menu="news"]';
+  document.addEventListener('click', e => { const b = lim && e.target.closest('button'); if (b && !b.closest('#gate') && !b.matches(LIM_OK)) hold(e); }, true);
+  document.addEventListener('click', e => { if (!ready && !lim && e.target.closest('#plusBtn, [data-new], [data-pickphoto], [data-super], [data-insieme], [data-lav], [data-newsgo], [data-poll], [data-smartmiss], [data-menu="away"], [data-menu="gestione"]')) hold(e); }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) { if (e.target.id === 'backdrop') closeSheet(); return; }
     const d = b.dataset;
 
+    if (d.undo) { const fn = undoFn; undoFn = null; $('#toast').classList.remove('show'); if (fn) fn(); return; }
+    if (d.netretry) return retryNet(b);
     if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
-    if (d.sirio) return openSirioSheet(d.sirio);
+    if (d.sirio) return openSirioSheet(d.sirio, d.st);
+    if (d.gsir) { if (isManager(me())) openSirioDaySheet(d.gsir); return; }
+    if (d.gsirdel) {
+      if (!isManager(me())) return;
+      const old = copyOf(sirioSpecials()[d.gsirdel] || null), p = `config/sirio/${d.gsirdel}`;
+      closeSheet(); setPath(p, null).then(() => toast('Giorno tolto', 'trash', 'ok', putBack(p, old))).catch(() => {});
+      return;
+    }
+    if (d.storico) return openStorico();
+    if (d.insieme) return openInsSheet();
+    if (d.insdone || d.insundo) {
+      const id = d.insdone || d.insundo, p = state.posts[id];
+      if (!p) return;
+      const undo = () => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => toast('Di nuovo da fare', 'clock')).catch(() => {});
+      if (d.insundo) { if (p.solvedBy === me()) undo(); return; }
+      if (p.solvedBy) { toast('Già segnato', 'check'); return; }
+      setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now())).then(() => { confetti(); toast('Fatto, bravi tutti!', 'check', 'ok', undo); }).catch(() => {});
+      return;
+    }
+    if (d.ntfon) return enablePush(false);
+    if (d.ntf) {
+      const p = myPrefs(), k = d.ntf;
+      setPath(`prefs/${me()}/${k}`, k === 'zitto' ? { on: !(p.zitto || {}).on, da: (p.zitto || {}).da || '23:00', a: (p.zitto || {}).a || '08:00' } : p[k] === false ? null : false).catch(() => {});
+      return;
+    }
+    if (d.fatta) {
+      const f = faccende().find(x => x.id === d.fatta);
+      if (!f || !f.due) { toast('Già segnata', 'check'); return; }
+      const path = `done/f_${f.id}_${keyOf(f.t)}`;
+      setPath(path, { by: me(), who: f.who, at: Date.now() }).then(() => toast(`Fatto: ${f.c.nome}`, 'check', 'ok', () => setPath(path, null).then(() => toast('Di nuovo da fare', 'clock')).catch(() => {}))).catch(() => {});
+      return;
+    }
+    if (d.gfac) return openFacSheet(d.gfac);
+    if (d.gfacdel) {
+      if (!isManager(me())) return;
+      const path = `config/faccende/${d.gfacdel}`, old = copyOf(((state.config || {}).faccende || {})[d.gfacdel] || null);
+      closeSheet(); setPath(path, null).then(() => { render(); toast('Faccenda tolta', 'trash', 'ok', putBack(path, old)); }).catch(() => {});
+      return;
+    }
+    if (d.billpay) return openBillPay(d.billpay);
+    if (d.billundo) {
+      const x = billPay(d.billundo);
+      if (!x || !isManager(me())) return;
+      if (x.by !== me() && x.addedBy !== me()) { toast(`L'ha segnata ${nick(x.addedBy || x.by)}: chiedi di toglierla dai Conti`, 'lock'); return; }
+      closeSheet(); billUnpay(d.billundo);
+      return;
+    }
     if (d.newsgo) {
       const g = d.newsgo;
+      if (g === 'sirio') return openSirioSheet();
+      if (g === 'ntf') return openNtf();
+      if (g === 'insieme') return openInsSheet();
       if (g === 'lav') return openLavSheet();
       if (g === 'super') return openSuperSheet();
       closeSheet();
@@ -3351,7 +3924,7 @@
       if (on) b.closest('form').querySelectorAll('[data-utpick].on').forEach(x => x.classList.remove('on'));
       return;
     }
-    if (d.idel) { if (!isManager(me()) || !confirm('Togliere davvero?')) return; setPath(`config/info/${d.idel}`, null).then(() => { closeSheet(); render(); }).catch(() => {}); return; }
+    if (d.idel) { if (!isManager(me()) || !confirm(/^bollette/.test(d.idel) && billPay(d.idel.split('/')[1]) ? 'Togliere la bolletta? La spesa nei Conti resta.' : 'Togliere davvero?')) return; setPath(`config/info/${d.idel}`, null).then(() => { closeSheet(); render(); }).catch(() => {}); return; }
     if (d.icopy) { navigator.clipboard?.writeText(d.icopy).then(() => toast('Copiato', 'copia', 'ok')).catch(() => toast('Non riesco a copiare', 'alert', 'err')); return; }
     if (d.wfshow) { const c = $('[data-wfpass]'); const hid = c.textContent.startsWith('•'); c.textContent = hid ? c.dataset.wfpass : '••••••••'; b.innerHTML = icon(hid ? 'eyeoff' : 'eye') + (hid ? 'Nascondi' : 'Mostra'); return; }
     if (d.gcddel) { if (!isManager(me()) || !confirm('Togliere il conto alla rovescia dalla Home?')) return; setPath('config/countdown', { on: false, titolo: '', to: '' }).then(() => { closeSheet(); render(); }).catch(() => {}); return; }
@@ -3365,7 +3938,15 @@
     if (d.pinopen) { openPins.add(d.pinopen); return render(); }
     if (d.pickphoto) return pickPhoto(d.pickphoto);
     if (d.photo) return openPhoto(d.photo);
-    if (d.dmdel) { const pair = pairOf(me(), chatWith); const m = (chatOf(pair).find(x => x.id === d.dmdel)); if (m && m.by === me()) { setPath(`dm/${pair}/${d.dmdel}`, null, true); if (m.foto) { setPath(`foto/${m.foto}`, null, true); setPath(`fotoidx/${m.foto}`, null, true); } } return; }
+    if (d.dmdel) {
+      const pair = pairOf(me(), chatWith), m = chatOf(pair).find(x => x.id === d.dmdel), path = `dm/${pair}/${d.dmdel}`;
+      if (!m || m.by !== me()) return;
+      const old = copyOf(m); delete old.id;
+      // la foto si cancella davvero solo quando non si può più annullare
+      const drop = m.foto && setTimeout(() => { setPath(`foto/${m.foto}`, null, true).catch(() => {}); setPath(`fotoidx/${m.foto}`, null, true).catch(() => {}); }, 5500);
+      setPath(path, null, true).then(() => toast('Messaggio eliminato', 'trash', 'ok', () => { clearTimeout(drop); putBack(path, old, true)(); })).catch(() => {});
+      return;
+    }
 
     if (d.nudge) {
       const task = findTask(d.nudge);
@@ -3385,7 +3966,8 @@
     }
     if (d.superat) return startSuper(d.superat);
     if (d.superend) {
-      setPath(`posts/${d.superend}/comments/${uid()}`, { author: me(), end: true, text: '', at: Date.now() }).then(() => toast('Bentornato a casa!', 'casa')).catch(() => {});
+      const path = `posts/${d.superend}/comments/${uid()}`;
+      setPath(path, { author: me(), end: true, text: '', at: Date.now() }).then(() => toast('Bentornato a casa!', 'casa', 'ok', () => setPath(path, null).then(() => toast('Ok, sei ancora al super', 'cart')).catch(() => {}))).catch(() => {});
       return;
     }
     if (d.ask) return openAskSheet(d.ask);
@@ -3397,7 +3979,8 @@
     }
     if (d.sagot) return openGotSheet(d.sagot, d.c);
     if (d.samiss) {
-      setPath(`posts/${d.samiss}/comments/${uid()}`, { author: me(), re: d.c, miss: true, text: '', at: Date.now() }).then(() => toast('Ok, gli ho detto che non c\'era', 'cart')).catch(() => {});
+      const path = `posts/${d.samiss}/comments/${uid()}`;
+      setPath(path, { author: me(), re: d.c, miss: true, text: '', at: Date.now() }).then(() => toast('Ok, gli ho detto che non c\'era', 'cart', 'ok', () => setPath(path, null).catch(() => {}))).catch(() => {});
       return;
     }
     if (d.sathx) {
@@ -3427,21 +4010,37 @@
     if (d.ospiti) return openOspitiSheet();
     if (d.delpost) {
       const p = state.posts[d.delpost];
-      if (p && p.author === me()) setPath(`posts/${d.delpost}`, null);
-      if (d.closeafter) { closeSheet(); toast(p && p.type === 'lavatrice' ? 'Lavatrice tolta' : 'Fatto', 'bolle'); }
+      if (!p || p.author !== me()) return;
+      const old = copyOf(p); delete old.id;
+      if (d.closeafter) closeSheet();
+      setPath(`posts/${d.delpost}`, null).then(() => toast(p.type === 'lavatrice' ? 'Lavatrice tolta' : 'Tolto', p.type === 'lavatrice' ? 'bolle' : 'trash', 'ok', putBack(`posts/${d.delpost}`, old))).catch(() => {});
       return;
     }
-    if (d.delpay) { const x = (state.pays || {})[d.delpay]; if (x && (x.by === me() || x.addedBy === me())) { setPath(`pays/${d.delpay}`, null); toast('Spesa tolta', 'trash'); } return; }
+    if (d.delpay) {
+      const x = (state.pays || {})[d.delpay];
+      if (!x || (x.by !== me() && x.addedBy !== me())) return;
+      if (d.delpay.startsWith('bol_') && (infoOf().bollette || {})[d.delpay.slice(4)]) {
+        if (!isManager(me())) { toast('È una bolletta: chiedi a un gestore di toglierla', 'lock'); return; }
+        return billUnpay(d.delpay.slice(4));
+      }
+      const old = copyOf(x);
+      setPath(`pays/${d.delpay}`, null).then(() => toast(x.type === 'saldo' ? 'Pagamento annullato' : 'Spesa tolta', 'trash', 'ok', putBack(`pays/${d.delpay}`, old))).catch(() => {});
+      return;
+    }
     if (d.settle) {
       const v = balances()[d.settle] || 0;
       if (Math.abs(v) < 1) return;
       const amount = Math.round(Math.abs(v));
-      setPath(`pays/${uid()}`, v > 0 ? { type: 'saldo', by: me(), from: d.settle, to: me(), amount, at: Date.now() } : { type: 'saldo', by: me(), from: me(), to: d.settle, amount, at: Date.now() });
-      toast(`Pari con ${nick(d.settle)}`, 'check');
+      if (!confirm(v > 0 ? `${nick(d.settle)} ti ha dato ${euro(amount)}? Il conto torna a zero.` : `Hai dato ${euro(amount)} a ${nick(d.settle)}? Il conto torna a zero.`)) return;
+      const pid = uid();
+      setPath(`pays/${pid}`, v > 0 ? { type: 'saldo', by: me(), from: d.settle, to: me(), amount, at: Date.now() } : { type: 'saldo', by: me(), from: me(), to: d.settle, amount, at: Date.now() })
+        .then(() => toast(`Pari con ${nick(d.settle)}`, 'check', 'ok', () => setPath(`pays/${pid}`, null).then(() => toast('Pagamento annullato', 'check')).catch(() => {}))).catch(() => {});
       return;
     }
     if (d.awayclear) {
-      setPath(`away/${me()}`, null);
+      // tornato prima: i giorni già passati fuori restano segnati
+      const aw = awayOf(me()), ieri = todayUtc() - DAY;
+      setPath(`away/${me()}`, aw && aw.from <= ieri ? { from: aw.from, to: Math.min(aw.to, ieri) } : null).catch(() => {});
       if (!$('#sheet').hidden) closeSheet();
       toast('Bentornato!', 'check');
       return;
@@ -3536,14 +4135,12 @@
     if (d.menu) {
       const a = d.menu;
       if (a === 'theme') return switchTheme(d.val, b);
-      if (a === 'push') {
-        if (pushState() === 'granted') { toast('Per spegnerle: impostazioni del telefono → notifiche del sito', 'alert'); return; }
-        return enablePush(false);
-      }
+      if (a === 'push') return openNtf();
       if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); return renderMenu(); }
       $('#meChip').setAttribute('aria-expanded', 'false');
       if (a === 'away') return openAwaySheet();
       if (a === 'news') return openNewsSheet();
+      if (a === 'pass') return openPassSheet();
       closeSheet();
       if (a === 'who') return openGate('who');
       if (a === 'regole') return go('turni');
@@ -3570,21 +4167,24 @@
 
     if (d.done) {
       const task = findTask(d.done);
+      // pulsante "Fatto" rimasto indietro: il turno è già segnato, non va tolto
+      if (state.done[d.done] && b.getAttribute('aria-pressed') !== 'true') { toast('Già segnato', 'check'); lastSig = ''; return render(); }
       if (state.done[d.done]) {
         if (state.done[d.done].by !== me()) { toast(`L'ha segnato ${nick(state.done[d.done].by)}: solo lui può toglierlo`, 'lock'); return; }
-        setPath(`done/${d.done}`, null);
-        toast('Ok, segnato come non fatto', 'x');
+        const old = copyOf(state.done[d.done]);
+        setPath(`done/${d.done}`, null).then(() => toast('Segnato come non fatto', 'x', 'info', putBack(`done/${d.done}`, old))).catch(() => {});
       } else if (task && task.who !== me()) {
         toast(`È il turno di ${nick(task.who)}: lo segna lui`, 'lock');
       } else if (task) {
         justDone = true;
         justDoneTask = d.done;
         setPath(`done/${d.done}`, { who: task.who, by: me(), at: Date.now() });
-        toast(CHEERS[Math.floor(Math.random() * CHEERS.length)], 'stella');
+        toast(CHEERS[Math.floor(Math.random() * CHEERS.length)], 'stella', 'ok', () => setPath(`done/${d.done}`, null).then(() => toast('Ok, non è più segnato', 'check')).catch(() => {}));
         confetti();
       }
       return;
     }
+    if (d.giveback) { const task = findTask(d.giveback); if (canGiveBack(task)) giveBack(task); return; }
     if (d.askswap) return openSwapSheet(d.askswap);
     if (d.swapall) {
       const p = state.posts[d.swapall];
@@ -3599,8 +4199,8 @@
     if (d.cancelswap) {
       const p = state.posts[d.cancelswap];
       if (!p || p.author !== me() || p.acceptedBy) return;
-      setPath(`posts/${d.cancelswap}`, null);
-      toast('Richiesta annullata', 'x');
+      const old = copyOf(p); delete old.id;
+      setPath(`posts/${d.cancelswap}`, null).then(() => toast('Richiesta tolta', 'trash', 'ok', putBack(`posts/${d.cancelswap}`, old))).catch(() => {});
       return;
     }
     if (d.accept) {
@@ -3612,6 +4212,8 @@
       setPath(`swaps/${p.taskId}`, { from: p.author, to: me(), at: Date.now() });
       setPath(`posts/${d.accept}/acceptedAt`, Date.now());
       setPath(`posts/${d.accept}/acceptedBy`, me());
+      // ripreso dopo un "non posso più": il postino avvisa una volta sola per l'accettazione, quindi lo dice una risposta
+      if (Object.values(p.comments || {}).some(c => c && c.back)) setPath(`posts/${d.accept}/comments/${uid()}`, { author: me(), text: 'Lo faccio io', at: Date.now() }).catch(() => {});
       toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap');
       return;
     }
@@ -3676,7 +4278,7 @@
     }
     if (d.delreply) {
       const c = state.posts[d.delreply]?.comments?.[d.c];
-      if (c && c.author === me() && confirm(c.ask ? 'Togliere la richiesta?' : 'Eliminare la tua risposta?')) setPath(`posts/${d.delreply}/comments/${d.c}`, null);
+      if (c && c.author === me()) { const old = copyOf(c), path = `posts/${d.delreply}/comments/${d.c}`; setPath(path, null).then(() => toast(c.ask ? 'Richiesta tolta' : 'Risposta eliminata', 'trash', 'ok', putBack(path, old))).catch(() => {}); }
       return;
     }
     if (d.ics) return addToCalendar(state.posts[d.ics]);
@@ -3722,11 +4324,15 @@
     }
     if (d.delmiss) {
       const p = state.posts[d.delmiss];
-      if (p && p.author === me() && confirm(`Togliere “${p.item}” dalla lista?`)) setPath(`posts/${d.delmiss}`, null);
+      if (p && p.author === me()) { const old = copyOf(p); delete old.id; setPath(`posts/${d.delmiss}`, null).then(() => toast(`${p.item}: tolto dalla lista`, 'trash', 'ok', putBack(`posts/${d.delmiss}`, old))).catch(() => {}); }
       return;
     }
     if (d.del) {
-      if (state.posts[d.del]?.author === me() && confirm('Eliminare questo post?')) { if (b.closest('#sheet')) closeSheet(); setPath(`posts/${d.del}`, null); }
+      const p = state.posts[d.del];
+      if (!p || p.author !== me()) return;
+      const old = copyOf(p); delete old.id;
+      if (b.closest('#sheet')) closeSheet();
+      setPath(`posts/${d.del}`, null).then(() => toast('Post eliminato', 'trash', 'ok', putBack(`posts/${d.del}`, old))).catch(() => {});
     }
   });
 
@@ -3765,10 +4371,10 @@
           .finally(() => { const bt = f.querySelector('button[type="submit"]'); if (bt) bt.disabled = false; f.classList.remove('busy'); });
         return;
       }
-      if (!window.crypto?.subtle) { err.textContent = 'Apri il sito da https per entrare'; return; }
-      sha256(pin).then(h => (h === PASS[id] ? ok() : fail('Password sbagliata, riprova')));
+      fail('Accesso non disponibile: manca Firebase');
       return;
     }
+    if (f.dataset.form === 'pass') return void changePass(f);
     if (f.dataset.form === 'gperson') return savePerson(f);
     if (f.dataset.form === 'gkind') {
       const label = f.label.value.trim();
@@ -3808,10 +4414,16 @@
           .then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
           .catch(() => { if (who !== me()) setPath(`posts/${id}/markedBy`, null).catch(() => {}); render(); });
       });
-      if (cents) setPath(`pays/${uid()}`, { type: 'spesa', by: who, amount: cents, what: names.join(', ').slice(0, 40), at: Date.now(), ...(who !== me() ? { addedBy: me() } : {}) }).catch(() => {});
+      const payId = cents ? uid() : '';
+      const undo = () => {
+        ids.forEach(id => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => who !== me() ? setPath(`posts/${id}/markedBy`, null) : null).catch(() => {}));
+        if (payId) setPath(`pays/${payId}`, null).catch(() => {});
+        toast('Di nuovo da comprare', 'cart');
+      };
+      if (cents) setPath(`pays/${payId}`, { type: 'spesa', tra: [...IDS], by: who, amount: cents, what: names.join(', ').slice(0, 40), at: Date.now(), ...(who !== me() ? { addedBy: me() } : {}) }).catch(() => {});
       const what = names.length === 1 ? names[0].toLowerCase() : `${names.length} cose`;
-      if (!calm()) return celebrateTake(names, who, cents);
-      toast(who === me() ? (cents ? `Grazie! ${euro(cents)}, ${euro(cents / IDS.length)} a testa` : `Grazie per ${what}`) : `Segnato: ${what} l'ha preso ${nick(who)}${cents ? `, ${euro(cents)}` : ''}`, 'cart');
+      if (!calm()) { celebrateTake(names, who, cents); return toast(names.length === 1 ? 'Segnato' : `Segnate ${names.length} cose`, 'cart', 'ok', undo); }
+      toast(who === me() ? (cents ? `Grazie! ${euro(cents)}, ${euro(cents / IDS.length)} a testa` : `Grazie per ${what}`) : `Segnato: ${what} l'ha preso ${nick(who)}${cents ? `, ${euro(cents)}` : ''}`, 'cart', 'ok', undo);
       return;
     }
     if (/^i(casa|num|forn|con|bill)$/.test(f.dataset.form)) {
@@ -3831,9 +4443,40 @@
         const fo = f.querySelector('[data-blforn].on');
         const cosa = [...f.querySelectorAll('[data-utpick].on')].map(x => x.dataset.utpick);
         if (!fo && !cosa.length) { $('#ibErr').textContent = 'Scegli di cosa è la bolletta'; return; }
-        path = `config/info/bollette/${id}`; val = { forn: fo ? fo.dataset.blforn : '', cosa: fo ? [] : cosa, fotos: docFotos.slice(0, 12), da: v('da'), a: v('a') || v('da'), importo: parseCents(v('importo')) || 0, scad: v('scad'), pagata: !!f.pagata.checked, at: Date.now(), by: me() };
+        path = `config/info/bollette/${id}`; val = { forn: fo ? fo.dataset.blforn : '', cosa: fo ? [] : cosa, fotos: docFotos.slice(0, 12), da: v('da'), a: v('a') || v('da'), importo: parseCents(v('importo')) || 0, scad: v('scad'), pagata: !!billPay(id) || !!(f.pagata && f.pagata.checked), at: Date.now(), by: me() };
       }
-      setPath(path, val).then(() => { toast('Salvato', 'check', 'ok'); render(); }).catch(() => {});
+      // la bolletta nuova si annuncia a tutti, le correzioni no
+      setPath(path, val, false, f.dataset.id !== 'new' || val.pagata).then(() => { toast(k === 'ibill' && f.dataset.id === 'new' && !val.pagata ? 'Salvata: avviso gli altri' : 'Salvato', 'check', 'ok'); render(); }).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'billpay') {
+      if (!isManager(me())) return;
+      const id = f.dataset.id, b = (infoOf().bollette || {})[id], cents = parseCents(f.importo.value), err = $('#bpErr');
+      const tra = [...f.querySelectorAll('[name="tra"]:checked')].map(x => x.value), who = (f.querySelector('[name="chi"]:checked') || {}).value;
+      if (!b) return closeSheet();
+      if (!(cents > 0)) { err.textContent = 'Scrivi una cifra, es. 84,20'; return; }
+      if (cents > 100000) { err.textContent = 'Nei Conti entrano al massimo 1.000 € per volta'; return; }
+      if (!tra.length || !who) { err.textContent = 'Scegli chi divide la spesa'; return; }
+      const oldImp = b.importo || 0;
+      closeSheet();
+      // prima la spesa: se qualcuno l'ha appena segnata, il database rifiuta e la bolletta non cambia
+      setPath(`pays/bol_${id}`, { type: 'spesa', tra, by: who, amount: cents, what: `Bolletta ${billCosa(b).toLowerCase()}`.trim().slice(0, 40), at: Date.now(), ...(who !== me() ? { addedBy: me() } : {}) })
+        .then(() => Promise.all([setPath(`config/info/bollette/${id}/pagata`, true), cents !== oldImp ? setPath(`config/info/bollette/${id}/importo`, cents) : null]))
+        .then(() => { render(); toast(`Pagata: ${euro(cents / tra.length)} a testa nei Conti`, 'check', 'ok', () => billUnpay(id, oldImp)); }).catch(() => {});
+      return;
+    }
+    if (f.dataset.form === 'gfac') {
+      if (!isManager(me())) return;
+      const err = $('#gfacErr'), nome = f.nome.value.trim().slice(0, 40), ogni = Number(f.ogni.value), primo = f.primo.value;
+      const chi = [...f.querySelectorAll('[name="chi"]:checked')].map(x => x.value), i = chi.indexOf(primo);
+      if (!nome) { err.textContent = 'Scrivi cosa c\'è da fare'; return; }
+      if (!Number.isInteger(ogni) || ogni < 1 || ogni > 60) { err.textContent = 'Scrivi un numero da 1 a 60'; return; }
+      if (!f.da.value) { err.textContent = 'Scegli il giorno'; return; }
+      if (!chi.length) { err.textContent = 'Scegli almeno una persona'; return; }
+      if (i < 0) { err.textContent = `${nick(primo)} comincia, ma non è tra chi la fa`; return; }
+      setPath(`config/faccende/${f.dataset.id === 'new' ? uid() : f.dataset.id}`, { nome, ogni, unita: f.unita.value, da: f.da.value, chi: [...chi.slice(i), ...chi.slice(0, i)] })
+        .then(() => { toast('Faccenda salvata', 'swap', 'ok'); render(); }).catch(() => {});
       closeSheet();
       return;
     }
@@ -3843,6 +4486,19 @@
       if (!f.titolo.value.trim() || isNaN(Date.parse(to))) { $('#gcdErr').textContent = 'Scrivi titolo, giorno e ora'; return; }
       setPath('config/countdown', { on: true, titolo: f.titolo.value.trim().slice(0, 30), sub: f.sub.value.trim().slice(0, 60), to, fine: f.fine.value.trim().slice(0, 40), col: (f.querySelector('[name=col]:checked') || {}).value || 'notte' })
         .then(() => { toast('Conto alla rovescia salvato', 'clock', 'ok'); render(); }).catch(() => {});
+      closeSheet();
+      return;
+    }
+    if (f.dataset.form === 'gsirio') {
+      if (!isManager(me())) return;
+      const day = f.day.value, fasce = f.tipo.value === 'fasce', err = $('#gsrErr'), nota = f.nota.value.trim().slice(0, 40);
+      if (!day || day < ymdOf(new Date())) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
+      if (fasce && (!f.da.value || !f.a.value || f.a.value <= f.da.value)) { err.textContent = 'Controlla gli orari: "alle" viene dopo "dalle"'; return; }
+      if (fasce && (f.da2.value || f.a2.value) && (!f.da2.value || !f.a2.value || f.a2.value <= f.da2.value || f.da2.value < f.a.value)) { err.textContent = 'Controlla la seconda fascia: viene dopo la prima'; return; }
+      const val = { ...(fasce ? { da: f.da.value, a: f.a.value, ...(f.da2.value ? { da2: f.da2.value, a2: f.a2.value } : {}) } : { off: true }), ...(nota ? { nota } : {}) };
+      const next = Object.fromEntries(Object.entries(sirioSpecials()).filter(([k]) => k >= ymdOf(new Date()) && k !== f.dataset.old)); // i giorni passati si puliscono da soli
+      next[day] = val;
+      setPath('config/sirio', next).then(() => { toast('Sirio aggiornato per tutti', 'tram', 'ok'); sirioSig = ''; render(); }).catch(() => {});
       closeSheet();
       return;
     }
@@ -3866,9 +4522,10 @@
       if (!(cents > 0) || cents > 100000) { $('#gotErr').textContent = 'Scrivi una cifra, es. 2,10'; return; }
       const pid = f.dataset.pid, cid = f.dataset.c, a = state.posts[pid]?.comments?.[cid];
       if (!a) return closeSheet();
-      if (a.author !== me()) setPath(`pays/${uid()}`, { type: 'per', by: me(), for: a.author, amount: cents, what: `${a.text || 'Spesa'} per ${nick(a.author)}`.slice(0, 40), at: Date.now() });
-      setPath(`posts/${pid}/comments/${uid()}`, { author: me(), re: cid, price: cents, text: '', at: Date.now() })
-        .then(() => toast(`Avvisato ${nick(a.author)}: ti deve ${euro(cents)}`, 'cart', 'ok')).catch(() => {});
+      const payId = a.author !== me() ? uid() : '', gotPath = `posts/${pid}/comments/${uid()}`;
+      if (payId) setPath(`pays/${payId}`, { type: 'per', by: me(), for: a.author, amount: cents, what: `${a.text || 'Spesa'} per ${nick(a.author)}`.slice(0, 40), at: Date.now() });
+      setPath(gotPath, { author: me(), re: cid, price: cents, text: '', at: Date.now() })
+        .then(() => toast(`Avvisato ${nick(a.author)}: ti deve ${euro(cents)}`, 'cart', 'ok', () => { setPath(gotPath, null).catch(() => {}); if (payId) setPath(`pays/${payId}`, null).catch(() => {}); toast('Ok, non è più segnato', 'cart'); })).catch(() => {});
       closeSheet();
       return;
     }
@@ -3878,18 +4535,31 @@
       if (!(cents > 0)) { $('#rcErr').textContent = 'Scegli almeno un prodotto con il prezzo'; return; }
       if (cents > 100000) { $('#rcErr').textContent = 'Il totale sembra troppo alto: controlla i prezzi'; return; }
       const names = sel.map(x => x.n.trim()).filter(Boolean);
-      setPath(`pays/${uid()}`, { type: 'spesa', by: me(), amount: cents, what: (names.length ? 'Scontrino: ' + names.join(', ') : 'Scontrino').slice(0, 40), items: sel.slice(0, 60).map(x => ({ n: x.n.trim().slice(0, 40) || 'Prodotto', c: x.c })), at: Date.now() });
+      const newPay = `pays/${uid()}`;
+      setPath(newPay, { type: 'spesa', tra: [...IDS], by: me(), amount: cents, what: (names.length ? 'Scontrino: ' + names.join(', ') : 'Scontrino').slice(0, 40), items: sel.slice(0, 60).map(x => ({ n: x.n.trim().slice(0, 40) || 'Prodotto', c: x.c })), at: Date.now() });
       closeSheet();
       rcItems = [];
-      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart');
+      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart', 'ok', () => setPath(newPay, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}));
       return;
     }
     if (f.dataset.form === 'pay') {
       const cents = parseCents(f.amount.value);
       if (!(cents > 0) || cents > 100000) { $('#payErr').textContent = 'Scrivi una cifra, es. 4,50'; return; }
-      setPath(`pays/${uid()}`, { type: 'spesa', by: me(), amount: cents, what: f.what.value.trim().slice(0, 40) || 'Spesa', at: Date.now() });
+      const newPay = `pays/${uid()}`;
+      setPath(newPay, { type: 'spesa', tra: [...IDS], by: me(), amount: cents, what: f.what.value.trim().slice(0, 40) || 'Spesa', at: Date.now() });
       closeSheet();
-      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart');
+      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart', 'ok', () => setPath(newPay, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}));
+      return;
+    }
+    if (f.dataset.form === 'insieme') {
+      const titolo = f.cosa.value.trim().slice(0, 60), [y, mo, da] = (f.day.value || '').split('-').map(Number), err = $('#insErr');
+      if (!titolo) { err.textContent = 'Scegli o scrivi cosa c\'è da fare'; return; }
+      if (!y) { err.textContent = 'Scegli il giorno'; return; }
+      const [h, m] = f.ora.value ? f.ora.value.split(':').map(Number) : [12, 0], quando = new Date(y, mo - 1, da, h, m).getTime();
+      if (f.ora.value ? quando < Date.now() - 6e4 : endOfDay(quando) < Date.now()) { err.textContent = 'Questo momento è già passato'; return; }
+      setPath(`posts/${uid()}`, { type: 'insieme', titolo, quando, tuttoIlGiorno: !f.ora.value, going: { [me()]: true }, author: me(), at: Date.now() })
+        .then(() => toast('Chiesto a tutta la casa', 'spugna', 'ok')).catch(() => {});
+      closeSheet(); go('oggi');
       return;
     }
     if (f.dataset.form === 'ospiti') {
@@ -4017,14 +4687,38 @@
   // ogni minuto: lavatrice, supermercato e orari "da X min" restano aggiornati (la pagina cambia solo se serve)
   setInterval(() => { if (!document.hidden && me() && $('#gate')?.hidden !== false) render(); }, 60000);
 
+  // tiene sul telefono tutti i file che servono per aprirsi senza rete, e butta le versioni vecchie
+  async function keepFiles() {
+    if (!('caches' in window) || lim || navigator.onLine === false) return;
+    try {
+      const ca = await caches.open('demk-v2'), page = location.origin + location.pathname;
+      const has = u => ca.match(u, { ignoreVary: true });
+      if (!(await has(page))) { const r = await fetch(page, { cache: 'no-cache' }); if (r.ok) await ca.put(page, r); }
+      const html = await (await has(page)).text();
+      const mine = [...html.matchAll(/(?:src|href)="([^"]+\?v=\d+)"/g)].map(m => new URL(m[1], page).href);
+      const libs = performance.getEntriesByType('resource').map(x => x.name).filter(u => /^https:\/\/(www\.gstatic\.com\/firebasejs|fonts\.googleapis\.com|fonts\.gstatic\.com)\//.test(u));
+      for (const u of new Set([...mine, ...libs, new URL('manifest.webmanifest', page).href])) {
+        if (await has(u)) continue;
+        const r = await fetch(u);
+        if (!r.ok) return;
+        await ca.put(u, r);
+      }
+      for (const k of await ca.keys()) { const u = new URL(k.url); if (u.origin === location.origin && /^\?v=/.test(u.search) && !mine.includes(k.url)) await ca.delete(k); }
+    } catch (e) { /* si riprova alla prossima apertura */ }
+  }
+
   boot();
   startFirebase();
+  planCheck(navigator.onLine === false ? 300 : 3500);
   navigator.serviceWorker?.addEventListener('message', e => {
-    if (new URLSearchParams((e.data && e.data.page) || '').get('go') === 'spesa' && me()) { closeSheet(); go('spesa'); return; }
+    if (!ready) { const q = new URLSearchParams((e.data && e.data.page) || ''); startPage = goPage(e.data && e.data.page); startChat = q.get('chat'); return; }
+    const g = goPage(e.data && e.data.page);
+    if (g && me()) { closeSheet(); go(g); return; }
     const c = new URLSearchParams((e.data && e.data.page) || '').get('chat');
     if (c && chatsOn() && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); }
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('firebase-messaging-sw.js').catch(() => {}));
+    setTimeout(keepFiles, 9000);
   }
 })();
