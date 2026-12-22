@@ -660,13 +660,16 @@
   let screen = 'oggi';
   // aperta da una notifica del supermercato (?go=spesa)
   let startPage = '';
-  const goPage = q => { const g = new URLSearchParams(q || '').get('go'); return ['spesa', 'info', 'turni'].includes(g) ? g : ''; };
+  // le bollette ora stanno nei Conti: le notifiche che dicono "info" portano lì
+  const goPage = q => { const g = new URLSearchParams(q || '').get('go'); return g === 'info' ? 'conti' : ['spesa', 'conti', 'turni'].includes(g) ? g : ''; };
   startPage = goPage(location.search);
   if (startPage) history.replaceState(null, '', location.pathname);
   let weekShown = weekOf(todayUtc());
   const openReplies = new Set();
   let justReplied = null, poppedReact = null, justDoneTask = null;
-  let pickFor = null, feedFilter = 'tutto', seenMark = 0;
+  let pickFor = null, seenMark = 0;
+  let spTab = 'lista', justTook = [], billsOpen = false; // Spesa: Lista o Conti; cose appena prese, ancora senza prezzo
+  const toScreen = s => { if (s === 'conti' || s === 'spesa') { spTab = s === 'conti' ? 'conti' : 'lista'; return 'spesa'; } return s; };
   let peekDay = null; // giorno toccato nella striscia della Home
   const helloWord = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Buongiorno' : h < 18 && h >= 12 ? 'Buon pomeriggio' : h >= 18 && h < 23 ? 'Buonasera' : 'Buonanotte'; };
   // righe "chi pulisce": faccia, nome, compito, spunta se fatto
@@ -677,26 +680,17 @@
     'Giornata libera. Un piatto lavato subito è un favore a tutti!',
     'Niente turni oggi: la casa pulita piace a tutti, teniamola così.'
   ];
-  // "Oggi puliscono": si apre e si chiude toccando il titolo (resta come l'hai lasciato)
-  const LS_WHO = 'casaDemk.heroWho';
+  // "Oggi puliscono Davide e Marco": una riga, toccandola si va ai Turni
   const whoBlock = (list, label) => {
-    const open = localStorage.getItem(LS_WHO) !== '0';
-    return `<div class="hero-whobox ${open ? 'open' : ''}">
-      <button class="hw-head" data-herowho="1" type="button" aria-expanded="${open}">
-        <b>${label}</b>
-        <span class="hw-avs">${list.map(x => av(x.who, 'av-xs')).join('')}</span>
-        <span class="hw-chev">${icon('right')}</span>
-      </button>
-      <div class="hw-body"><div>${whoTiles(list)}</div></div>
-    </div>`;
+    const ppl = [...new Set(list.map(x => x.who))];
+    return `<button class="who-line" data-go="turni" type="button"><span class="wl-avs">${ppl.map(p => `<i class="${list.every(x => x.who !== p || state.done[x.id]) ? 'ok' : ''}">${av(p, 'av-sm')}</i>`).join('')}</span><span class="wl-t"><b>${label} ${esc(listNames(ppl))}</b><small>${[...new Set(list.map(x => KINDS[x.kind].label))].join(' · ')}</small></span>${icon('right')}</button>`;
   };
-  // in Home: chi pulisce oggi, riquadri affiancati a tutta larghezza
-  const whoTiles = list => `<div class="hero-tiles n${Math.min(list.length, 3)}">${list.map(x => `<div class="htile ${state.done[x.id] ? 'is-done' : ''}">${av(x.who)}<span><b>${nick(x.who)}</b><small>${KINDS[x.kind].label}</small></span>${state.done[x.id] ? `<i class="htile-ok">${icon('check')}</i>` : ''}</div>`).join('')}</div>`;
   const whoRows = list => `<div class="hero-who">${list.map(x => `<span class="hwr ${state.done[x.id] ? 'is-done' : ''}">${av(x.who, 'av-xs')}<b>${nick(x.who)}</b><small>${KINDS[x.kind].label}</small>${state.done[x.id] ? icon('check') : ''}</span>`).join('')}</div>`;
   const openTexts = new Set();
   let whoFilter = null; // null = tutti, altrimenti l'id di una persona
   let showPast = false;
   let daySel = null; // giorno aperto in Turni
+  const LS_GRID = 'casaDemk.grid'; // la tabella di tutti: resta aperta o chiusa come l'hai lasciata
 
   function taskHtml(task, opts = {}) {
     const d = state.done[task.id];
@@ -878,9 +872,7 @@
         <button class="wkp-go" data-go="turni" data-day="${peekDay}" type="button">Apri i turni${icon('right')}</button>
       </div>`;
 
-    const misses = openMisses();
-
-    // "Da sistemare": le cose importanti, in ordine di urgenza
+    // "Aspettano te": tutto quello a cui devi rispondere, in un posto solo
     const alerts = [];
     const missed = [];
     for (let i = 3; i >= 1; i--) {
@@ -901,13 +893,19 @@
     faccende().filter(f => f.due && f.who === id).forEach(f => alerts.push(`<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
         <div class="alert-body"><b>${esc(f.c.nome)}</b><small>${f.late ? `In ritardo di ${f.late === 1 ? '1 giorno' : `${f.late} giorni`}` : 'Oggi tocca a te'}</small></div>
         ${facBtn(f, 'act-primary')}</div>`));
+    let awayCard = '';
     const myAway = awayOf(id);
-    if (myAway && myAway.to >= t) alerts.unshift(`<div class="alert alert-blue"><span class="alert-ic">${icon('left')}</span>
+    if (myAway && myAway.to >= t) awayCard = `<div class="alert alert-blue"><span class="alert-ic">${icon('valigia')}</span>
       <div class="alert-body"><b>${myAway.from > t ? `Sarai fuori dal ${fmt(myAway.from)}` : 'Sei fuori casa'}</b><small>Fino a ${DOW_LONG[dowOf(myAway.to)]} ${fmt(myAway.to)}</small></div>
-      <button class="act" data-awayclear="1" type="button"><span>${myAway.from > t ? 'Annulla' : 'Sono tornato'}</span></button></div>`);
-    if (misses.length) alerts.push(`<button class="alert alert-yellow" data-go="spesa" type="button"><span class="alert-ic">${icon('cart')}</span>
-      <span class="alert-body"><b>${misses.length === 1 ? 'Manca 1 cosa' : `Mancano ${misses.length} cose`}</b><small>${misses.slice(0, 3).map(m => esc(m.item)).join(', ')}${misses.length > 3 ? '…' : ''}</small></span>
-      <span class="alert-go">${icon('right')}</span></button>`);
+      <button class="act" data-awayclear="1" type="button"><span>${myAway.from > t ? 'Annulla' : 'Sono tornato'}</span></button></div>`;
+    // proposte e sondaggi a cui non ho ancora risposto: appena rispondo escono da qui
+    const answer = (p, col, ic, yes, sub) => alerts.push(`<div class="alert alert-${col}"><span class="alert-ic">${icon(ic)}</span>
+        <button class="alert-body al-open" data-evopen="${p.id}" type="button"><b>${esc(p.titolo)}</b><small>${sub}</small></button>
+        <button class="act" data-rsvp="${p.id}" data-v="si" type="button"><span>${yes}</span></button><button class="act act-x" data-rsvp="${p.id}" data-v="no" type="button" aria-label="No, ${esc(p.titolo)}">${icon('x')}</button></div>`);
+    if (homeOn('eventi')) upcomingEvents().filter(waitsForMe).forEach(p => answer(p, 'orange', evtTheme(p.titolo)[1], 'Ci sono', `${esc(nick(p.author))} · ${whenLabel(p.quando, p.tuttoIlGiorno)}`));
+    insList().filter(waitsForMe).forEach(p => answer(p, 'teal', 'spugna', 'Ci sto', `${esc(nick(p.author))} lo chiede · ${whenLabel(p.quando, p.tuttoIlGiorno)}`));
+    posts().filter(p => p.type === 'sondaggio' && waitsForMe(p)).forEach(p => alerts.push(`<button class="alert alert-blue" data-go="bacheca" data-post="${p.id}" type="button"><span class="alert-ic">${icon('grafico')}</span>
+      <span class="alert-body"><b>${esc(p.domanda)}</b><small>${esc(nick(p.author))} chiede: tocca per votare</small></span><span class="alert-go">${icon('right')}</span></button>`));
 
     const sunday = mondayOf(weekOf(t)) + 6 * DAY;
     const nextTxt = nx && nx.inDays > 0 ? `${nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`} · ${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}` : '';
@@ -924,7 +922,7 @@
           <div class="today-task">
             <span class="today-ic">${icon(ic)}</span>
             <div class="today-txt">
-              ${mine.length && undone.length ? '<p class="hero-kicker">Oggi tocca a te</p>' : mode === 'rest' ? '<p class="hero-kicker">Niente pulizie per te</p>' : ''}
+              ${mine.length && undone.length ? '<p class="hero-kicker">Oggi tocca a te</p>' : ''}
               <h1 class="hero-title">${title}</h1>
             </div>
           </div>
@@ -939,12 +937,11 @@
         ${btn ? `<button class="tm-done" data-done="${undone[0].id}" type="button" tabindex="-1">${icon('check')}<span>Fatto</span></button>` : ''}
       </div>
 
-      ${alerts.length ? `<h2 class="section-title">Da sistemare <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
+      ${awayCard ? `<div class="alerts al-away">${awayCard}</div>` : ''}
+      ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${alerts.join('')}</div>` : ''}
 
-      ${insHtml()}
       ${nowHtml()}
       ${homeOn('lastmsg') ? lastMsgHtml() : ''}
-      ${homeOn('eventi') ? houseEventsHtml() : ''}
 
       ${countdownRow()}
 
@@ -1019,7 +1016,7 @@
     const seen = Number(localStorage.getItem(LS_SEEN) || 0);
     const nuovi = posts().filter(p => !['manca', ...LIVE_TYPES].includes(p.type) && p.author !== me() && p.at > seen);
     // quello che è già qui in Home (evento, cambio da accettare) non si ripete
-    const p = nuovi.find(x => !(x.type === 'evento' && homeOn('eventi') && endOfDay(x.quando) >= Date.now()) && !insOpen(x) && !(x.type === 'cambio' && waitsForMe(x)));
+    const p = nuovi.find(x => !(x.type === 'evento' && homeOn('eventi') && endOfDay(x.quando) >= Date.now()) && !insOpen(x) && !(/^(cambio|sondaggio)$/.test(x.type) && waitsForMe(x)));
     if (!p) return '';
     const txt = p.type === 'insieme' ? p.titolo : p.type === 'evento' ? `organizza: ${p.titolo}` : p.type === 'cambio' ? `cerca un cambio: ${p.kindLabel || ''} ${p.dayLabel || ''}` : p.type === 'sondaggio' ? `chiede: ${p.domanda}` : p.text;
     return `<button class="last-msg" data-go="bacheca" type="button">${av(p.author)}
@@ -1097,7 +1094,7 @@
   // in Home: la mia lavatrice resta grande, il resto è una riga per cosa
   function nowHtml() {
     const lavs = lavatrici(), rows = [];
-    const row = (o) => `<${o.go ? 'button type="button"' : 'div'} class="now-row ${o.cls || ''}" ${o.go || ''}><span class="pr-ic pr-${o.col}">${icon(o.ic)}</span><span class="now-t"><b>${o.b}</b><small>${o.s}</small></span>${o.act || (o.go ? icon('right') : '')}</${o.go ? 'button' : 'div'}>`;
+    const row = (o) => `<${o.go ? 'button type="button"' : 'div'} class="now-row ${o.cls || ''}" ${o.go || ''}><span class="pr-ic pr-${o.col}">${icon(o.ic)}</span>${o.open ? `<button class="now-t now-open" data-evopen="${o.open}" type="button">` : '<span class="now-t">'}<b>${o.b}</b><small>${o.s}</small>${o.open ? '</button>' : '</span>'}${o.act || (o.go ? icon('right') : '')}</${o.go ? 'button' : 'div'}>`;
     lavs.filter(p => p.author !== me()).forEach(p => {
       const end = Date.now() >= p.fine;
       rows.push(row({ col: 'blue', ic: 'bolle', b: `Lavatrice di ${esc(nick(p.author))}`, s: end ? `Finita alle ${hm(p.fine)}` : `Finisce alle ${hm(p.fine)}`, act: `<b class="lvh-pill ${end ? 'is-end' : ''}" ${end ? '' : `data-lvat="${p.at}" data-lvfine="${p.fine}"`}><span data-lvclock>${end ? 'Finita' : lvClock(p.fine - Date.now())}</span></b>` }));
@@ -1111,11 +1108,21 @@
       rows.push(mine || !live || thanks.length ? row({ go: 'data-go="spesa"', col: 'purple', ic: 'cart', b, s: s2 })
         : row({ col: 'purple', ic: 'cart', b, s: s2, act: `<button class="now-act" data-ask="${p.id}" type="button">Chiedi</button>` }));
     });
+    // richieste ed eventi a cui ho già risposto (gli altri stanno in "Aspettano te")
+    const ci = (p, v) => {
+      const y = IDS.filter(u => (p.going || {})[u] === true), altri = y.filter(u => u !== me());
+      if (!y.length || y.length === IDS.length) return y.length ? 'tutta la casa' : 'ancora nessuno';
+      return y.length === altri.length ? `${esc(listNames(y))} ${y.length === 1 ? v[0] : v[1]}` : altri.length ? `tu${altri.length > 1 ? ', ' : ' e '}${esc(listNames(altri))}` : `per ora ${v[2]} solo tu`;
+    };
+    insList().filter(p => !waitsForMe(p)).forEach(p => rows.push(row({ open: p.id, col: 'green', ic: 'spugna', b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['ci sta', 'ci stanno', 'ci stai'])}`, act: (p.going || {})[me()] === true ? `<button class="now-act now-ok" data-insdone="${p.id}" type="button">Fatto</button>` : '' })));
+    if (homeOn('eventi')) upcomingEvents().filter(p => !waitsForMe(p)).slice(0, 3).forEach(p => rows.push(row({ go: `data-evopen="${p.id}"`, col: 'orange', ic: evtTheme(p.titolo)[1], b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['c\'è', 'ci sono', 'ci sei'])}` })));
     ospitiList().forEach(p => {
       const mine = p.author === me();
-      rows.push(row({ col: 'orange', ic: 'utenti', b: `Ospiti di ${mine ? 'te' : esc(nick(p.author))} · ${dayWord(p.quando)}`, s: esc(p.text || ''),
+      rows.push(row({ col: 'orange', ic: 'utenti', b: `${mine ? 'I tuoi ospiti' : `Ospiti di ${esc(nick(p.author))}`} · ${dayWord(p.quando)}`, s: esc(p.text || ''),
         act: mine ? `<button class="x-btn live-x" data-delpost="${p.id}" type="button" aria-label="Togli">${icon('x')}</button>` : '' }));
     });
+    const miss = openMisses();
+    if (miss.length) rows.push(row({ go: 'data-go="spesa"', col: 'yellow', ic: 'carta', b: miss.length === 1 ? 'Manca 1 cosa' : `Mancano ${miss.length} cose`, s: miss.slice(0, 3).map(m => esc(m.item)).join(', ') + (miss.length > 3 ? '…' : '') }));
     return lavs.filter(p => p.author === me()).map(lavHomeHtml).join('') + (rows.length ? `<h2 class="section-title">In casa adesso</h2><div class="now-card">${rows.join('')}</div>` : '');
   }
   // ---------- timer della lavatrice in Home: grande per chi l'ha messa, piccolo per gli altri ----------
@@ -1185,7 +1192,7 @@
   function openOspitiSheet() {
     $('#sheet').dataset.locked = '0';
     const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    openSheet(`${sheetHead('Ho ospiti')}
+    openSheet(`${sheetHead('Ho ospiti', 'data-plus="fuori"')}
       <form class="sheet-form" data-form="ospiti">
         <div class="chips">${['A cena stasera', 'Dormono qui stanotte', 'Restano il weekend', 'Per qualche giorno'].map(t => `<button class="chip" data-fill="text" data-val="${t}" type="button">${t}</button>`).join('')}</div>
         <label class="field"><span>Oppure scrivi tu</span><input class="input" name="text" maxlength="80" placeholder="Es. Mia sorella fino a domenica" autocomplete="off"></label>
@@ -1215,11 +1222,6 @@
     if (/partita|calcio|calcetto|gioco|giochi/.test(x)) return ['gioco', 'palla'];
     if (/pulizia|pulire|spesa/.test(x)) return ['casa', 'spugna'];
     return ['altro', 'calendario'];
-  }
-  function houseEventsHtml() {
-    const list = upcomingEvents().slice(0, 3);
-    if (!list.length) return '';
-    return `<div class="ev-list">${list.map(evCard).join('')}</div>`;
   }
   function evCard(p, inPost = false) {
     {
@@ -1274,12 +1276,20 @@
         </div>
       </article>`;
   }
-  const insHtml = () => { const l = insList().slice(0, 3); return l.length ? `<h2 class="section-title">Facciamolo insieme</h2><div class="ev-list">${l.map(p => insCard(p)).join('')}</div>` : ''; };
+  // il foglio di un evento o di una richiesta: tutto quello che c'è da sapere
+  const evLive = p => !!p && (p.type === 'evento' ? endOfDay(p.quando) >= Date.now() : insOpen(p));
+  const evInner = id => { const p = { id, ...state.posts[id] }; return `<div class="evs" data-id="${id}">${p.type === 'evento' ? evCard(p, true) : insCard(p, true)}${p.author === me() ? `<button class="btn-text ev-del" data-del="${id}" type="button">${icon('trash')}Elimina</button>` : ''}</div>`; };
+  function openEvSheet(id) {
+    const p = (state.posts || {})[id];
+    if (!evLive(p)) return render();
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${sheetHead(p.type === 'evento' ? 'Evento' : 'Facciamolo insieme')}${evInner(id)}`);
+  }
   function openInsSheet() {
     $('#sheet').dataset.locked = '0';
     const at = n => ymdOf(new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + n, 12)), sab = (6 - new Date().getDay() + 7) % 7;
     const days = [['Oggi', at(0)], ['Domani', at(1)], ['Sabato', at(sab)]].filter((c, i, all) => all.findIndex(x => x[1] === c[1]) === i);
-    openSheet(`${sheetHead('Chiedi a tutti')}
+    openSheet(`${sheetHead('Chiedi a tutti', 'data-plus="proponi"')}
       <form class="sheet-form" data-form="insieme">
         <p class="g-lbl">Cosa facciamo?</p>
         <div class="chips">${['Puliamo la cucina', 'Puliamo le scale', 'Puliamo il bagno', 'Sistemiamo il salotto', 'Svuotiamo il frigo', 'Buttiamo la spazzatura'].map(t => `<button class="chip" data-fill="cosa" data-val="${t}" type="button">${t}</button>`).join('')}</div>
@@ -1326,7 +1336,7 @@
     const t0 = new Date();
     const sat = new Date(); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
     const dayChips = [['Oggi', isoOf(t0)], ['Domani', iso], ['Sabato', isoOf(sat)]].filter((c, i, all) => all.findIndex(x => x[1] === c[1]) === i);
-    openSheet(`${newHead('evento', 'Organizza un evento')}
+    openSheet(`${newHead('evento', 'Organizza un evento', 'data-plus="proponi"')}
       <form class="evt-form wz" data-form="evento" data-step="0">
         <div class="wz-step" data-need="titolo">
           <button class="quick-cena" data-quickcena="1" type="button"><span aria-hidden="true">${icon('cena')}</span><span><b>Cena stasera?</b><small>Un tocco e la proponi a tutti</small></span>${icon('right')}</button>
@@ -1576,31 +1586,35 @@
     const si = dowOf(sel);
     const newSel = sel !== lastTsel; lastTsel = sel;
     const selTag = sel === today ? '<span class="tday-tag">Oggi</span>' : sel === today + DAY ? '<span class="tday-tag tday-soon">Domani</span>' : sel === today - DAY ? '<span class="tday-tag tday-past">Ieri</span>' : '';
-    const nx = nextTaskFor(id);
-    const nextTxt = nx ? (nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`) + ' · ' + nx.tasks.map(x => KINDS[x.kind].label).join(' + ') : '';
-
+    const nx = nextTaskFor(id), full = localStorage.getItem(LS_GRID) === '1';
+    // i sette giorni, grandi: sotto la data c'è il tuo turno
+    const strip = days.map((t, i) => {
+      const my = tasksOn(t).filter(x => x.who === id), ok = my.length && my.every(x => state.done[x.id]);
+      return `<button class="wk ${my.length ? 'k-' + my[0].kind + ' has' : ''} ${ok ? 'is-done' : ''} ${t === today ? 'is-today' : ''} ${t === sel ? 'is-sel' : ''}" data-sel="${t}" type="button" aria-pressed="${t === sel}" aria-label="${DOW_LONG[i]} ${dnum(t)}${my.length ? ', tocca a te: ' + my.map(x => KINDS[x.kind].label).join(' e ') : ''}"><span class="wk-d">${DOW[i].charAt(0)}</span><span class="wk-n">${dnum(t)}</span><span class="wk-i">${my.length ? icon(ok ? 'check' : KINDS[my[0].kind].icon) : ''}</span></button>`;
+    }).join('');
     return `<div class="screen turni">
-      ${pageHead('turni', 'Turni', myWeek, `<div class="week-pill">
+      ${pageHead('turni', 'Turni', myWeek, `${nx ? `<p class="tn-next">Il tuo prossimo: <b>${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}, ${nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : `${DOW_LONG[dowOf(nx.t)]} ${dnum(nx.t)}`}</b></p>` : ''}<div class="week-pill">
           <button class="round-btn" data-week="-1" type="button" aria-label="Settimana prima">${icon('left')}</button>
           <button class="wp-lbl" data-week="0" type="button" aria-label="Torna a questa settimana"><b>${weekName}</b><span>${weekRange(w)}</span></button>
           <button class="round-btn" data-week="1" type="button" aria-label="Settimana dopo">${icon('right')}</button>
-        </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
+        </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}<div class="week-strip week-tiles in-hero tn-days" role="group" aria-label="Giorni della settimana">${strip}</div>`)}
       ${lim ? netNote(`Turni aggiornati ${copyWhen()}. Per segnare “Fatto” serve la rete.`) : ''}
-      <div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
-      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><u>!</u>Non fatto</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
       <section class="tsel ${sel === today ? 'is-today' : ''} ${newSel ? 'is-new' : ''}" aria-live="polite">
         <header class="tsel-head"><small>${sel === today ? 'Oggi' : sel === today + DAY ? 'Domani' : sel === today - DAY ? 'Ieri' : sel < today ? 'Giorno passato' : 'Giorno scelto'}</small><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b><span class="tsel-n">${st.length ? `${st.filter(x => state.done[x.id]).length}/${st.length} fatti` : ''}</span></header>
         ${st.length ? st.map(x => taskHtml(x)).join('') : `<p class="tsel-free">${icon('divano')}Nessun turno: giorno libero</p>`}
       </section>
-      ${nextTxt && !days.some(x => x === nx.t) ? `<p class="door-next t-next2"><span class="dn-l">Il tuo prossimo</span><b>${nx.inDays === 1 ? 'Domani' : `${cap(DOW_LONG[dowOf(nx.t)]).slice(0, 3)} ${dnum(nx.t)}`}</b><span class="dn-k">${nx.tasks.map(x => KINDS[x.kind].label).join(' + ')}</span></p>` : ''}
+      ${nx && !lim ? `<button class="tw-manage tn-swap" data-new="cambio" type="button">${icon('swap')}Chiedi un cambio</button>` : ''}
       ${faccendeHtml()}
+      <button class="tw-manage tn-full" data-tgrid="1" type="button" aria-expanded="${full}">${icon('calendario')}Tutta la settimana<span class="tn-chev">${icon('right')}</span></button>
+      ${full ? `<div class="grid" role="group" aria-label="Turni della settimana">${head}${rows}</div>
+      <div class="g-legend" aria-hidden="true">${Object.values(KINDS).filter(k => !k.off).map(k => `<span>${icon(k.icon)}${k.label}</span>`).join('')}<span class="lg-done">${icon('check')}Fatto</span><span class="lg-late"><u>!</u>Non fatto</span>${IDS.some(p => days.some(t => isAway(p, t))) ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>` : ''}
 
       <details class="card legend-box">
         <summary>${icon('alert')}Come funziona</summary>
         <div class="legend">
           ${Object.values(KINDS).map(k => `<div class="rule">${icon(k.icon)}<p><b>${k.label}</b>${k.help}</p></div>`).join('')}
           <div class="rule">${icon('check')}<p><b>Fatto</b>Quando hai pulito premi “Fatto”. Solo chi l'ha segnato può toglierlo.</p></div>
-          <div class="rule">${icon('swap')}<p><b>Cambi turno</b>Premi “Cambio” su un tuo turno futuro: chi lo prende preme “Lo faccio io”.</p></div>
+          <div class="rule">${icon('swap')}<p><b>Cambi turno</b>Tocca “Chiedi un cambio” e scegli il turno: chi lo prende preme “Lo faccio io”.</p></div>
           <div class="rule">${icon('alert')}<p><b>Bagno saltato</b>Chi salta il bagno fa la scopa del giovedì.</p></div>
         </div>
       </details>
@@ -1638,43 +1652,72 @@
   }
   function missHtml(m) {
     const plus = Object.keys(m.plus || {}).length;
-    return `<div class="miss ${m.solvedBy ? 'is-solved' : ''}">
-      <span class="miss-ic">${icon(iconFor(m.item))}</span>
-      <div class="miss-body">
-        <b>${esc(m.item)}${plus ? `<span class="plus1">+${plus}</span>` : ''}</b>
-        <small>${m.solvedBy ? `preso da ${m.solvedBy === me() ? 'te' : nick(m.solvedBy)}${m.markedBy && m.markedBy !== m.solvedBy ? ` (segnato da ${m.markedBy === me() ? 'te' : nick(m.markedBy)})` : ''} · ${ago(m.solvedAt)}` : `${nick(m.author)} · ${ago(m.at)}`}</small>
-      </div>
-      ${m.solvedBy
-        ? (m.solvedBy === me() || m.markedBy === me() ? `<button class="mini-btn" data-unsolve="${m.id}" type="button">Annulla</button>` : '')
-        : `${m.author === me() ? `<button class="del" data-delmiss="${m.id}" type="button" aria-label="Togli ${esc(m.item)}">${icon('trash')}</button>` : ''}<button class="btn btn-sm" data-solve="${m.id}" type="button">${icon('cart')}Preso</button>`}
+    const txt = `<span class="miss-body"><b>${esc(m.item)}${plus ? `<span class="plus1">+${plus}</span>` : ''}</b><small>${m.solvedBy ? `preso da ${m.solvedBy === me() ? 'te' : nick(m.solvedBy)} · ${ago(m.solvedAt)}` : `${nick(m.author)} · ${ago(m.at)}`}</small></span>`;
+    // in lista: si tocca la riga e la cosa è presa
+    if (!m.solvedBy) return `<div class="miss">
+      <button class="miss-tap" data-solve="${m.id}" type="button" aria-label="Segna preso: ${esc(m.item)}"><span class="miss-box" aria-hidden="true">${icon('check')}</span><span class="miss-ic">${icon(iconFor(m.item))}</span>${txt}</button>
+      ${m.author === me() ? `<button class="del" data-delmiss="${m.id}" type="button" aria-label="Togli ${esc(m.item)}">${icon('trash')}</button>` : ''}
+    </div>`;
+    return `<div class="miss is-solved"><span class="miss-ic">${icon(iconFor(m.item))}</span>${txt}
+      ${m.solvedBy === me() || m.markedBy === me() ? `<button class="mini-btn" data-unsolve="${m.id}" type="button">Annulla</button>` : ''}
     </div>`;
   }
+  // quello che ho appena preso: se voglio, ci metto il prezzo
+  const tookList = () => justTook.map(id => ({ id, ...(state.posts || {})[id] })).filter(p => p.item && p.solvedBy === me());
+  function tookHtml() {
+    const l = tookList();
+    return l.length ? `<section class="took"><span class="now-t"><b>${l.length === 1 ? 'Preso!' : `Prese ${l.length} cose!`} Dividi la spesa?</b><small>${l.map(p => esc(p.item)).join(', ')}</small></span><button class="now-act" data-pay="took" type="button">Metti il prezzo</button><button class="x-btn live-x" data-tookx="1" type="button" aria-label="No, grazie">${icon('x')}</button></section>` : '';
+  }
+  function takeItems(ids) {
+    ids = ids.filter(id => (state.posts || {})[id] && !state.posts[id].solvedBy);
+    if (!ids.length) return render();
+    const names = ids.map(id => state.posts[id].item);
+    justTook = [...new Set([...justTook, ...ids])];
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    ids.forEach(id => setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now())).catch(() => { justTook = justTook.filter(x => x !== id); render(); }));
+    toast(names.length === 1 ? `Preso: ${names[0].toLowerCase()}` : `Prese ${names.length} cose`, 'check', 'ok', () => {
+      justTook = justTook.filter(x => !ids.includes(x));
+      ids.forEach(id => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).catch(() => {}));
+      toast('Di nuovo da comprare', 'cart');
+    });
+  }
   function renderSpesa() {
-    const open = openMisses();
+    const open = openMisses(), conti = Object.values(balances()).filter(v => Math.abs(v) >= 1).length + ordered(infoOf().bollette).filter(b => !b.pagata).length;
+    const tab = (k, l, n) => `<button class="sp-tab ${spTab === k ? 'on' : ''}" data-sptab="${k}" type="button" role="tab" aria-selected="${spTab === k}">${l}${n ? `<i>${n}</i>` : ''}</button>`;
+    const head = pageHead('spesa', 'Spesa', '', `<div class="sp-tabs" role="tablist">${tab('lista', 'Lista', open.length)}${tab('conti', 'Conti', conti)}</div>`);
+    if (spTab === 'conti') return `<div class="screen spesa">${head}${contiHtml()}</div>`;
     const solved = posts().filter(p => p.type === 'manca' && p.solvedBy && Date.now() - (p.solvedAt || p.at) < 3 * DAY).sort((a, b) => (b.solvedAt || 0) - (a.solvedAt || 0)).slice(0, 6);
     return `<div class="screen spesa">
-      ${pageHead('spesa', 'Spesa', open.length ? `${open.length === 1 ? 'Manca 1 cosa' : `Mancano ${open.length} cose`}` : 'Non manca niente', `${liveSuper().some(p => p.author === me()) ? '' : `<button class="ph-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}`)}
+      ${head}
       ${liveHtml()}
-      ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare <span class="count">${open.length}</span>${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
-      ${contiHtml()}
+      ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
+      ${tookHtml()}
+      ${liveSuper().some(p => p.author === me()) ? '' : `<button class="sp-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}
       ${solved.length ? `<section class="sp-card solved-card"><p class="sp-kick">Comprati di recente</p><div class="solved-list">${solved.map(missHtml).join('')}</div></section>` : ''}
     </div>`;
   }
 
+  // un movimento dei Conti: chi, cosa, quanto e, se c'è, lo scontrino
+  function payRow(x) {
+    const d = new Date(x.at), saldo = x.type === 'saldo';
+    return `<div class="st-row">${av(saldo ? x.from : x.by)}
+      <span class="now-t"><b>${saldo ? (x.from === me() ? `Hai pagato ${esc(nick(x.to))}` : `${esc(nick(x.from))} ti ha pagato`) : esc(x.what || 'Spesa')}</b><small>${d.getDate()} ${MONTHS[d.getMonth()]}${saldo ? ' · rimborso' : ` · ${x.by === me() ? 'pagato da te' : `pagato da ${esc(nick(x.by))}`}`}</small></span>
+      ${x.foto ? `<button class="st-ph" data-scontrino="${esc(x.foto)}" type="button" aria-label="Guarda lo scontrino">${icon('doc')}</button>` : ''}<b class="st-eur">${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</div>`;
+  }
   // "Ho pagato io": chi compra scrive quanto ha speso, si divide per 4
   function contiHtml() {
-    const net = balances();
-    const rows = Object.entries(net).filter(([, v]) => Math.abs(v) >= 1);
+    const rows = Object.entries(balances()).filter(([, v]) => Math.abs(v) >= 1);
     const recent = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.type !== 'saldo' || x.from === me() || x.to === me()).sort((a, b) => b.at - a.at).slice(0, 3);
-    return `<section class="conti">
-      <button class="rc-cta" data-receipt="1" type="button"><span class="rc-ic">${icon('camera')}</span><span class="rc-t"><b>Foto dello scontrino</b><small>Leggo prezzi e prodotti, scegli quelli in comune</small></span>${icon('right')}</button>
-      <div class="conti-head"><span class="sp-ttl"><small class="sp-kick">Conti di casa</small><b>${rows.length ? (rows.length === 1 ? '1 conto aperto' : `${rows.length} conti aperti`) : 'Tutto a posto'}</b></span><button class="mini-btn" data-pay="new" type="button">${icon('plus')}Ho pagato io</button></div>
+    return `<button class="rc-cta" data-pay="new" type="button"><span class="rc-ic">${icon('plus')}</span><span class="rc-t"><b>Ho pagato io</b><small>Si divide tra tutti. Puoi allegare lo scontrino</small></span>${icon('right')}</button>
+    <section class="conti">
+      <div class="conti-head"><span class="sp-ttl"><b>${rows.length ? 'Chi deve a chi' : 'Tutto a posto'}</b></span></div>
       ${rows.length ? rows.map(([p, v]) => `<div class="conti-row ${v > 0 ? 'is-plus' : 'is-minus'}">${av(p)}
           <span class="conti-txt">${v > 0 ? `<b>${nick(p)}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${nick(p)}</b>`}</span>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Pagato'}</span></button>
         </div>`).join('') : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
-      ${recent.length ? `<p class="sp-kick sp-kick-gap">Ultimi movimenti</p><div class="conti-recent">${recent.map(x => `<span class="cr-pay">${av(x.by, 'av-xs')}<span>${x.type === 'saldo' ? (x.from === me() ? `Hai pagato ${esc(nick(x.to))}` : `${esc(nick(x.from))} ti ha pagato`) : esc(x.what || 'spesa')}</span><b>${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</span>`).join('')}</div><button class="btn-text st-all" data-storico="1" type="button">Vedi tutti${icon('right')}</button>` : ''}
-    </section>`;
+    </section>
+    ${bolletteHtml()}
+    ${recent.length ? `<section class="conti"><div class="conti-head"><span class="sp-ttl"><b>Ultimi movimenti</b></span></div>${recent.map(payRow).join('')}<button class="btn-text st-all" data-storico="1" type="button">Vedi tutti${icon('right')}</button></section>` : ''}`;
   }
   // tutti i movimenti, mese per mese (i rimborsi tra due persone li vedono solo loro)
   function storicoInner() {
@@ -1689,13 +1732,7 @@
       m.tot += x.amount;
       if (tra.includes(me())) m.mia += x.amount / tra.length;
     });
-    const row = x => {
-      const d = new Date(x.at), saldo = x.type === 'saldo';
-      return `<div class="st-row">${av(saldo ? x.from : x.by)}
-        <span class="now-t"><b>${saldo ? (x.from === me() ? `Hai pagato ${esc(nick(x.to))}` : `${esc(nick(x.from))} ti ha pagato`) : esc(x.what || 'Spesa')}</b><small>${d.getDate()} ${MONTHS[d.getMonth()]}${saldo ? ' · rimborso' : ` · ${x.by === me() ? 'pagato da te' : `pagato da ${esc(nick(x.by))}`}`}</small></span>
-        <b class="st-eur">${euro(x.amount)}</b>${x.by === me() || x.addedBy === me() ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</div>`;
-    };
-    return `<div class="sto">${mesi.map(m => `<section class="st-month"><div class="st-head"><b>${cap(m.k)}</b><span><b>${euro(m.tot)}</b><small>la tua parte ${euro(m.mia)}</small></span></div>${m.list.map(row).join('')}</section>`).join('') || '<p class="conti-ok">Ancora nessun movimento</p>'}
+    return `<div class="sto">${mesi.map(m => `<section class="st-month"><div class="st-head"><b>${cap(m.k)}</b><span><b>${euro(m.tot)}</b><small>la tua parte ${euro(m.mia)}</small></span></div>${m.list.map(payRow).join('')}</section>`).join('') || '<p class="conti-ok">Ancora nessun movimento</p>'}
       ${mesi.length ? '<p class="g-hint">Il totale conta le spese divise in casa, non i rimborsi e le cose prese per una persona sola.</p>' : ''}</div>`;
   }
   function openStorico() { $('#sheet').dataset.locked = '0'; openSheet(`${sheetHead('Storico dei conti')}${storicoInner()}`); }
@@ -1715,7 +1752,6 @@
   function wzCheck(f, step) {
     const need = step.dataset.need;
     if (need === 'turno' && !f.querySelector('input[name="turno"]:checked')) return 'Tocca il turno da cambiare';
-    if (need === 'items' && !f.querySelector('input[name="it"]:checked')) return 'Scegli almeno una cosa';
     if (need === 'titolo' && !f.titolo.value.trim()) return 'Scrivi cosa si fa, o tocca un\'idea';
     if (need === 'giorno') {
       const [y, mo, da] = (f.giorno.value || '').split('-').map(Number);
@@ -1747,91 +1783,6 @@
     if (first && !first.value && first.type !== 'date') setTimeout(() => first.focus({ preventScroll: true }), 220);
     else if (document.activeElement && f.contains(document.activeElement)) document.activeElement.blur();
   }
-  function openTakeSheet(id) {
-    $('#sheet').dataset.locked = '0';
-    const open = openMisses();
-    const people = [me(), ...IDS.filter(p => p !== me())];
-    const manyItems = open.length > 1;
-    const one = open.find(m => m.id === id) || open[0];
-    const itemsStep = `<div class="wz-step" data-need="items">
-        <p class="wz-q">Cosa è stato preso?<button class="tk-allbtn" data-tkall="1" type="button">${id === '*' ? 'Nessuno' : 'Tutto'}</button></p>
-        <div class="tk-items">${open.map(m => {
-          const plus = Object.keys(m.plus || {}).length;
-          return `<label class="tk"><input type="checkbox" name="it" value="${m.id}" ${m.id === id || id === '*' ? 'checked' : ''}>
-            <span class="tk-box" aria-hidden="true">${icon('check')}</span>
-            <span class="tk-ic" aria-hidden="true">${icon(iconFor(m.item))}</span>
-            <span class="tk-txt"><b>${esc(m.item)}${plus ? ` <em>+${plus}</em>` : ''}</b><small>chiesto da ${m.author === me() ? 'te' : nick(m.author)} · ${ago(m.at)}</small></span>
-          </label>`;
-        }).join('')}</div>
-      </div>`;
-    openSheet(`<div class="tk-hero">
-        <span class="tk-hero-ic" aria-hidden="true">${icon('cart')}</span>
-        <div><h2 id="sheetTitle">Preso!</h2><p data-tksub>${manyItems ? 'Segna cosa è stato comprato' : esc(one.item)}</p></div>
-        <button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button>
-      </div>
-      <form class="sheet-form take-form wz" data-form="take" data-step="0">
-        ${manyItems ? itemsStep : `<input type="checkbox" name="it" value="${one.id}" checked hidden>`}
-        <div class="wz-step" ${manyItems ? 'hidden' : ''}>
-          <p class="wz-q">Chi l'ha comprato?</p>
-          <div class="tk-who">${people.map(p => `<label class="tw p-${p}"><input type="radio" name="who" value="${p}" ${p === me() ? 'checked' : ''}>${av(p, 'av-lg')}<span>${p === me() ? 'Io' : nick(p)}</span></label>`).join('')}</div>
-          <p class="wz-hint">Se l'ha preso un altro, scegli lui: lo segni tu al suo posto.</p>
-        </div>
-        <div class="wz-step" hidden>
-          <p class="wz-q">Quanto è costato?</p>
-          <label class="tk-eur"><input class="input input-eur" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Quanto è costato, in euro"><b aria-hidden="true">€</b></label>
-          <div class="chips">${['2', '5', '10', '20'].map(v => `<button class="chip" data-fill="amount" data-val="${v}" type="button">${v} €</button>`).join('')}</div>
-          <div class="tk-recap" data-share aria-live="polite"></div>
-        </div>
-        ${wzFoot(manyItems ? 3 : 2, 'Segna preso', 'btn-take')}
-      </form>`);
-    updateTake();
-  }
-  function celebrateTake(names, who, cents) {
-    document.querySelector('.tk-party')?.remove();
-    const colors = ['#2b8000', '#ffc800', '#2f63d8', '#8a4be0', '#ff9600', '#ff4b4b'];
-    const bits = Array.from({ length: 22 }, (_, i) => {
-      const a = (i / 22) * Math.PI * 2, r = 110 + (i % 4) * 28;
-      return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r)}px;--r:${(i * 47) % 360}deg;background:${colors[i % colors.length]};animation-delay:${(i % 5) * 0.02}s"></i>`;
-    }).join('');
-    const el = document.createElement('div');
-    el.className = 'tk-party';
-    el.setAttribute('role', 'status');
-    el.innerHTML = `<div class="tk-burst">${bits}<span class="tk-big">${icon('check')}</span></div>
-      <b>${who === me() ? 'Grazie!' : `Segnato per ${esc(nick(who))}`}</b>
-      <p>${names.map(esc).join(', ')}</p>
-      ${cents ? `<em>${euro(cents)} · ${euro(cents / IDS.length)} a testa</em>` : ''}`;
-    document.body.appendChild(el);
-    if (navigator.vibrate) try { navigator.vibrate([12, 40, 18]); } catch (e) {}
-    const bye = () => { el.classList.add('out'); setTimeout(() => el.remove(), 260); };
-    el.addEventListener('click', bye);
-    setTimeout(bye, 1700);
-  }
-  // l'ultimo passo riassume in parole semplici cosa succede
-  function updateTake(e) {
-    const f = $('#sheet [data-form="take"]');
-    if (!f) return;
-    // scegliere una persona porta subito al passo dopo
-    if (e && e.type === 'change' && e.target.name === 'who') setTimeout(() => wzGo(f, Number(f.dataset.step || 0) + 1), 180);
-    const who = (f.querySelector('input[name="who"]:checked') || {}).value || me();
-    const items = [...f.querySelectorAll('input[name="it"]:checked')].map(x => state.posts[x.value]?.item).filter(Boolean);
-    const typed = String(f.amount.value).trim();
-    const cents = typed ? parseCents(f.amount.value) : 0;
-    const bad = typed && !(cents > 0 && cents <= 100000);
-    const meWho = who === me();
-    const list = items.length <= 1 ? (items[0] || '') : `${items.slice(0, -1).join(', ')} e ${items.at(-1)}`;
-    const row = (ic, html, cls = '') => `<p class="${cls}">${icon(ic)}<span>${html}</span></p>`;
-    f.querySelector('[data-share]').innerHTML = [
-      row('check', `<b>${esc(list)}</b> · ${meWho ? 'presi da te' : `presi da <b>${nick(who)}</b>`}`),
-      bad ? row('alert', 'Cifra non valida, es. 4,50', 'is-warn')
-        : cents > 0 ? row('cart', `${meWho ? 'Ognuno ti deve' : `Ognuno deve a ${nick(who)}`} <b>${euro(cents / IDS.length)}</b>`, 'is-money')
-        : row('cart', 'Senza cifra: niente nei conti', 'is-off')
-    ].join('');
-    const go = f.querySelector('.wz-go');
-    go.classList.toggle('is-wait', !!bad);
-    f.querySelector('[data-wzgo]').textContent = bad ? 'Correggi la cifra' : cents > 0 ? `Conferma · ${euro(cents)}` : 'Segna preso, senza cifra';
-    const sub = $('#sheet [data-tksub]');
-    if (sub && items.length) sub.textContent = list;
-  }
   document.addEventListener('wzstep', e => {
     const f = e.target;
     if (f.dataset.form !== 'evento') return;
@@ -1842,141 +1793,59 @@
     const t = new Date(y, mo - 1, da, hh, mm).getTime();
     box.innerHTML = `<span class="ep-ic">${icon('festa')}</span><span><b>${esc(f.titolo.value.trim())}</b><small>${esc(whenFull({ quando: t, tuttoIlGiorno: !f.ora.value }))}</small></span>`;
   });
-  document.addEventListener('change', e => { if (e.target.closest?.('[data-form="take"]')) updateTake(e); });
-  document.addEventListener('input', e => { if (e.target.closest?.('[data-form="take"]')) updateTake(e); });
-  function openPaySheet(what) {
+  // ids: le cose appena prese dalla lista (se ci sono)
+  let payFoto = null; // la foto dello scontrino da allegare (o la sua preparazione)
+  const payIn = document.createElement('input');
+  payIn.type = 'file'; payIn.accept = 'image/*'; payIn.hidden = true;
+  document.body.appendChild(payIn);
+  payIn.addEventListener('change', () => {
+    const file = payIn.files[0];
+    payIn.value = '';
+    if (!file) return;
+    const job = payFoto = shrinkDoc(file);
+    drawPayFoto();
+    job.then(data => { if (payFoto === job) { payFoto = data; drawPayFoto(); } }).catch(() => { if (payFoto === job) { payFoto = null; drawPayFoto(); toast('Questa foto non riesco ad aprirla', 'alert', 'err'); } });
+  });
+  function drawPayFoto() {
+    const box = $('#payPh');
+    if (!box) return;
+    box.innerHTML = !payFoto ? `<button class="pay-add" data-payfoto="add" type="button">${icon('camera')}<span>Allega lo scontrino <em>se vuoi</em></span></button>`
+      : `<div class="pay-has">${typeof payFoto === 'string' ? `<img src="${payFoto}" alt="Scontrino">` : `<span class="pay-wait">${icon('camera')}</span>`}<b>${typeof payFoto === 'string' ? 'Scontrino allegato' : 'Preparo la foto…'}</b><button class="x-btn live-x" data-payfoto="del" type="button" aria-label="Togli la foto">${icon('x')}</button></div>`;
+  }
+  function openPaySheet(ids = []) {
     $('#sheet').dataset.locked = '0';
-    openSheet(`${sheetHead(what ? `Preso: ${esc(what)}` : 'Ho pagato io')}
-      <form class="sheet-form" data-form="pay">
-        <label class="field"><span>Quanto hai speso?</span><input class="input input-eur" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00 €" required></label>
-        <div class="chips">${['2', '5', '10', '20'].map(v => `<button class="chip" data-fill="amount" data-val="${v}" type="button">${v} €</button>`).join('')}</div>
-        <label class="field"><span>Per cosa</span><input class="input" name="what" maxlength="40" value="${esc(what || '')}" placeholder="Es. Detersivi"></label>
-        <p class="field-help">Si divide per ${IDS.length}: a ognuno ${'tocca'} la sua parte.</p>
+    payFoto = null;
+    const names = ids.map(id => state.posts[id].item);
+    openSheet(`${sheetHead(ids.length ? 'Quanto è costato?' : 'Ho pagato io')}
+      <form class="sheet-form" data-form="pay" data-ids="${ids.join(',')}">
+        <label class="field"><span>Quanto</span><input class="input input-eur" name="amount" inputmode="decimal" autocomplete="off" placeholder="0,00 €"></label>
+        <label class="field"><span>Per cosa</span><input class="input" name="what" maxlength="40" value="${esc(names.join(', ').slice(0, 40))}" placeholder="Es. Detersivi" autocomplete="off"></label>
+        <p class="g-lbl">Chi ha pagato?</p>
+        <div class="gsr-opts pk">${[me(), ...IDS.filter(p => p !== me())].map(p => `<label class="gsr-o"><input type="radio" name="chi" value="${p}" ${p === me() ? 'checked' : ''}><span>${p === me() ? 'Io' : esc(nick(p))}</span></label>`).join('')}</div>
+        <div id="payPh"></div>
+        <p class="bp-each" id="payEach" aria-live="polite">Si divide per ${IDS.length}</p>
         <p class="login-err" id="payErr" role="alert"></p>
         <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
-        ${what ? `<button class="btn-text" data-close type="button">Non l'ho pagato io / salta</button>` : ''}
       </form>`);
+    drawPayFoto();
     setTimeout(() => $('#sheet [name="amount"]')?.focus(), 350);
   }
-  // ---------- Scontrino: lo legge il telefono (Tesseract, scaricato solo quando serve) ----------
-  let tessP = null;
-  const loadTess = () => tessP || (tessP = new Promise((ok, ko) => {
-    if (window.Tesseract) return ok(window.Tesseract);
-    const x = document.createElement('script');
-    x.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-    x.onload = () => ok(window.Tesseract);
-    x.onerror = () => { tessP = null; ko(new Error('net')); };
-    document.head.appendChild(x);
-  }));
-  const rcIn = document.createElement('input');
-  rcIn.type = 'file'; rcIn.accept = 'image/*'; rcIn.hidden = true;
-  document.body.appendChild(rcIn);
-  let rcItems = [], rcTotal = 0;
-  rcIn.addEventListener('change', async () => {
-    const file = rcIn.files[0];
-    rcIn.value = '';
-    if (!file) return;
-    readReceipt(file);
-  });
-  // foto più leggibile: grigio, contrasto alto, larghezza giusta
-  function prepReceipt(file) {
-    return new Promise((ok, ko) => {
-      const img = new Image();
-      img.onload = () => {
-        const sc = Math.min(1, 1700 / Math.max(img.width, img.height)) * (img.width < 900 ? 1.6 : 1);
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
-        const g = c.getContext('2d');
-        g.drawImage(img, 0, 0, c.width, c.height);
-        const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
-        for (let i = 0; i < a.length; i += 4) {
-          let v = a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11;
-          v = Math.max(0, Math.min(255, (v - 128) * 1.6 + 140));
-          a[i] = a[i + 1] = a[i + 2] = v;
-        }
-        g.putImageData(d, 0, 0);
-        URL.revokeObjectURL(img.src);
-        ok(c);
-      };
-      img.onerror = ko;
-      img.src = URL.createObjectURL(file);
-    });
-  }
-  const RC_SKIP = /(SUB\s*TOT|TOTALE|TOT\.|\bIVA\b|CONTANT|RESTO|CARTA\s*(DI\s*)?(CREDITO|DEBITO|BANC|ELETTR|FEDELT|SOCI|PAGAM)|BANCOMAT|POS\b|PAGAMENTO|ELETTRONIC|ARTICOL|\bPEZZI\b|SCONTRINO|DOCUMENTO|COMMERCIALE|\bCASSA\b|P\.\s*IVA|PARTITA|\bTEL\b|DI CUI|IMPORTO|ACCONTO|BUONI|PUNTI|SALDO|RESO|NON RISCOSSO|CORRISPETTIV|\bEURO\b\s*$)/i;
-  function parseReceipt(text) {
-    const items = []; let total = 0;
-    text.split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(l => {
-      const m = l.match(/(-?)\s?(\d{1,4})\s?[.,]\s?(\d{2})\s?(-?)\s*[A-Z%*€]{0,3}\s*$/i);
-      if (!m) return;
-      const cents = parseInt(m[2], 10) * 100 + parseInt(m[3], 10);
-      const neg = m[1] === '-' || m[4] === '-' || /SCONTO|PROMO|RIBASSO/i.test(l);
-      if (/TOTALE|TOT\./i.test(l) && !/SUB/i.test(l)) { if (cents > total) total = cents; return; }
-      if (RC_SKIP.test(l)) return;
-      let name = l.slice(0, m.index).replace(/^\d+\s*[xX*]\s*/, '').replace(/[^\p{L}\d %.'/-]/gu, ' ').replace(/\s+/g, ' ').trim();
-      if (neg) { const last = items[items.length - 1]; if (last && cents < last.c) last.c -= cents; return; }
-      if ((name.match(/\p{L}/gu) || []).length < 2 || !cents || cents > 50000) return;
-      items.push({ n: cap(name.toLowerCase()).slice(0, 40), c: cents, on: true });
-    });
-    return { items: items.slice(0, 60), total };
-  }
-  async function readReceipt(file) {
-    $('#sheet').dataset.locked = '1';
-    openSheet(`${sheetHead('Scontrino')}
-      <div class="rc-load"><span class="rc-spin">${icon('camera')}</span><b id="rcStep">Preparo la foto…</b><div class="rc-bar"><i id="rcBar"></i></div><small>La prima volta scarico il lettore (qualche MB), poi resta sul telefono.</small></div>`);
-    const step = (t, p) => { const a = $('#rcStep'), b = $('#rcBar'); if (a) a.textContent = t; if (b && p != null) b.style.width = Math.round(p * 100) + '%'; };
-    let worker;
-    try {
-      const canvas = await prepReceipt(file);
-      step('Scarico il lettore…', .05);
-      const T = await loadTess();
-      worker = await T.createWorker('ita', 1, {
-        logger: m => {
-          if (m.status === 'recognizing text') step('Leggo lo scontrino…', .35 + m.progress * .65);
-          else if (/load|initializ/i.test(m.status || '')) step('Preparo il lettore…', .05 + (m.progress || 0) * .3);
-        }
-      });
-      const { data } = await worker.recognize(canvas);
-      const r = parseReceipt(data.text || '');
-      rcItems = r.items; rcTotal = r.total;
-    } catch (e) {
-      rcItems = []; rcTotal = 0;
-      toast('Non sono riuscito a leggerlo: aggiungi tu le righe', 'alert', 'err');
-    } finally {
-      worker && worker.terminate().catch(() => {});
-      $('#sheet').dataset.locked = '0';
-    }
-    if ($('#sheet').hidden) return;
-    renderReceipt();
-  }
-  function rcSum() { return rcItems.filter(x => x.on).reduce((n, x) => n + (x.c || 0), 0); }
-  function renderReceipt() {
-    const all = rcItems.reduce((n, x) => n + (x.c || 0), 0);
-    openSheet(`${sheetHead('Scontrino')}
-      <form class="sheet-form rc-form" data-form="receipt">
-        <p class="sp-kick">${rcItems.length ? `Ho trovato ${rcItems.length} prodotti: tocca quelli in comune` : 'Non ho trovato righe: aggiungile tu'}</p>
-        <div class="rc-tools">${rcItems.length ? `<button class="chip" data-rcall="1" type="button">Tutti</button><button class="chip" data-rcall="0" type="button">Nessuno</button>` : ''}</div>
-        <div class="rc-list">${rcItems.map((x, i) => `<div class="rc-row ${x.on ? 'on' : ''}">
-          <button class="rc-check" data-rctog="${i}" type="button" aria-pressed="${x.on}" aria-label="In comune">${icon('check')}</button>
-          <input class="rc-n" data-rci="${i}" data-k="n" value="${esc(x.n)}" maxlength="40" aria-label="Prodotto">
-          <input class="rc-c" data-rci="${i}" data-k="c" value="${(x.c / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" aria-label="Prezzo">
-        </div>`).join('')}</div>
-        <button class="g-add rc-add" data-rcadd="1" type="button">${icon('plus')}Aggiungi una riga</button>
-        ${rcTotal ? `<p class="rc-tot ${Math.abs(rcTotal - all) > 5 ? 'warn' : ''}">Totale sullo scontrino <b>${euro(rcTotal)}</b>${Math.abs(rcTotal - all) > 5 ? ` · righe lette ${euro(all)}: controlla` : ''}</p>` : ''}
-        <div class="rc-sum"><span class="sp-kick">In comune</span><b id="rcSum">${euro(rcSum())}</b><small id="rcEach">${euro(rcSum() / IDS.length)} a testa</small></div>
-        <p class="login-err" id="rcErr" role="alert"></p>
-        <button class="btn btn-block" type="submit">${icon('check')}Salva in Conti di casa</button>
-      </form>`);
-  }
   document.addEventListener('input', e => {
-    const inp = e.target.closest('[data-rci]');
-    if (!inp) return;
-    const x = rcItems[inp.dataset.rci];
-    if (!x) return;
-    if (inp.dataset.k === 'n') x.n = inp.value; else x.c = parseCents(inp.value) || 0;
-    const s1 = $('#rcSum'), s2 = $('#rcEach');
-    if (s1) s1.textContent = euro(rcSum());
-    if (s2) s2.textContent = euro(rcSum() / IDS.length) + ' a testa';
+    const f = e.target.closest?.('[data-form="pay"]');
+    if (!f) return;
+    const c = parseCents(f.amount.value);
+    $('#payErr').textContent = '';
+    $('#payEach').innerHTML = c > 0 ? `<b>${euro(c / IDS.length)}</b> a testa` : `Si divide per ${IDS.length}`;
   });
+  // lo scontrino si scarica solo quando lo si apre
+  async function openScontrino(id) {
+    if (!photoCache[id] || photoCache[id] === 'x') {
+      toast('Apro lo scontrino…', 'camera', 'info');
+      try { photoCache[id] = (db ? (await db.ref(`foto/${id}/data`).once('value')).val() : (state.foto || {})[id]?.data) || 'x'; } catch (e) { photoCache[id] = 'x'; }
+    }
+    if (photoCache[id] === 'x') return toast('Questa foto non c\'è più', 'alert', 'err');
+    openPhoto(id);
+  }
   // ---------- Sono al super: dove sei? ----------
   function openSuperSheet() {
     $('#sheet').dataset.locked = '0';
@@ -2108,6 +1977,11 @@
     const parts = 'Segmenter' in Intl ? [...new Intl.Segmenter('it', { granularity: 'grapheme' }).segment(t || '')].map(x => x.segment) : [...(t || '')];
     return parts.find(g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g)) || '';
   }
+  // in Bacheca un evento è una riga: si apre toccandola
+  function evRow(p) {
+    const ins = p.type === 'insieme', g = p.going || {}, y = IDS.filter(u => g[u] === true).length, m = g[me()];
+    return `<button class="ev-row ${ins ? 'is-ins' : ''}" data-evopen="${p.id}" type="button"><span class="er-ic">${icon(ins ? 'spugna' : evtTheme(p.titolo)[1])}</span><span class="now-t"><b>${esc(p.titolo)}</b><small>${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${m === true ? 'ci sei' : m === false ? 'non ci sei' : 'rispondi'}${y ? ` · ${y} su ${IDS.length}` : ''}</small></span>${icon('right')}</button>`;
+  }
   function postHtml(p) {
     const mine = p.author === me();
     let body, kind = '';
@@ -2117,16 +1991,16 @@
         ${p.solvedBy ? `<p class="task-note">Preso da ${nick(p.solvedBy)}</p>` : ''}`;
     } else if (p.type === 'evento') {
       const past = endOfDay(p.quando) < Date.now();
-      kind = past ? 'is-past' : 'is-evt';
-      if (!past) body = evCard(p, true);
+      kind = past ? 'is-past' : '';
+      if (!past) body = evRow(p);
       else body = `<div class="post-tag">${icon('calendario')}Evento passato</div>
         <p class="post-text"><b>${esc(p.titolo)}</b><br><span class="evt-when">${past ? cap(whenLabel(p.quando, p.tuttoIlGiorno)) : whenFull(p)}</span></p>
         ${p.nota ? `<p class="task-note">${esc(p.nota)}</p>` : ''}
         ${goingHtml(p)}`;
     } else if (p.type === 'insieme') {
-      kind = p.solvedBy ? 'is-done' : 'is-evt';
+      kind = p.solvedBy ? 'is-done' : '';
       const yes = IDS.filter(u => (p.going || {})[u] === true);
-      body = insOpen(p) ? insCard(p, true) : `<div class="post-tag">${icon(p.solvedBy ? 'check' : 'clock')}${p.solvedBy ? 'Fatto insieme' : 'Richiesta passata'}</div>
+      body = insOpen(p) ? evRow(p) : `<div class="post-tag">${icon(p.solvedBy ? 'check' : 'clock')}${p.solvedBy ? 'Fatto insieme' : 'Richiesta passata'}</div>
         <p class="post-text"><b>${esc(p.titolo)}</b></p>${yes.length ? goingHtml(p) : ''}${p.solvedBy === me() ? `<button class="link-btn" data-insundo="${p.id}" type="button">Non è ancora fatto</button>` : ''}`;
     } else if (p.type === 'sondaggio') {
       kind = 'is-poll';
@@ -2208,7 +2082,6 @@
     const diff = Math.round((t - d) / 864e5);
     return diff <= 0 ? 'Oggi' : diff === 1 ? 'Ieri' : diff < 7 ? 'Questa settimana' : diff < 31 ? 'Questo mese' : 'Prima';
   }
-  const FILTERS = [['tutto', 'Tutto'], ['post', 'Messaggi'], ['evento', 'Eventi'], ['cambio', 'Cambi']];
   const canEdit = p => p && p.author === me() && p.type === 'post' && Date.now() - p.at < 10 * 60000;
   function openPostMenu(id) {
     const p = state.posts[id];
@@ -2270,9 +2143,7 @@
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
     const all = posts().filter(p => p.type !== 'manca' && !LIVE_TYPES.includes(p.type)).slice(0, 80);
-    const pinned = feedFilter === 'tutto' ? all.filter(p => p.pinned) : [];
-    const waiting = feedFilter === 'tutto' ? all.filter(p => !p.pinned && waitsForMe(p)) : [];
-    const list = all.filter(p => !waiting.includes(p) && !pinned.includes(p) && (feedFilter === 'tutto' || (feedFilter === 'post' ? !['evento', 'cambio'].includes(p.type) : p.type === feedFilter)));
+    const pinned = all.filter(p => p.pinned), list = all.filter(p => !p.pinned);
     let html = '', lastG = '', wasNew = null;
     list.forEach(p => {
       const g = dayGroup(p.at), isNew = p.at > seenMark && p.author !== me();
@@ -2283,11 +2154,9 @@
     });
     return `<div class="screen bacheca">
       ${pageHead('bacheca', 'Bacheca', chatsOn() ? '' : 'Tutta la casa', chatRow('tutti'))}
-      <div class="feed-filters" role="tablist">${FILTERS.map(([k, l]) => `<button class="ff ${feedFilter === k ? 'on' : ''}" data-filter="${k}" type="button" role="tab" aria-selected="${feedFilter === k}">${l}</button>`).join('')}</div>
       ${pinned.length ? `<section class="pinned">${pinned.map(p => openPins.has(p.id) ? postHtml(p) : `<button class="pin-row" data-pinopen="${p.id}" type="button">${icon('pin')}<span><b>${esc(nick(p.author))}</b> ${esc(p.text || 'Foto')}</span>${icon('right')}</button>`).join('')}</section>` : ''}
-      ${waiting.length ? `<section class="waiting"><h2 class="section-title">Aspettano te <span class="count">${waiting.length}</span></h2>${waiting.map(postHtml).join('')}</section>` : ''}
       <div class="feed">
-        ${html || `<div class="card empty">${icon('chat', 'ic-xl')}<p>${feedFilter === 'tutto' ? 'Ancora silenzio. Rompi il ghiaccio!' : 'Niente qui, per ora.'}</p></div>`}
+        ${html || `<div class="card empty">${icon('chat', 'ic-xl')}<p>Ancora silenzio. Rompi il ghiaccio!</p></div>`}
       </div>
     </div>`;
   }
@@ -2674,15 +2543,11 @@
   }
   document.addEventListener('input', e => { if (e.target.closest?.('[data-form="billpay"]')) bpEach(); });
   const thumbs = (ids, cls = '') => (ids || []).length ? `<div class="doc-ph ${cls}">${ids.map(id => photoHtml(id, Date.now())).join('')}</div>` : '';
-  function renderInfo() {
-    const inf = infoOf(), mgr = !lim && isManager(me());
-    const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
-    const nums = ordered(inf.numeri);
-    const forn = ordered(inf.forn);
-    const con = inf.contratto || {};
+  // le bollette stanno nei Conti: prima quelle da pagare, le altre a richiesta
+  function bolletteHtml() {
+    const inf = infoOf(), mgr = !lim && isManager(me()), forn = ordered(inf.forn);
     const bills = ordered(inf.bollette).sort((a, b) => String(b.a || b.da || '').localeCompare(String(a.a || a.da || '')) || (b.at || 0) - (a.at || 0));
-    const groups = [];
-    bills.forEach(b => { const k = periodLbl(b); let g = groups.find(x => x.k === k); if (!g) groups.push(g = { k, list: [] }); g.list.push(b); });
+    const todo = bills.filter(b => !b.pagata), old = bills.filter(b => b.pagata);
     const fornOf = id => forn.find(f => f.id === id);
     const billRow = b => {
       const f = fornOf(b.forn);
@@ -2690,39 +2555,50 @@
       const late = !b.pagata && b.scad && Date.parse(b.scad + 'T23:59') < Date.now();
       return `<div class="bl-row ${b.pagata ? 'is-paid' : late ? 'is-late' : ''}">
         <div class="bl-top"><span class="bl-uts">${utilChips(cosa)}</span>${mgr ? `<button class="in-edit" data-ibill="${b.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>
-        <div class="bl-mid"><span class="bl-who"><b>${esc(f ? f.nome : (cosa || []).map(k => UTILS[k] ? UTILS[k][0] : '').join(' + ') || 'Bolletta')}</b><small>${b.scad ? `${b.pagata ? 'Scadeva' : 'Scade'} il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : ''}</small></span>
+        <div class="bl-mid"><span class="bl-who"><b>${esc(f ? f.nome : (cosa || []).map(k => UTILS[k] ? UTILS[k][0] : '').join(' + ') || 'Bolletta')}</b><small>${periodLbl(b)}${b.scad ? ` · ${b.pagata ? 'scadeva' : 'scade'} il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : ''}</small></span>
           <span class="bl-eur">${b.importo ? `<b>${euro(b.importo)}</b><small>${euro(b.importo / IDS.length)} a testa</small>` : ''}</span></div>
         <span class="bl-st">${b.pagata ? `${icon('check')}Pagata${billPay(b.id) ? ` da ${billPay(b.id).by === me() ? 'te' : esc(nick(billPay(b.id).by))}, nei Conti` : ''}` : late ? `${icon('alert')}Scaduta` : 'Da pagare'}</span>
         ${thumbs(b.fotos)}
         ${mgr && !b.pagata ? `<button class="act act-primary bl-pay" data-billpay="${b.id}" type="button">${icon('check')}<span>Segna pagata</span></button>` : ''}
       </div>`;
     };
+    if (!bills.length && !mgr) return '';
+    return `<section class="conti in-card">
+      <div class="in-head"><span class="in-ic in-ic-blue">${icon('fiamma')}</span><span class="in-t"><small>Bollette</small><b>${todo.length ? `${todo.length} da pagare` : 'Niente da pagare'}</b></span>${mgr ? `<button class="mini-btn" data-ibill="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
+      ${todo.length ? `<div class="bl-list bl-first">${todo.map(billRow).join('')}</div>` : ''}
+      ${old.length ? `<button class="btn-text st-all bl-old" data-billold="1" type="button" aria-expanded="${billsOpen}">${billsOpen ? 'Nascondi le pagate' : `Già pagate (${old.length})`}</button>${billsOpen ? `<div class="bl-list">${old.map(billRow).join('')}</div>` : ''}` : ''}
+    </section>`;
+  }
+  function renderInfo() {
+    const inf = infoOf(), mgr = !lim && isManager(me());
+    const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
+    const nums = ordered(inf.numeri);
+    const forn = ordered(inf.forn);
+    const con = inf.contratto || {};
     return `<div class="screen info">
       ${pageHead('info', 'Info casa', inf.indirizzo ? esc(inf.indirizzo.split(',')[0]) : 'Tutto quello che serve sapere')}
-      ${lim ? netNote('Qui restano indirizzo, wifi e numeri. Contratto e bollette tornano con la rete.') : `<section class="in-card in-con">
-        <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>In primo piano</small><b>Contratto</b></span>${edit('contratto')}</div>
-        ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
-        ${thumbs(con.fotos, 'con-ph')}
-      </section>
-      <section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-blue">${icon('fiamma')}</span><span class="in-t"><small>Bollette</small><b>${bills.length ? `${bills.filter(b => !b.pagata).length || 'Nessuna'} da pagare` : 'Ancora nessuna'}</b></span>${mgr ? `<button class="mini-btn" data-ibill="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
-        ${groups.map(g => `<p class="sp-kick in-per">${esc(g.k)}</p><div class="bl-list">${g.list.map(billRow).join('')}</div>`).join('') || `<p class="in-empty">${mgr ? 'Aggiungi la prima bolletta con la foto: la vedono tutti, divisa per periodo.' : 'Quando il gestore carica una bolletta, la trovi qui.'}</p>`}
-        ${forn.length || mgr ? `<p class="sp-kick in-per">Chi ci fornisce</p>
-        <div class="fo-list">${forn.map(f => `<div class="fo-row"><span class="fo-t"><b>${esc(f.nome)}</b><span class="bl-uts">${utilChips(f.cosa)}</span>${f.codice ? `<small>Cliente ${esc(f.codice)}</small>` : ''}</span>${f.tel ? `<a class="fo-tel" href="tel:${esc(f.tel.replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(f.nome)}">${icon('telefono')}</a>` : ''}${mgr ? `<button class="in-edit" data-iforn="${f.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
-        ${mgr ? `<button class="g-add" data-iforn="new" type="button">${icon('plus')}Aggiungi un fornitore</button>` : ''}` : ''}
-      </section>`}
-      <section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-green">${icon('mappa')}</span><span class="in-t"><small>Indirizzo</small><b>${inf.indirizzo ? esc(inf.indirizzo) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
-        ${inf.indirizzo ? `<div class="in-btns"><a class="in-btn" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="in-btn" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div>` : ''}
-      </section>
+      ${lim ? netNote('Qui restano indirizzo, wifi e numeri. Il resto torna con la rete.') : ''}
       <section class="in-card">
         <div class="in-head"><span class="in-ic in-ic-purple">${icon('wifi')}</span><span class="in-t"><small>Wifi</small><b>${inf.wifiNome ? esc(inf.wifiNome) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
         ${inf.wifiPass ? `<div class="wf-pass"><code data-wfpass="${esc(inf.wifiPass)}">••••••••</code><button class="in-btn" data-wfshow="1" type="button">${icon('eye')}Mostra</button><button class="in-btn" data-icopy="${esc(inf.wifiPass)}" type="button">${icon('copia')}Copia</button></div>` : ''}
       </section>
       <section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-green">${icon('mappa')}</span><span class="in-t"><small>Indirizzo</small><b>${inf.indirizzo ? esc(inf.indirizzo) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
+        ${inf.indirizzo ? `<div class="in-btns"><a class="in-btn" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="in-btn" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div>` : ''}
+      </section>
+      <section class="in-card">
         <div class="in-head"><span class="in-ic in-ic-red">${icon('telefono')}</span><span class="in-t"><small>Numeri utili</small><b>${nums.length ? `${nums.length} numer${nums.length === 1 ? 'o' : 'i'}` : 'Ancora nessuno'}</b></span>${mgr ? `<button class="mini-btn" data-inum="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
         <div class="nu-list">${nums.map(n => `<div class="nu-row"><span class="nu-t"><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span><a class="fo-tel" href="tel:${esc(String(n.tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(n.nome)}">${icon('telefono')}</a>${mgr ? `<button class="in-edit" data-inum="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
       </section>
+      ${lim ? '' : `<section class="in-card in-con">
+        <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>Affitto e scadenza</small><b>Contratto</b></span>${edit('contratto')}</div>
+        ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
+        ${thumbs(con.fotos, 'con-ph')}
+      </section>
+      ${forn.length || mgr ? `<section class="in-card"><div class="in-head"><span class="in-ic in-ic-blue">${icon('fiamma')}</span><span class="in-t"><small>Fornitori</small><b>Luce, gas, acqua, fibra</b></span></div>
+        <div class="fo-list">${forn.map(f => `<div class="fo-row"><span class="fo-t"><b>${esc(f.nome)}</b><span class="bl-uts">${utilChips(f.cosa)}</span>${f.codice ? `<small>Cliente ${esc(f.codice)}</small>` : ''}</span>${f.tel ? `<a class="fo-tel" href="tel:${esc(f.tel.replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(f.nome)}">${icon('telefono')}</a>` : ''}${mgr ? `<button class="in-edit" data-iforn="${f.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
+        ${mgr ? `<button class="g-add" data-iforn="new" type="button">${icon('plus')}Aggiungi un fornitore</button>` : ''}</section>` : ''}
+      <button class="tw-manage" data-go="conti" type="button">${icon('fiamma')}Le bollette sono nei Conti<span class="tn-chev">${icon('right')}</span></button>`}
       ${mgr || lim ? '' : '<p class="g-hint g-hint-low in-foot">Solo i gestori possono cambiare queste informazioni.</p>'}
     </div>`;
   }
@@ -2984,7 +2860,7 @@
   let dockMode = null;
   let dockKeep = null; // testo scritto quando è caduta la rete
   function updateDock() {
-    const mode = !me() || lim ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' ? 'miss' : screen === 'chat' ? 'dm:' + chatWith : '';
+    const mode = !me() || lim ? '' : screen === 'bacheca' ? 'post' : screen === 'spesa' && spTab === 'lista' ? 'miss' : screen === 'chat' ? 'dm:' + chatWith : '';
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
     const inp = d.querySelector('.dock-in');
@@ -3073,6 +2949,7 @@
   }
 
   function go(s, day) {
+    s = toScreen(s);
     if (!SCREENS[s]) return;
     if (!ready) { startPage = ''; startChat = null; } // ha già scelto dove andare: la notifica non lo sposta più
     screen = s;
@@ -3104,20 +2981,8 @@
     const oldH = wasOpen ? sh.offsetHeight : 0;
     sh.innerHTML = `<div class="sheet-grip"></div>${html}`;
     sh.dataset.kind = (html.match(/class="nh" data-kind="(\w+)"/) || [])[1] || (html.includes('class="new-head"') ? 'menu' : '');
-    // fogli del "+": le linguette stanno in basso, a portata di pollice, con la pastiglia che scivola
-    const order = ['menu', ...Object.keys(NEW_KINDS)];
+    const order = ['menu', 'manca', 'post', 'evento', 'cambio'];
     const ni = order.indexOf(sh.dataset.kind), oi = order.indexOf(prevKind);
-    const tabs = sh.querySelector('.nh-tabs');
-    if (tabs) {
-      const dock = document.createElement('div');
-      dock.className = 'nh-dock';
-      tabs.insertAdjacentHTML('afterbegin', '<span class="nh-ind" aria-hidden="true"></span>');
-      dock.appendChild(tabs);
-      sh.appendChild(dock);
-      const from = wasOpen && oi > 0 ? oi - 1 : ni - 1;
-      tabs.style.setProperty('--i', from);
-      if (from !== ni - 1) requestAnimationFrame(() => requestAnimationFrame(() => tabs.style.setProperty('--i', ni - 1)));
-    }
     // passando da un foglio all'altro: il contenuto scivola dal lato giusto e l'altezza cambia morbida
     sh.classList.remove('nk-r', 'nk-l');
     if (wasOpen && ni >= 0 && oi >= 0 && ni !== oi) {
@@ -3281,7 +3146,7 @@
   if (startChat) history.replaceState(null, '', location.pathname);
   // aperta da una notifica: Spesa o chat (serve che i dati ci siano già)
   function openStart() {
-    if (startPage && me()) { screen = startPage; startPage = ''; startChat = null; render(); return true; }
+    if (startPage && me()) { screen = toScreen(startPage); startPage = ''; startChat = null; render(); return true; }
     return openChatAtStart();
   }
   function openChatAtStart() {
@@ -3339,6 +3204,7 @@
           <button class="x-btn pr-x" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
         <div class="pa-stats"><span><b>${st.turni}</b>turni</span><span><b>${lim && !ready ? '–' : st.spesa}</b>spesa</span><span><b>${st.cambi}</b>cambi</span></div>
       </div>
+      <button class="pa-info" data-menu="info" type="button"><span class="pa-info-ic">${icon('casa')}</span><span class="pa-info-t"><b>Info casa</b><small>Wifi, indirizzo, numeri utili, contratto</small></span>${icon('right')}</button>
       <p class="sp-kick pa-kick">Le tue impostazioni</p>
       <div class="pa-grid">
         ${tile('away', 'blue', 'valigia', 'Fuori casa', aw ? `fino a ${DOW_LONG[dowOf(aw.to)]} ${fmt(aw.to)}` : 'No, sono a casa', !!aw)}
@@ -3346,18 +3212,21 @@
         ${tile('theme', day ? 'orange' : 'purple', day ? 'sole' : 'luna', 'Tema', day ? 'Giorno' : 'Notte', false, `data-val="${day ? 'night' : 'day'}"`)}
         ${tile('calm', 'orange', 'stella', 'Animazioni', isCalm ? 'Spente' : 'Accese', !isCalm, `role="switch" aria-checked="${!isCalm}"`)}
       </div>
-      <button class="pa-info" data-menu="info" type="button"><span class="pa-info-ic">${icon('casa')}</span><span class="pa-info-t"><b>Info casa</b><small>Indirizzo, wifi, numeri utili, contratto e bollette</small></span>${icon('right')}</button>
-      <p class="sp-kick pa-kick">Casa</p>
-      <div class="pa-links">
-        <button class="pa-link" data-menu="regole" type="button"><span class="pl-ic pl-green">${icon('scopa')}</span><span class="pl-t">Turni e regole</span>${icon('right')}</button>
+      <div class="pa-links pa-last">
         ${isManager(id) ? `<button class="pa-link pa-gest" data-menu="gestione" type="button"><span class="pl-ic pl-purple">${icon('utenti')}</span><span class="pl-t">Gestione casa</span><small>gestore</small>${icon('right')}</button>` : ''}
         <button class="pa-link" data-menu="news" type="button"><span class="pl-ic pl-yellow">${icon('stella')}</span><span class="pl-t">Novità</span>${icon('right')}</button>
-        ${FB_ON ? `<button class="pa-link" data-menu="pass" type="button"><span class="pl-ic pl-purple">${icon('lock')}</span><span class="pl-t">Cambia password</span>${icon('right')}</button>` : ''}
-        <button class="pa-link" data-menu="who" type="button"><span class="pl-ic pl-blue">${icon('swap')}</span><span class="pl-t">Cambia utente</span>${icon('right')}</button>
+        <button class="pa-link" data-menu="account" type="button"><span class="pl-ic pl-blue">${icon('lock')}</span><span class="pl-t">Account</span>${icon('right')}</button>
       </div>
-      <button class="pa-out" data-menu="logout" type="button">${icon('logout')}Esci</button>
       <p class="menu-foot"><span class="dot ${db && !lim ? 'on' : ''}"></span>${lim ? netTitle() : ready ? 'Sincronizzato con la casa' : 'Mi sto collegando…'}</p>
     </div>`;
+  }
+  function openAccount() {
+    $('#sheet').dataset.locked = '0';
+    const row = (k, ic, t, sub, cls = '') => `<button class="pm-row ${cls}" data-menu="${k}" type="button"><span class="pm-ic">${icon(ic)}</span><span><b>${t}</b><small>${sub}</small></span></button>`;
+    openSheet(`${sheetHead('Account', 'data-menu="profile"')}<div class="pm-list">
+      ${FB_ON ? row('pass', 'lock', 'Cambia password', 'Scegline una tua') : ''}
+      ${row('who', 'swap', 'Cambia utente', 'Se usa questo telefono un altro')}
+      ${row('logout', 'logout', 'Esci', 'Dovrai rimettere la password', 'pm-danger')}</div>`);
   }
   // quali notifiche ricevere (casa/prefs/{persona}): le legge il "postino" prima di mandarle
   const NTF = [['turni', 'Turni e faccende', 'Promemoria, cambi, richiami'], ['spesa', 'Spesa', 'Cosa manca, chi è al super'], ['bacheca', 'Bacheca', 'Messaggi, eventi, sondaggi, ospiti'], ['chat', 'Chat private', 'Chi ti scrive in privato'], ['bollette', 'Bollette', 'Quando arrivano e prima che scadano']];
@@ -3386,7 +3255,9 @@
     const sh = $('#sheet');
     if (sh.hidden) return;
     const st = sh.querySelector('.sto'), nt = sh.querySelector('.ntf');
+    const ev = sh.querySelector('.evs');
     const put = (el, html) => { if (el._h !== html) { el.outerHTML = html; const n = sh.querySelector('.' + el.className); if (n) n._h = html; } };
+    if (ev) { if (evLive((state.posts || {})[ev.dataset.id])) put(ev, evInner(ev.dataset.id)); else closeSheet(); }
     if (st) put(st, storicoInner());
     if (nt && !nt.contains(document.activeElement?.closest?.('input'))) put(nt, ntfInner());
   }
@@ -3415,17 +3286,15 @@
   // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
   // ---------- Novità: compare una volta dopo un aggiornamento ----------
   // Per un nuovo giro di novità: alza NEWS_VER e cambia la lista.
-  const NEWS_VER = 2;
+  const NEWS_VER = 3;
   const LS_NEWS = 'casaDemk.newsSeen';
   const NEWS = [
-    ['spugna', 'nw-green', 'Chiedi a tutti', 'Puliamo la cucina? Le scale? Lo chiedi dal "+" e vedi chi ci sta.', 'insieme'],
-    ['calendario', 'nw-green', 'Turni anche senza internet', 'L\'app si apre lo stesso: vedi i turni, gli orari del Sirio, il wifi e i numeri utili.', 'turni'],
-    ['tram', 'nw-red', 'Sirio: tutte le fermate', 'Scegli da dove parti. L\'app sa anche quando è festa e non passa.', 'sirio'],
-    ['check', 'nw-blue', 'Tasto Annulla', 'Hai toccato per sbaglio? Per 5 secondi puoi tornare indietro.', ''],
-    ['swap', 'nw-red', 'Faccende che si ripetono', 'Carta, umido, filtro: a turno, con un promemoria. Le trovi in Turni.', 'turni'],
-    ['fiamma', 'nw-orange', 'Bollette nei Conti', 'Un avviso quando arrivano e prima che scadano. Pagate, si dividono da sole.', 'info'],
-    ['cart', 'nw-purple', 'Storico dei conti', 'In Spesa tocca "Vedi tutti": spese e totale, mese per mese.', 'spesa'],
-    ['alert', 'nw-blue', 'Scegli le notifiche', 'Decidi cosa ricevere e quando stare in silenzio.', 'ntf']
+    ['check', 'nw-green', 'Preso con un tocco', 'Nella Lista tocca la riga ed è fatta. Il prezzo lo metti dopo, se vuoi.', 'spesa'],
+    ['cart', 'nw-purple', 'Lista e Conti separati', 'Debiti, bollette e movimenti ora stanno in Conti.', 'conti'],
+    ['camera', 'nw-orange', 'Scontrino allegato', 'In "Ho pagato io" puoi aggiungere la foto dello scontrino.', 'conti'],
+    ['alert', 'nw-blue', 'Aspettano te', 'In Home trovi insieme tutto quello a cui devi rispondere.', 'oggi'],
+    ['calendario', 'nw-green', 'Turni più chiari', 'Tocca un giorno e vedi chi pulisce. La tabella è sotto "Tutta la settimana".', 'turni'],
+    ['spugna', 'nw-red', 'Proponi a tutti', 'Una cena, una pulizia insieme o un voto: tutto dal "+".', 'proponi']
   ];
   function openNewsSheet() {
     localStorage.setItem(LS_NEWS, String(NEWS_VER));
@@ -3444,49 +3313,42 @@
     openNewsSheet();
   }
 
+  // back: dove porta la freccia, es. 'data-new="back"'
+  const backBtn = b => b ? `<button class="x-btn" ${b} type="button" aria-label="Indietro">${icon('left')}</button>` : '';
   function sheetHead(title, back) {
-    return `<div class="sheet-head">${back ? `<button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button>` : ''}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>`;
+    return `<div class="sheet-head">${backBtn(back)}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>`;
   }
-  const NEW_KINDS = { manca: ['cart', 'Manca'], post: ['chat', 'Scrivi'], evento: ['festa', 'Organizza'], cambio: ['swap', 'Cambio'] };
-  function newHead(kind, title) {
-    return `<div class="nh" data-kind="${kind}">
-      <div class="nh-tabs" role="tablist">${Object.entries(NEW_KINDS).map(([k, [ic, l]]) => `<button class="nh-tab nt-${{ manca: 'm', post: 'k', evento: 'd', cambio: 'e' }[k]} ${k === kind ? 'on' : ''}" data-new="${k}" type="button" role="tab" aria-selected="${k === kind}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>
-      <div class="nh-row"><button class="x-btn" data-new="back" type="button" aria-label="Indietro">${icon('left')}</button><h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
-    </div>`;
+  function newHead(kind, title, back = 'data-new="back"') {
+    return `<div class="nh" data-kind="${kind}"><div class="nh-row">${backBtn(back)}<h2 id="sheetTitle">${title}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div></div>`;
   }
   function openNewSheet() {
     $('#sheet').dataset.locked = '0';
     const n = openMisses().length;
-    const tile = (k, cls, ic, t, sub) => `<button class="nt ${cls}" data-new="${k}" type="button"><span class="nt-emo" aria-hidden="true">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`;
-    const cenaOggi = upcomingEvents().some(e => evtTheme(e.titolo)[0] === 'cena' && new Date(e.quando).toDateString() === new Date().toDateString());
     const todo = tasksOn(todayUtc()).filter(x => x.who === me() && !state.done[x.id]);
-    const myLav = lavatrici().find(p => p.author === me());
-    const subToday = todo.length ? `Oggi tocca a te: <b>${todo.map(x => KINDS[x.kind].label.toLowerCase()).join(' e ')}</b>`
-      : myLav ? `La tua lavatrice ${Date.now() >= myLav.fine ? 'è finita: da stendere' : `finisce alle ${hm(myLav.fine)}`}`
-      : 'Oggi niente turni per te';
-    const q = (attr, ic, t, cls = '') => `<button class="ntq ${cls}" ${attr} type="button"><span aria-hidden="true">${icon(ic)}</span>${t}</button>`;
-    const quick = [
-      todo[0] ? q(`data-done="${todo[0].id}"`, 'check', `Ho fatto: ${KINDS[todo[0].kind].label.toLowerCase()}`, 'ntq-hot') : '',
-      cenaOggi ? '' : q('data-quickcena="1"', 'cena', 'Cena stasera?'),
-      q('data-poll="1"', 'grafico', 'Sondaggio'),
-      q('data-ospiti="1"', 'utenti', 'Ho ospiti'),
-      q('data-miss="Carta igienica"', 'carta', 'Manca la carta'),
-      q('data-menu="away"', 'valigia', 'Fuori casa')
-    ].filter(Boolean).slice(0, 6);
-    openSheet(`<div class="new-head"><div><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><p class="nh-sub">${subToday}</p></div><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
-      <div class="nt-grid">
-        ${tile('manca', 'nt-m', 'cart', 'Manca qualcosa', n ? `${n} già in lista` : 'Carta, olio, Scottex…')}
-        ${tile('post', 'nt-k', 'chat', 'Scrivi alla casa', 'Un avviso in Bacheca')}
-        ${tile('evento', 'nt-d', 'festa', 'Organizza', 'Cena, film, festa')}
-        ${tile('cambio', 'nt-e', 'swap', 'Cambio turno', 'Qualcuno pulisce per te')}
-      </div>
+    const myLav = lavatrici().find(p => p.author === me()), atShop = liveSuper().some(p => p.author === me());
+    const tile = (attr, cls, ic, t, sub) => `<button class="nb ${cls}" ${attr} type="button"><span class="nb-ic">${icon(ic)}</span><span class="nb-t"><b>${t}</b><small>${sub}</small></span></button>`;
+    openSheet(`<div class="new-head"><div><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2></div><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
       <div class="nt-big2">
-        <button class="nb nb-ins" data-insieme="1" type="button"><span class="nb-ic">${icon('spugna')}</span><span class="nb-t"><b>Chiedi a tutti</b><small>Puliamo la cucina, le scale…</small></span></button>
-        <button class="nb nb-lav ${myLav ? 'is-on' : ''}" data-lav="open" type="button"><span class="nb-ic">${icon('bolle')}</span><span class="nb-t"><b>Lavatrice</b><small>${myLav ? (Date.now() >= myLav.fine ? 'Finita: da stendere' : `Finisce alle ${hm(myLav.fine)}`) : lavatrici().length ? 'Occupata da ' + nick(lavatrici()[0].author) : 'Avviala e avvisa quando finisce'}</small></span></button>
-        <button class="nb nb-super ${liveSuper().some(p => p.author === me()) ? 'is-on' : ''}" data-super="1" type="button"><span class="nb-ic">${icon('cart')}</span><span class="nb-t"><b>Sono al super</b><small>${liveSuper().some(p => p.author === me()) ? 'Gli altri lo sanno' : n ? `${n === 1 ? 'Manca 1 cosa' : `Mancano ${n} cose`}: avvisa la casa` : 'Avvisa la casa: serve qualcosa?'}</small></span></button>
-      </div>
-      <p class="nt-label">Al volo</p>
-      <div class="nt-quick">${quick.join('')}</div>`);
+        ${todo[0] ? tile(`data-done="${todo[0].id}"`, 'nb-wide nb-done', 'check', `Ho fatto: ${KINDS[todo[0].kind].label.toLowerCase()}`, 'Il tuo turno di oggi') : ''}
+        ${tile('data-new="manca"', 'nb-manca', 'carta', 'Manca qualcosa', n ? `${n} già in lista` : 'Carta, olio, Scottex…')}
+        ${tile('data-new="post"', 'nb-post', 'chat', 'Scrivi alla casa', 'Un avviso in Bacheca')}
+        ${tile('data-lav="open"', `nb-lav ${myLav ? 'is-on' : ''}`, 'bolle', 'Lavatrice', myLav ? (Date.now() >= myLav.fine ? 'Finita: da stendere' : `Finisce alle ${hm(myLav.fine)}`) : lavatrici().length ? 'Occupata da ' + nick(lavatrici()[0].author) : 'Ti avviso quando finisce')}
+        ${tile('data-super="1"', `nb-super ${atShop ? 'is-on' : ''}`, 'cart', 'Sono al super', atShop ? 'Gli altri lo sanno' : 'Serve qualcosa?')}
+        ${tile('data-plus="proponi"', 'nb-prop', 'festa', 'Proponi a tutti', 'Cena, pulizia, voto')}
+        ${tile('data-plus="fuori"', 'nb-fuori', 'valigia', 'Ospiti o fuori', 'Avvisa la casa')}
+      </div>`);
+  }
+  // secondo passo del "+": poche righe tra cui scegliere
+  function openPlusList(k) {
+    $('#sheet').dataset.locked = '0';
+    const row = (attr, ic, t, sub) => `<button class="pm-row" ${attr} type="button"><span class="pm-ic">${icon(ic)}</span><span><b>${t}</b><small>${sub}</small></span></button>`;
+    openSheet(k === 'proponi' ? `${sheetHead('Proponi a tutti', 'data-new="back"')}<div class="pm-list">
+        ${row('data-new="evento"', 'festa', 'Una cena o un evento', 'Cena, film, festa, partita')}
+        ${row('data-insieme="1"', 'spugna', 'Una pulizia insieme', 'La cucina, le scale, il frigo')}
+        ${row('data-poll="1"', 'grafico', 'Un sondaggio', 'Pizza o sushi?')}</div>`
+      : `${sheetHead('Avvisa la casa', 'data-new="back"')}<div class="pm-list">
+        ${row('data-ospiti="1"', 'utenti', 'Ho ospiti', 'A cena, a dormire, per il weekend')}
+        ${row('data-menu="away"', 'valigia', 'Sono fuori casa', 'I tuoi turni cercano un cambio')}</div>`);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   const POST_IDEAS = ['È arrivato un pacco', 'Chi ha visto le chiavi?', 'Stasera torno tardi', 'Qualcuno a casa alle 18?', 'Grazie a tutti!'];
@@ -3503,10 +3365,6 @@
     const others = IDS.filter(p => p !== me());
     const [pq, po] = mode === 'poll' ? pollFrom(prefill) : ['', []];
     const opts = [...po, '', ''].slice(0, Math.max(2, po.length));
-    const seg = `<div class="seg" role="tablist">
-        <button class="seg-b ${mode === 'msg' ? 'on' : ''}" data-postmode="msg" type="button" role="tab" aria-selected="${mode === 'msg'}">${icon('chat')}Messaggio</button>
-        <button class="seg-b ${mode === 'poll' ? 'on' : ''}" data-postmode="poll" type="button" role="tab" aria-selected="${mode === 'poll'}">${icon('grafico')}Sondaggio</button>
-      </div>`;
     const body = mode === 'poll'
       ? `<form class="sheet-form" data-form="poll">
           <div class="chips">${POLL_PRESETS.map(([t], k) => `<button class="chip" data-pollpreset="${k}" type="button">${esc(t)}</button>`).join('')}</div>
@@ -3525,7 +3383,7 @@
           <p class="field-help"><span data-count>${prefill.length}</span>/500 · lo vedono tutti in Bacheca</p>
           <button class="btn btn-block" type="submit">${icon('send')}Pubblica</button>
         </form>`;
-    openSheet(`${newHead('post', mode === 'poll' ? 'Fai un sondaggio' : 'Scrivi alla casa')}${seg}${body}`);
+    openSheet(`${mode === 'poll' ? newHead('post', 'Fai un sondaggio', 'data-plus="proponi"') : newHead('post', 'Scrivi alla casa')}${body}`);
     setTimeout(() => { const f = $('#sheet [name="q"]') || $('#sheet textarea'); if (f && !f.value) f.focus(); else updateSmart($('#sheet textarea')); }, 350);
   }
   // ---------- menzioni e suggerimenti mentre scrivi ----------
@@ -3586,12 +3444,12 @@
       tasksOn(t0 + i * DAY).filter(x => x.who === me() && !state.done[x.id]).forEach(x => list.push(x));
     }
     if (!list.length) {
-      openSheet(`${newHead('cambio', 'Cambio turno')}
+      openSheet(`${newHead('cambio', 'Cambio turno', '')}
         <div class="card empty">${icon('check', 'ic-xl')}<p>Non hai turni nelle prossime tre settimane.</p></div>`);
       return;
     }
     const first = pre && list.find(x => x.id === pre && !pendingSwap(x.id)) ? pre : '';
-    openSheet(`${newHead('cambio', 'Cambio turno')}
+    openSheet(`${newHead('cambio', 'Cambio turno', '')}
       <form class="sheet-form swap-form wz" data-form="swap" data-step="0">
         <div class="wz-step" data-need="turno">
           <p class="wz-q">Quale turno vuoi cambiare?</p>
@@ -3818,9 +3676,9 @@
   const hold = e => { e.preventDefault(); e.stopImmediatePropagation(); waitToast(); };
   document.addEventListener('submit', e => { if ((!ready || lim) && !['login', 'pass'].includes(e.target.dataset.form)) hold(e); }, true);
   // senza rete si può solo guardare: turni, Sirio, info casa, tema
-  const LIM_OK = '[data-go], [data-week], [data-sel], [data-sirio], [data-close], #meChip, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="regole"], [data-menu="news"]';
+  const LIM_OK = '[data-go], [data-week], [data-sel], [data-tgrid], [data-sirio], [data-close], #meChip, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="news"]';
   document.addEventListener('click', e => { const b = lim && e.target.closest('button'); if (b && !b.closest('#gate') && !b.matches(LIM_OK)) hold(e); }, true);
-  document.addEventListener('click', e => { if (!ready && !lim && e.target.closest('#plusBtn, [data-new], [data-pickphoto], [data-super], [data-insieme], [data-lav], [data-newsgo], [data-poll], [data-smartmiss], [data-menu="away"], [data-menu="gestione"]')) hold(e); }, true);
+  document.addEventListener('click', e => { if (!ready && !lim && e.target.closest('#plusBtn, [data-new], [data-pickphoto], [data-super], [data-plus], [data-insieme], [data-lav], [data-newsgo], [data-poll], [data-smartmiss], [data-menu="away"], [data-menu="gestione"]')) hold(e); }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) { if (e.target.id === 'backdrop') closeSheet(); return; }
@@ -3828,7 +3686,11 @@
 
     if (d.undo) { const fn = undoFn; undoFn = null; $('#toast').classList.remove('show'); if (fn) fn(); return; }
     if (d.netretry) return retryNet(b);
-    if (d.go) return go(d.go, d.day ? Number(d.day) : undefined);
+    if (d.go) {
+      go(d.go, d.day ? Number(d.day) : undefined);
+      if (d.post) document.getElementById('post-' + d.post)?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (d.sirio) return openSirioSheet(d.sirio, d.st);
     if (d.gsir) { if (isManager(me())) openSirioDaySheet(d.gsir); return; }
     if (d.gsirdel) {
@@ -3838,6 +3700,8 @@
       return;
     }
     if (d.storico) return openStorico();
+    if (d.evopen) return openEvSheet(d.evopen);
+    if (d.plus) return openPlusList(d.plus);
     if (d.insieme) return openInsSheet();
     if (d.insdone || d.insundo) {
       const id = d.insdone || d.insundo, p = state.posts[id];
@@ -3880,19 +3744,11 @@
       const g = d.newsgo;
       if (g === 'sirio') return openSirioSheet();
       if (g === 'ntf') return openNtf();
-      if (g === 'insieme') return openInsSheet();
+      if (g === 'proponi') return openPlusList('proponi');
       if (g === 'lav') return openLavSheet();
       if (g === 'super') return openSuperSheet();
       closeSheet();
       return go(g);
-    }
-    if (d.herowho) {
-      const open = localStorage.getItem(LS_WHO) === '0';
-      localStorage.setItem(LS_WHO, open ? '1' : '0');
-      const box = b.closest('.hero-whobox');
-      box.classList.toggle('open', open);
-      b.setAttribute('aria-expanded', open);
-      return;
     }
     if (d.gtab === 'info') return go('info');
     if ('gtab' in d) { gTab = d.gtab || null; window.scrollTo({ top: 0 }); return render(); }
@@ -3955,11 +3811,13 @@
       toast(`Ho ricordato a ${nick(task.who)}`, 'alert');
       return;
     }
-    if (d.pay === 'new') return openPaySheet('');
-    if (d.receipt) return rcIn.click();
-    if (d.rctog) { const x = rcItems[d.rctog]; if (x) { x.on = !x.on; b.closest('.rc-row').classList.toggle('on', x.on); b.setAttribute('aria-pressed', x.on); $('#rcSum').textContent = euro(rcSum()); $('#rcEach').textContent = euro(rcSum() / IDS.length) + ' a testa'; } return; }
-    if (d.rcall) { rcItems.forEach(x => { x.on = d.rcall === '1'; }); return renderReceipt(); }
-    if (d.rcadd) { rcItems.push({ n: '', c: 0, on: true }); renderReceipt(); setTimeout(() => { const l = document.querySelectorAll('#sheet .rc-n'); l[l.length - 1]?.focus(); }, 50); return; }
+    if (d.pay === 'new') return openPaySheet();
+    if (d.pay === 'took') return openPaySheet(tookList().map(p => p.id));
+    if (d.tookx) { justTook = []; return render(); }
+    if (d.payfoto) { if (d.payfoto === 'del') { payFoto = null; return drawPayFoto(); } return payIn.click(); }
+    if (d.scontrino) return openScontrino(d.scontrino);
+    if (d.sptab) { spTab = d.sptab; lastScreen = null; render(); window.scrollTo({ top: 0 }); return; }
+    if (d.billold) { billsOpen = !billsOpen; return render(); }
     if (d.super) {
       if (liveSuper().some(p => p.author === me())) { if (b.closest('#sheet')) closeSheet(); return go('spesa'); }
       return openSuperSheet();
@@ -4024,7 +3882,11 @@
         return billUnpay(d.delpay.slice(4));
       }
       const old = copyOf(x);
-      setPath(`pays/${d.delpay}`, null).then(() => toast(x.type === 'saldo' ? 'Pagamento annullato' : 'Spesa tolta', 'trash', 'ok', putBack(`pays/${d.delpay}`, old))).catch(() => {});
+      setPath(`pays/${d.delpay}`, null).then(() => {
+        // lo scontrino si cancella davvero solo quando non si può più annullare
+        const drop = x.foto && (x.addedBy || x.by) === me() && setTimeout(() => setPath(`foto/${x.foto}`, null, true).catch(() => {}), 5500);
+        toast(x.type === 'saldo' ? 'Pagamento annullato' : 'Spesa tolta', 'trash', 'ok', () => { clearTimeout(drop); putBack(`pays/${d.delpay}`, old)(); });
+      }).catch(() => {});
       return;
     }
     if (d.settle) {
@@ -4045,7 +3907,8 @@
       toast('Bentornato!', 'check');
       return;
     }
-    if (d.sel) { daySel = Number(d.sel); return render(); }
+    if (d.sel) { daySel = Number(d.sel); render(); if (b.closest('.grid')) window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); return; }
+    if (d.tgrid) { localStorage.setItem(LS_GRID, localStorage.getItem(LS_GRID) === '1' ? '0' : '1'); return render(); }
     if (b.id === 'plusBtn') { if (!calm()) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } return openNewSheet(); }
     if (d.tap) return openTap(b, d.tap);
     if (d.new === 'manca') return openMissSheet();
@@ -4065,7 +3928,7 @@
       const q = new Date(); q.setHours(20, 30, 0, 0);
       // se le 20:30 sono già passate: la prossima mezz'ora, almeno fra 20 minuti
       if (q.getTime() < now.getTime() + 20 * 60000) q.setTime(Math.ceil((now.getTime() + 20 * 60000) / 1800000) * 1800000);
-      if (q.toDateString() !== now.toDateString()) { closeSheet(); toast('È un po\' tardi per la cena: proponila per domani da Organizza', 'clock', 'info'); return; }
+      if (q.toDateString() !== now.toDateString()) { closeSheet(); toast('È un po\' tardi per la cena: proponila per domani', 'clock', 'info'); return; }
       const dup = upcomingEvents().find(e => evtTheme(e.titolo)[0] === 'cena' && new Date(e.quando).toDateString() === q.toDateString());
       if (dup) { closeSheet(); go('oggi'); toast('C\'è già una cena stasera', 'alert'); return; }
       setPath(`posts/${uid()}`, { type: 'evento', titolo: 'Cena stasera', quando: q.getTime(), tuttoIlGiorno: false, going: { [me()]: true }, author: me(), at: Date.now() });
@@ -4083,7 +3946,7 @@
     }
     if (d.new === 'back') return openNewSheet();
     if (d.new === 'post') return openPostSheet();
-    if (d.postmode) { const t = $('#sheet textarea'); return openPostSheet(d.postmode, d.postmode === 'poll' && t ? t.value : ''); }
+
     if (d.poll) {
       const txt = d.poll === '1' ? '' : d.poll;
       if (b.closest('#dock')) { const t = $('#dock textarea'); if (t) { t.value = ''; t.style.height = ''; } const sb = $('#dock [data-smart]'); sb.innerHTML = ''; sb.classList.remove('on'); $('#dock').classList.remove('has-text'); }
@@ -4141,9 +4004,10 @@
       if (a === 'away') return openAwaySheet();
       if (a === 'news') return openNewsSheet();
       if (a === 'pass') return openPassSheet();
+      if (a === 'account') return openAccount();
+      if (a === 'profile') return openProfile();
       closeSheet();
       if (a === 'who') return openGate('who');
-      if (a === 'regole') return go('turni');
       if (a === 'gestione') { gDraft = null; gTab = null; return go('gestione'); }
       if (a === 'info') return go('info');
       if (a === 'logout') return logout();
@@ -4257,18 +4121,8 @@
       return;
     }
     if (d.wz) { const f = b.closest('form'); return wzGo(f, Number(f.dataset.step || 0) + (d.wz === 'next' ? 1 : -1)); }
-    if (d.tkall) {
-      const boxes = [...b.closest('form').querySelectorAll('input[name="it"]')];
-      const all = boxes.every(x => x.checked);
-      boxes.forEach(x => { x.checked = !all; });
-      b.textContent = all ? 'Tutto' : 'Nessuno';
-      return updateTake();
-    }
     if (d.solve) {
-      if (d.solve === '*') return openMisses().length ? openTakeSheet('*') : null;
-      const p = state.posts[d.solve];
-      if (!p || p.solvedBy) return render();
-      return openTakeSheet(d.solve);
+      return takeItems(d.solve === '*' ? openMisses().map(m => m.id) : [d.solve]);
     }
     if (d.replies) {
       if (openReplies.has(d.replies)) openReplies.delete(d.replies); else openReplies.add(d.replies);
@@ -4293,7 +4147,6 @@
     }
     if (d.moretext) { openTexts.add(d.moretext); render(); return; }
     if (d.pick) { pickFor = pickFor === d.pick ? null : d.pick; render(); return; }
-    if (d.filter) { feedFilter = d.filter; pickFor = null; render(); window.scrollTo({ top: 0 }); return; }
     if (d.emopick) return openEmojiSheet(d.emopick);
     if (d.whoreact) {
       const rs = (state.posts[d.whoreact] || {}).reacts || {};
@@ -4319,6 +4172,7 @@
       const twin = openMisses().find(m => m.item.toLowerCase() === p.item.toLowerCase());
       if (twin && p.author === me()) setPath(`posts/${d.unsolve}`, null);
       else setPath(`posts/${d.unsolve}/solvedAt`, null).then(() => setPath(`posts/${d.unsolve}/solvedBy`, null)).then(() => p.markedBy ? setPath(`posts/${d.unsolve}/markedBy`, null) : null).catch(() => {});
+      justTook = justTook.filter(x => x !== d.unsolve);
       toast(`${p.item}: di nuovo da comprare`, 'cart');
       return;
     }
@@ -4396,34 +4250,6 @@
       setPath(`posts/${uid()}`, { type: 'cambio', taskId: task.id, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), author: me(), at: Date.now(), ...(to ? { to } : {}), ...(nota ? { nota } : {}) })
         .then(() => toast(to ? `Ho chiesto a ${nick(to)}` : 'Richiesta mandata a tutti', 'swap')).catch(() => {});
       closeSheet();
-      return;
-    }
-    if (f.dataset.form === 'take') {
-      const ids = [...f.querySelectorAll('input[name="it"]:checked')].map(x => x.value).filter(id => state.posts[id] && !state.posts[id].solvedBy);
-      const who = (f.querySelector('input[name="who"]:checked') || {}).value || me();
-      const hasAmount = String(f.amount.value).trim() !== '';
-      const cents = hasAmount ? parseCents(f.amount.value) : 0;
-      const errBox = f.querySelector('.wz-err');
-      if (!ids.length) { errBox.textContent = 'Scegli almeno una cosa'; return wzGo(f, 0); }
-      if (hasAmount && !(cents > 0 && cents <= 100000)) { errBox.textContent = 'Scrivi una cifra, es. 4,50'; f.amount.focus(); return; }
-      const names = ids.map(id => state.posts[id].item);
-      closeSheet();
-      ids.forEach(id => {
-        const first = who !== me() ? setPath(`posts/${id}/markedBy`, me()) : Promise.resolve();
-        first.then(() => setPath(`posts/${id}/solvedBy`, who))
-          .then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
-          .catch(() => { if (who !== me()) setPath(`posts/${id}/markedBy`, null).catch(() => {}); render(); });
-      });
-      const payId = cents ? uid() : '';
-      const undo = () => {
-        ids.forEach(id => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => who !== me() ? setPath(`posts/${id}/markedBy`, null) : null).catch(() => {}));
-        if (payId) setPath(`pays/${payId}`, null).catch(() => {});
-        toast('Di nuovo da comprare', 'cart');
-      };
-      if (cents) setPath(`pays/${payId}`, { type: 'spesa', tra: [...IDS], by: who, amount: cents, what: names.join(', ').slice(0, 40), at: Date.now(), ...(who !== me() ? { addedBy: me() } : {}) }).catch(() => {});
-      const what = names.length === 1 ? names[0].toLowerCase() : `${names.length} cose`;
-      if (!calm()) { celebrateTake(names, who, cents); return toast(names.length === 1 ? 'Segnato' : `Segnate ${names.length} cose`, 'cart', 'ok', undo); }
-      toast(who === me() ? (cents ? `Grazie! ${euro(cents)}, ${euro(cents / IDS.length)} a testa` : `Grazie per ${what}`) : `Segnato: ${what} l'ha preso ${nick(who)}${cents ? `, ${euro(cents)}` : ''}`, 'cart', 'ok', undo);
       return;
     }
     if (/^i(casa|num|forn|con|bill)$/.test(f.dataset.form)) {
@@ -4529,26 +4355,27 @@
       closeSheet();
       return;
     }
-    if (f.dataset.form === 'receipt') {
-      const sel = rcItems.filter(x => x.on && x.c > 0);
-      const cents = sel.reduce((n, x) => n + x.c, 0);
-      if (!(cents > 0)) { $('#rcErr').textContent = 'Scegli almeno un prodotto con il prezzo'; return; }
-      if (cents > 100000) { $('#rcErr').textContent = 'Il totale sembra troppo alto: controlla i prezzi'; return; }
-      const names = sel.map(x => x.n.trim()).filter(Boolean);
-      const newPay = `pays/${uid()}`;
-      setPath(newPay, { type: 'spesa', tra: [...IDS], by: me(), amount: cents, what: (names.length ? 'Scontrino: ' + names.join(', ') : 'Scontrino').slice(0, 40), items: sel.slice(0, 60).map(x => ({ n: x.n.trim().slice(0, 40) || 'Prodotto', c: x.c })), at: Date.now() });
-      closeSheet();
-      rcItems = [];
-      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart', 'ok', () => setPath(newPay, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}));
-      return;
-    }
     if (f.dataset.form === 'pay') {
-      const cents = parseCents(f.amount.value);
-      if (!(cents > 0) || cents > 100000) { $('#payErr').textContent = 'Scrivi una cifra, es. 4,50'; return; }
-      const newPay = `pays/${uid()}`;
-      setPath(newPay, { type: 'spesa', tra: [...IDS], by: me(), amount: cents, what: f.what.value.trim().slice(0, 40) || 'Spesa', at: Date.now() });
+      const cents = parseCents(f.amount.value), typed = f.amount.value.trim(), who = (f.querySelector('[name="chi"]:checked') || {}).value || me();
+      const ids = (f.dataset.ids || '').split(',').filter(id => id && (state.posts[id] || {}).solvedBy === me());
+      const move = ids.length && who !== me(); // le ha prese un altro: passano a lui
+      if (typed || !move ? !(cents > 0) || cents > 100000 : false) { $('#payErr').textContent = cents > 100000 ? 'Al massimo 1.000 € per volta' : 'Scrivi una cifra, es. 4,50'; f.amount.focus(); return; }
+      const what = f.what.value.trim().slice(0, 40) || 'Spesa', foto = payFoto, pid = uid(), at = Date.now();
+      payFoto = null;
+      justTook = justTook.filter(x => !ids.includes(x));
       closeSheet();
-      toast(`Segnato: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart', 'ok', () => setPath(newPay, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}));
+      if (move) ids.forEach(id => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => setPath(`posts/${id}/markedBy`, me())).then(() => setPath(`posts/${id}/solvedBy`, who)).then(() => setPath(`posts/${id}/solvedAt`, at)).catch(() => {}));
+      if (!(cents > 0)) { render(); toast(`Segnato: le ha prese ${nick(who)}`, 'check'); return; }
+      if (foto) toast('Salvo lo scontrino…', 'camera', 'info');
+      let fid = '';
+      Promise.resolve(foto).then(data => {
+        if (!data) return;
+        const id = uid();
+        return setPath(`foto/${id}`, { by: me(), at, scope: 'casa', data }, true).then(() => { photoCache[id] = data; fid = id; });
+      }).catch(() => 'senza').then(ko => setPath(`pays/${pid}`, { type: 'spesa', tra: [...IDS], by: who, amount: cents, what, at, ...(fid ? { foto: fid } : {}), ...(who !== me() ? { addedBy: me() } : {}) }).then(() => {
+        render();
+        toast(`${ko ? 'Foto non salvata, cifra sì' : 'Segnato'}: ${euro(cents)}, ${euro(cents / IDS.length)} a testa`, 'cart', 'ok', () => { setPath(`pays/${pid}`, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
+      })).catch(() => {});
       return;
     }
     if (f.dataset.form === 'insieme') {
