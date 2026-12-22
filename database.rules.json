@@ -68,8 +68,8 @@
       },
       "away": {
         "$u": {
-          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
-          ".validate": "!newData.exists() || (newData.child('from').isNumber() && newData.child('to').isNumber() && newData.child('to').val() >= newData.child('from').val())"
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && (!newData.exists() || newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || (!newData.child('by').exists() && $u === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))",
+          ".validate": "!newData.exists() || (newData.child('from').isNumber() && newData.child('to').isNumber() && newData.child('to').val() >= newData.child('from').val() && $u.matches(/^[a-z0-9_-]{1,24}$/) && (!newData.child('daOra').exists() || newData.child('daOra').val().matches(/^[0-2][0-9]:[0-5][0-9]$/)) && (!newData.child('aOra').exists() || newData.child('aOra').val().matches(/^[0-2][0-9]:[0-5][0-9]$/)))"
         }
       },
       "tonight": {
@@ -82,8 +82,12 @@
       },
       "pays": {
         "$id": {
-          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && root.child('casa/config/people').child(newData.child('by').val()).exists() && (newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || newData.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) || (data.exists() && !newData.exists() && (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())))",
-          ".validate": "!newData.exists() || (newData.child('amount').isNumber() && newData.child('amount').val() > 0 && newData.child('amount').val() <= 100000)"
+          ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && ((!data.exists() && root.child('casa/config/people').child(newData.child('by').val()).exists() && (newData.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || newData.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val())) || (data.exists() && !newData.exists() && !data.child('ok').exists() && (data.child('by').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || data.child('addedBy').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val() || (data.child('attesa').val() === true && data.child('to').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()))))",
+          ".validate": "!newData.exists() || (newData.child('amount').isNumber() && newData.child('amount').val() > 0 && newData.child('amount').val() <= 100000 && (data.exists() || !newData.child('ok').exists()))",
+          "ok": {
+            ".write": "auth != null && auth.token.email.endsWith('@demk.house') && root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).exists() && data.parent().child('attesa').val() === true && data.parent().child('to').val() === root.child('casa/config/logins').child(auth.token.email.replace('@demk.house', '')).val()",
+            ".validate": "newData.isNumber()"
+          }
         }
       },
       "prefs": {
