@@ -6046,3 +6046,18 @@ form:has([name="chi"][value="*"]:checked) .px-nota { display: block; }
 #sheet .px .px-tutti span { font: 600 16px/1 var(--fd); }
 #sheet .px .px-tutti:has(input:checked) { background: var(--t); color: #fff; box-shadow: 0 4px 0 var(--td); }
 #sheet .px .px-tutti:has(input:checked) :is(.ic, span) { color: #fff; }
+
+/* ---------- affitto: chi ha pagato; cose prese spesso; cerca ---------- */
+.fq { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin: 2px 0 12px; padding: 12px; border-radius: 16px; background: rgba(127, 127, 127, .12); }
+.fq .now-t { flex: 1; min-width: 96px; } .fq .now-t b { font: 600 16px/1.15 var(--fd); } .fq .now-t small { white-space: normal; }
+.fq-a { display: flex; gap: 5px; } .fq-a i { position: relative; font-style: normal; } .fq-a .av { width: 30px; height: 30px; border-radius: 10px; font-size: 14px; } .fq-a i:not(.on) .av { opacity: .38; }
+.fq-a u { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 6px; background: #2b8000; color: #fff; } .fq-a u .ic { width: 11px; height: 11px; }
+.fq .act { flex: 1 0 116px; justify-content: center; }
+.sf-l { display: flex; flex-wrap: wrap; gap: 9px; }
+.sf-b { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px 8px 11px; border: 0; border-radius: 14px; background: rgba(138, 75, 224, .13); box-shadow: 0 3px 0 rgba(138, 75, 224, .3); color: var(--text); font: 600 14px/1.15 var(--fd); }
+.sf-b .ic { width: 20px; height: 20px; color: #8a4be0; } :root[data-theme="night"] .sf-b .ic { color: #c5a2ff; }
+.sf-b:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(138, 75, 224, .3); }
+.st-q { position: relative; display: block; margin: 14px 0 4px; } .st-q > .ic { position: absolute; z-index: 1; left: 15px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+#sheet .st-q .input { width: 100%; min-height: 50px; padding-left: 45px; }
+.fq .act-si { background: #2b8000 !important; color: #fff !important; box-shadow: 0 4px 0 #1e5c00 !important; border: 0; } .fq .act-si span { color: #fff !important; }
+.fq-a { flex-wrap: wrap; max-width: 170px; }

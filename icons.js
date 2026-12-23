@@ -15,6 +15,7 @@ window.ICONS = {
   x:       '<path d="M6 6l12 12M18 6 6 18"/>',
   left:    '<path d="M15 5l-7 7 7 7"/>',
   right:   '<path d="M9 5l7 7-7 7"/>',
+  cerca:   '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   swap:    '<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H16a4 4 0 0 1 4 4"/><path d="M17 20l3.5-3.5L17 13"/><path d="M20.5 16.5H8a4 4 0 0 1-4-4"/>',
   plus:    '<path d="M12 5v14M5 12h14"/>',
   trash:   '<path d="M4.5 7h15M10 3.5h4M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5"/>',

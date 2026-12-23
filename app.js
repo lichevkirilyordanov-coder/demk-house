@@ -659,7 +659,7 @@
   // quanto sposta un movimento tra me e p: più = mi deve, meno = devo io
   function effetto(x, p) {
     const id = me();
-    if (!x || !(x.amount > 0) || x.type === 'pari' || inAttesa(x)) return 0;
+    if (!x || !(x.amount > 0) || x.type === 'pari' || x.type === 'quota' || inAttesa(x)) return 0;
     if (x.type === 'saldo') return x.from === id && x.to === p ? x.amount : x.to === id && x.from === p ? -x.amount : 0;
     if (x.type === 'per') return x.by === id && x.for === p ? x.amount : x.for === id && x.by === p ? -x.amount : 0;
     return x.by === id ? quotaDi(x, p) : x.by === p ? -quotaDi(x, id) : 0;
@@ -1020,6 +1020,11 @@
     faccende().filter(f => f.due && f.who === id).forEach(f => alerts.push(`<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
         <div class="alert-body"><b>${esc(f.c.nome)}</b><small>${f.late ? `In ritardo di ${f.late === 1 ? '1 giorno' : `${f.late} giorni`}` : 'Oggi tocca a te'}</small></div>
         ${facBtn(f, 'act-primary')}</div>`));
+    // affitto e simili, ognuno il suo: da tre giorni prima finché non dico che ho pagato
+    fisse().forEach(x => { const q = fisQuote(x); if (!q || !q.io || q.mio || q.g - t > 3 * DAY) return; const n = (q.g - t) / DAY;
+      alerts.push(`<div class="alert al-ask alert-${n < 0 ? 'red' : 'yellow'}"><span class="alert-ic">${icon(fisIc(x.nome))}</span>
+        <button class="alert-body al-open" data-go="conti" type="button"><b>${esc(x.nome)}: ${euro(quotaDi(x, id))}</b><small>${n < 0 ? `Era per il ${fmt(q.g)}` : n === 0 ? 'È oggi' : n === 1 ? 'È domani' : `Tra ${n} giorni`}</small></button>
+        <button class="act act-si" data-quosi="${x.id}" type="button"><span>Ho pagato</span></button></div>`); });
     // soldi che qualcuno mi ha ricordato, e chi chiede di pareggiare
     const saldi = balances();
     Object.keys(saldi).forEach(p => { const k = contoCon(p); if (k.rich && k.rich.x.to === id && !attese().some(x => x.to === p || x.from === p)) alerts.push(`<button class="alert alert-yellow" data-contocon="${p}" type="button"><span class="alert-ic">${icon('swap')}</span>
@@ -2018,7 +2023,7 @@
   // Una cosa già dentro una spesa non si conta due volte.
   function buys() {
     const prese = posts().filter(p => p.type === 'manca' && p.item && p.solvedBy).map(p => ({ ...p, when: p.solvedAt || p.at })), usate = new Set();
-    const out = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.amount > 0 && x.type !== 'pari').map(x => {
+    const out = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.amount > 0 && x.type !== 'pari' && x.type !== 'quota').map(x => {
       if (x.type === 'saldo') return { k: 'saldo', who: x.from, at: x.at, x, items: [] };
       if (/^(bol|fis)_/.test(x.pid)) return { k: 'bolletta', who: x.by, at: x.at, x, items: [], eur: x.amount };
       const scritte = String(x.what || 'Spesa').split(',').map(y => y.trim()).filter(Boolean), cose = Object.values(x.cose || {});
@@ -2042,6 +2047,17 @@
   // in fondo alla Lista: cosa si è comprato nell'ultimo mese, chi e quando (senza prezzi: quelli sono nei Conti)
   let recAll = false;
   const giorniFa = at => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY); return n <= 0 ? 'oggi' : n === 1 ? 'ieri' : `${n} giorni fa`; };
+  function spessoHtml() {
+    const c = {}, gia = openMisses().map(m => m.item.toLowerCase());
+    buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 120 * DAY && !amiciDi(b.x).length && (!b.x || b.x.type === 'spesa')).forEach(b => new Set(b.items.map(i => i.trim())).forEach(i => {
+      const k = i.toLowerCase();
+      if (k.length < 3 || k.length > 24 || /^(spesa|cena)\b/.test(k)) return;
+      (c[k] = c[k] || { i: cap(i), n: 0 }).n++; // la lista parte dalle ultime: resta il nome scritto più di recente
+    }));
+    const l = Object.entries(c).filter(([k, x]) => x.n > 1 && !gia.includes(k)).map(([, x]) => x).sort((a, b) => b.n - a.n).slice(0, 6);
+    return l.length ? `<section class="conti sf"><div class="conti-head"><span class="sp-ttl"><b>Le prendete spesso</b></span><small>Tocca e va in lista</small></div>
+      <div class="sf-l">${l.map(x => `<button class="sf-b" data-miss="${esc(x.i)}" type="button">${icon(iconFor(x.i))}<span>${esc(x.i)}</span></button>`).join('')}</div></section>` : '';
+  }
   function recentiHtml() {
     const viste = new Set(), l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length).flatMap(b => b.items.map(i => ({ i, b })))
       .filter(({ i }) => !/^(spesa|cena)$/i.test(i)).filter(({ i }) => { const k = i.toLowerCase(); return viste.has(k) ? false : viste.add(k); }); // la stessa cosa conta una volta: l'ultima
@@ -2110,6 +2126,7 @@
       ${open.length ? `<div class="notepad"><h2 class="notepad-title">Da comprare${open.length > 1 ? `<button class="np-all" data-solve="*" type="button">${icon('check')}Ho preso tutto</button>` : ''}</h2>${open.map(missHtml).join('')}</div>` : `<div class="card empty">${icon('check', 'ic-xl')}<p>Non manca niente. Siete degli adulti responsabili.</p></div>`}
       ${tookHtml()}
       ${liveSuper().some(p => p.author === me()) ? '' : `<button class="sp-super" data-super="1" type="button">${icon('cart')}Sono al supermercato</button>`}
+      ${spessoHtml()}
       ${recentiHtml()}
     </div>`;
   }
@@ -2215,13 +2232,29 @@
   // ---------- spese fisse: ogni mese le segna da sole il "postino" (Cloudflare) ----------
   const fisse = () => ordered((state.config || {}).fisse).filter(x => x.nome && x.amount > 0 && x.da);
   const fisPross = x => { const c = { da: x.da, ogni: 1, unita: 'm' }, t = todayUtc(), n = facLast(c, t), oggi = n >= 0 && facOcc(c, n) === t && !Object.keys(state.pays || {}).some(k => k.startsWith(`fis_${x.id}_${keyOf(t).slice(0, 7)}`)); return facOcc(c, oggi ? n : n + 1); };
+  // ognuno paga il suo: di quale mese si parla (dieci giorni prima si passa al prossimo) e chi ha già pagato
+  function fisQuote(x) {
+    if (!x.ognuno) return null;
+    const c = { da: x.da, ogni: 1, unita: 'm' }, t = todayUtc(), n = facLast(c, t), dopo = facOcc(c, n + 1), g = n < 0 || dopo - t <= 10 * DAY ? dopo : facOcc(c, n);
+    if (g - t > 10 * DAY) return null; // la prima volta è ancora lontana
+    const chi = traDi(x).filter(p => IDS.includes(p) && quotaDi(x, p) > 0), k = p => `quo_${x.id}_${keyOf(g).slice(0, 7)}_${p}`, si = chi.filter(p => (state.pays || {})[k(p)]);
+    return { g, mese: MONTHS_LONG[new Date(g).getUTCMonth()], k: k(me()), io: chi.includes(me()), mio: si.includes(me()), si, no: chi.filter(p => !si.includes(p)) };
+  }
+  function fisQuoteHtml(x) {
+    const q = fisQuote(x);
+    if (!q) return '';
+    const no = q.no.filter(p => p !== me()), chi = q.no.includes(me()) ? ['tu', ...no.map(p => esc(nick(p)))] : no.map(p => esc(nick(p)));
+    return `<div class="fq"><span class="fq-a">${[...q.si, ...q.no].map(p => `<i class="${q.si.includes(p) ? 'on' : ''}">${av(p)}${q.si.includes(p) ? `<u>${icon('check')}</u>` : ''}</i>`).join('')}</span>
+      <span class="now-t"><b>${cap(q.mese)}</b><small>${chi.length ? `${chi.length === 1 && chi[0] === 'tu' ? 'Manca solo la tua' : `Da pagare: ${chi.length > 1 ? `${chi.slice(0, -1).join(', ')} e ${chi.at(-1)}` : chi[0]}`}` : 'Avete pagato tutti'}</small></span>
+      ${!q.io ? '' : q.mio ? `<button class="act act-nn" data-quono="${x.id}" type="button"><span>Annulla</span></button>` : `<button class="act act-si" data-quosi="${x.id}" type="button"><span>Ho pagato</span></button>`}</div>`;
+  }
   function fisseHtml() {
     const l = fisse(), mgr = !lim && isManager(me());
     if (!l.length && !mgr) return '';
     return `<section class="conti bl" id="fisse">
       <div class="conti-head"><span class="sp-ttl"><b>Ogni mese</b><small>${l.length ? 'Ci penso io a ricordarle' : 'Affitto, fibra, abbonamenti'}</small></span>${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
       ${l.map(x => { const q = quotaDi(x, me()), tag = mgr ? 'button' : 'div';
-        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, ${x.ognuno ? 'ognuno paga il suo' : `paga ${x.by === me() ? 'tu' : esc(nick(x.by))}`}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}></div>`; }).join('')}
+        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, ${x.ognuno ? 'ognuno paga il suo' : `paga ${x.by === me() ? 'tu' : esc(nick(x.by))}`}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}>${fisQuoteHtml(x)}</div>`; }).join('')}
     </section>`;
   }
   const FISSE = [['Affitto', 'casa'], ['Fibra', 'wifi'], ['Luce e gas', 'lampadina'], ['Pulizie', 'spugna'], ['Abbonamento', 'film'], ['', 'matita']];
@@ -2256,9 +2289,18 @@
   // le cose tra uno di casa e i suoi amici, senza altri coinquilini, le vede solo lui
   const vedo = b => b.k === 'saldo' ? b.x.from === me() || b.x.to === me() : !(b.x && amiciDi(b.x).length && traDi(b.x).length === 1) || [b.x.by, traDi(b.x)[0]].includes(me());
   // tutto quello che si è comprato e pagato, mese per mese; si può guardare una persona sola
-  let stWho = '', stOpen = new Set();
-  function storicoInner() {
+  let stWho = '', stOpen = new Set(), stQ = '';
+  const piatto = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  function cercaHtml(all) {
+    const q = piatto(stQ), l = all.filter(b => (!stWho || b.who === stWho) && piatto([b.x && b.x.what, ...b.items].join(' ')).includes(q));
+    if (!l.length) return `<p class="conti-ok">Niente con "${esc(stQ.trim())}"</p>`;
+    return `<section class="st-month"><div class="st-head"><b>${l.length === 1 ? 'Una volta' : `${l.length} volte`}</b><span><small>L'ultima ${giorniFa(l[0].at)}</small></span></div>${l.slice(0, 40).map(buyRow).join('')}</section>`;
+  }
+  document.addEventListener('input', e => { if (e.target.id !== 'stQ') return; stQ = e.target.value; const b = $('#sheet .sto-r'); if (b) b.innerHTML = storicoCorpo(); });
+  document.addEventListener('keydown', e => { if (e.target.id === 'stQ' && e.key === 'Enter') e.target.blur(); });
+  function storicoCorpo() {
     const all = buys().filter(vedo), mesi = [];
+    if (piatto(stQ).length > 1) return cercaHtml(all);
     all.forEach(b => {
       const d = new Date(b.at), k = `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
       let m = mesi.find(y => y.k === k);
@@ -2268,7 +2310,6 @@
       m.tot += b.eur;
       m.mia += quotaDi(b.x, me());
     });
-    const chi = [me(), ...Object.keys(PEOPLE).filter(p => p !== me() && (IDS.includes(p) || all.some(b => b.who === p)))];
     const cards = mesi.map(m => {
       const who = byWho(m.list), list = stWho ? m.list.filter(b => b.who === stWho) : m.list, mio = who.find(o => o.who === stWho), max = Math.max(1, ...who.map(o => o.items.length));
       if (!list.length) return '';
@@ -2277,11 +2318,17 @@
         ${stWho ? '' : `<div class="st-who"><p class="sp-kick">Chi ha comprato · ${nCose(n)}</p>${who.map(o => `<button class="stw p-${o.who}" data-stwho="${o.who}" type="button">${av(o.who)}<span class="stw-m"><span class="stw-t"><b>${chiE(o.who)}</b><span>${nCose(o.items.length)}${o.eur ? ` · ${euro(o.eur)}` : ''}</span></span><span class="stw-bar"><i style="width:${Math.round(o.items.length / max * 100)}%"></i></span></span></button>`).join('')}</div><p class="sp-kick st-k2">Tutti i movimenti</p>`}
         ${vis.map(buyRow).join('')}${list.length > vis.length ? `<button class="btn-text st-all" data-stopen="${m.k}" type="button">Altri ${list.length - vis.length}</button>` : ''}</section>`;
     }).join('');
-    return `<div class="sto"><div class="st-tabs" role="group" aria-label="Chi">${['', ...chi].map(p => `<button class="st-tab ${p ? `p-${p}` : ''} ${stWho === p ? 'on' : ''}" data-stwho="${p || '*'}" type="button" aria-pressed="${stWho === p}">${p ? `${av(p)}${chiE(p)}` : `<span class="av st-all-ic">${icon('casa')}</span>Tutti`}</button>`).join('')}</div>
-      ${cards || `<p class="conti-ok">${stWho ? 'Ancora nessun acquisto' : 'Ancora nessun movimento'}</p>`}
-      ${mesi.length && !stWho ? '<p class="g-hint">Il totale conta le spese divise in casa, non i rimborsi e le cose prese per una persona sola.</p>' : ''}</div>`;
+    return `${cards || `<p class="conti-ok">${stWho ? 'Ancora nessun acquisto' : 'Ancora nessun movimento'}</p>`}
+      ${mesi.length && !stWho ? '<p class="g-hint">Il totale conta le spese divise in casa, non i rimborsi e le cose prese per una persona sola.</p>' : ''}`;
   }
-  function openStorico(who = '') { stWho = PEOPLE[who] ? who : ''; stOpen = new Set(); $('#sheet').dataset.locked = '0'; openSheet(`${foglio('storico', 'Acquisti e conti')}${storicoInner()}`); }
+  function storicoInner() {
+    const all = buys().filter(vedo);
+    const chi = [me(), ...Object.keys(PEOPLE).filter(p => p !== me() && (IDS.includes(p) || all.some(b => b.who === p)))];
+    return `<div class="sto"><div class="st-tabs" role="group" aria-label="Chi">${['', ...chi].map(p => `<button class="st-tab ${p ? `p-${p}` : ''} ${stWho === p ? 'on' : ''}" data-stwho="${p || '*'}" type="button" aria-pressed="${stWho === p}">${p ? `${av(p)}${chiE(p)}` : `<span class="av st-all-ic">${icon('casa')}</span>Tutti`}</button>`).join('')}</div>
+      <label class="st-q">${icon('cerca')}<input class="input" id="stQ" type="search" maxlength="30" placeholder="Cerca, es. detersivo" autocomplete="off" enterkeyhint="search" aria-label="Cerca tra gli acquisti" value="${esc(stQ)}"></label>
+      <div class="sto-r">${storicoCorpo()}</div></div>`;
+  }
+  function openStorico(who = '') { stWho = PEOPLE[who] ? who : ''; stOpen = new Set(); stQ = ''; $('#sheet').dataset.locked = '0'; openSheet(`${foglio('storico', 'Acquisti e conti')}${storicoInner()}`); }
   // ---------- fogli a passi: una domanda per schermata ----------
   // <form class="wz"> con dentro .wz-step (data-need = cosa serve per andare avanti) e wzFoot()
   function wzFoot(n, goLabel, goCls = '') {
@@ -4457,7 +4504,7 @@
     if (hp) put(hp, homeInner());
     const cc = sh.querySelector('.cc');
     if (cc) put(cc, ccHtml(cc.dataset.p));
-    if (st) put(st, storicoInner());
+    if (st && document.activeElement?.id !== 'stQ') put(st, storicoInner());
     if (nt && !nt.contains(document.activeElement?.closest?.('input'))) put(nt, ntfInner());
   }
   // cambio tema: il nuovo colore si allarga a cerchio dal riquadro toccato
@@ -4486,7 +4533,7 @@
   // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 13;
+  const NEWS_VER = 14;
   // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
   const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
   let newsOra = false; // una volta sola per ogni apertura dell'app
@@ -4498,6 +4545,9 @@
   const nvB = (t, ic, cls = '') => `<span class="nx-b ${cls}">${ic ? icon(ic) : ''}${t}</span>`;
   const nvP = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nvN = k => esc(nick(nvP(k)));
   const NEWS = [
+    { k: 'Conti e Spesa', ic: 'stella', c: '#2b8000', d: '#1e5c00', t: 'Appena aggiunte',
+      s: () => 'Se segno una spesa ti arriva subito la notifica con la tua parte. Così non devi aprire i Conti per scoprirlo.',
+      m: () => nvLista(['Avviso quando qualcuno segna una spesa', 'Quanto abbiamo speso questo mese', 'Le cose che prendiamo spesso, un tocco e sono in lista', 'Cerca negli acquisti: quando e quanto']) },
     { k: 'Conti', ic: 'euro', c: '#8a4be0', d: '#6531b0', t: 'Dividere con gli amici',
       s: () => 'Ordiniamo la pizza e c\'è anche qualcuno che non abita qui? Scrivi il suo nome quando segni la spesa. Poi esce una foto con quanto deve mettere ognuno e gliela mandi su WhatsApp.',
       m: () => `<div class="nx-c"><p class="nx-k">Pizza, 48,00 €</p>${nvR(av(nvP(0)), nvN(0), '', nvB('12,00 €', ''))}${nvR('<span class="av av-am">L</span>', 'Luca', 'Un amico', nvB('Manda', 'send', 'is-main nx-hit'))}</div>` },
@@ -4507,9 +4557,9 @@
     { k: 'Conti', ic: 'swap', c: '#a8447c', d: '#7a2c58', t: 'Pareggiamo?',
       s: () => 'Tu hai comprato i detersivi, io la pizza. Invece di darci i soldi due volte ti chiedo di pareggiare. Se per te va bene resta solo la differenza.',
       m: () => `<div class="nx-c">${nvR(av(me()), 'Pizza', 'Hai pagato tu', nvB('10,00 €', ''))}${nvR(av(nvP(0)), 'Detersivi', `Ha pagato ${nvN(0)}`, nvB('7,20 €', ''))}</div><div class="nx-c">${nvR(nvI('swap', '#a8447c'), `${nvN(0)} ti deve 2,80 €`, 'E basta', nvB('Va bene', 'check', 'is-ok nx-hit'))}</div>` },
-    { k: 'Conti', ic: 'calendario', c: '#0c7a6d', d: '#07544b', t: 'Affitto e fibra da soli',
-      s: () => 'Le spese di ogni mese si segnano da sole, già divise, e ti arriva la notifica con la tua parte. Se uno si dimentica di darti i soldi puoi mandargli un promemoria, al massimo uno ogni tre giorni.',
-      m: () => `<div class="nx-c"><p class="nx-k">Ogni mese</p>${nvR(nvI('calendario', '#0c7a6d'), 'Fibra', `Il 5, paga ${nvN(1)}`, nvB('29,90 €', '', 'nx-hit'))}</div>` },
+    { k: 'Conti', ic: 'casa', c: '#0c7a6d', d: '#07544b', t: 'L\'affitto e le altre fisse',
+      s: () => 'Per l\'affitto ognuno paga il suo: te lo ricordo tre giorni prima, tocchi Ho pagato e si vede chi manca. Fibra e abbonamenti invece si segnano da soli, già divisi.',
+      m: () => `<div class="nx-c"><p class="nx-k">Ogni mese</p>${nvR(nvI('casa', '#0c7a6d'), 'Affitto', `Da pagare: ${nvN(0)}`, nvB('Ho pagato', 'check', 'is-ok nx-hit'))}${nvR(nvI('wifi', '#0c7a6d'), 'Fibra', `Il 5, paga ${nvN(1)}`, nvB('29,90 €', ''))}</div>` },
     { k: 'Lavatrice', ic: 'bolle', c: '#1171a8', d: '#0b4f78', t: 'Avvisami quando è libera',
       s: () => 'Se la sta usando un altro premi il tasto e ti arriva la notifica appena la svuota. Le notifiche arrivano anche un\'ora prima delle cene e delle pulizie insieme, se hai detto che ci sei.',
       m: () => `<div class="nx-c">${nvR(nvI('bolle', '#1171a8'), `Lavatrice di ${nvN(0)}`, 'Tra 24 min')}${nvR(nvI('alert', '#1171a8'), 'Quando è libera', '', nvB('Avvisami', '', 'is-main nx-hit'))}</div>` },
@@ -4522,9 +4572,6 @@
     { k: 'Profilo', ic: 'matita', c: '#8a4be0', d: '#6531b0', t: 'Più corto e più chiaro',
       s: () => 'Tocca la tua lettera in alto. Le cose di casa sono tre tasti, sotto ci sono le impostazioni, e Esci resta sempre in basso.',
       m: () => `<div class="nx-c">${nvR(nvI('valigia', '#2f63d8'), 'Fuori casa', 'Segni i giorni che non ci sei')}${nvR(nvI('matita', '#8a4be0'), 'Home e animazioni', 'Scegli cosa vedere')}</div><div class="nx-c">${nvR(nvI('logout', '#d93a3a'), 'Esci', 'Sempre qui in basso')}</div>` },
-    { k: 'Entrare', ic: 'porta', c: '#3b4560', d: '#2a3247', t: 'Tocca la tua lettera',
-      s: () => 'Per entrare adesso c\'è una schermata sola: tocchi la tua lettera e scrivi la password. Se te la dimentichi, un gestore te ne fa una nuova e poi scegli la tua.',
-      m: () => `<div class="nx-c nx-who">${IDS.slice(0, 4).map(p => av(p, p === me() ? 'nx-hit' : '')).join('')}</div><div class="nx-c">${nvR(nvI('lock', '#3b4560'), 'Password dimenticata?', 'La rifà un gestore')}</div>` },
     { k: 'Sistemato', ic: 'check', c: '#1e7d5a', d: '#12573d', t: 'Cose corrette',
       s: () => 'Queste davano fastidio e le abbiamo messe a posto. Se ne trovi altre scrivilo in Bacheca.',
       m: () => nvLista(['Prima di uscire ti chiede conferma', 'Su Android il tasto Indietro non chiude più l\'app', 'La barra in basso non sparisce più', 'Se tocchi una notifica si apre la cosa giusta', 'La tua lettera in alto non sembra più tagliata']) }
@@ -4932,6 +4979,13 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (d.parino) return void setPath(`pays/${pid}`, null).then(() => { refreshSheet(); toast(x.from === me() ? 'Richiesta tolta' : 'Ok, resta tutto com\'era', 'x'); }).catch(() => {});
       return void setPath(`pays/${pid}/ok`, Date.now()).then(() => { refreshSheet(); toast(resta(contoCon(p).v, nick(p)), 'swap', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => refreshSheet()).catch(() => {})); }).catch(() => {});
     }
+    if (d.quosi || d.quono) {
+      const x = fisse().find(y => y.id === (d.quosi || d.quono)), q = x && fisQuote(x);
+      if (!q || !q.io || q.mio === !!d.quosi) return render();
+      const via = () => setPath(`pays/${q.k}`, null).then(() => { render(); toast('Segnato come da pagare', 'clock'); }).catch(() => {});
+      if (d.quono) return void via();
+      return void setPath(`pays/${q.k}`, { type: 'quota', by: me(), tra: [me()], amount: Math.max(1, Math.round(quotaDi(x, me()))), what: x.nome, at: Date.now() }, false, true).then(() => { render(); toast(`${x.nome} di ${q.mese}: pagato`, 'check', 'ok', via); }).catch(() => {});
+    }
     if (d.fissa) return openFissaSheet(d.fissa);
     if (d.fissan !== undefined) return openFissaSheet('new', d.fissan);
     if (d.fissadel) {
@@ -4945,7 +4999,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (v < 1 || soldiNudge(me(), p)) return refreshSheet();
       return void setPath(`nudges/soldi_${me()}_${p}_${uid()}`, { by: me(), to: p, soldi: v, at: Date.now() }).then(() => { refreshSheet(); toast(`Promemoria mandato a ${nick(p)}`, 'alert', 'ok'); }).catch(() => {});
     }
-    if (d.stwho) { const x = $('#sheet .st-tabs')?.scrollLeft || 0; stWho = d.stwho === '*' ? '' : d.stwho; refreshSheet(); const n = $('#sheet .st-tabs'); if (n) { n.scrollLeft = x; n.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } return; }
+    if (d.stwho) { if (document.activeElement?.id === 'stQ') document.activeElement.blur(); const x = $('#sheet .st-tabs')?.scrollLeft || 0; stWho = d.stwho === '*' ? '' : d.stwho; refreshSheet(); const n = $('#sheet .st-tabs'); if (n) { n.scrollLeft = x; n.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } return; }
     if (d.stopen) { stOpen.add(d.stopen); return refreshSheet(); }
     if (d.evopen) return openEvSheet(d.evopen);
     if (d.insieme) return openInsSheet();
@@ -5632,7 +5686,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (!da || da < keyOf(todayUtc())) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
       closeSheet();
       // se il giorno non cambia resta quello di partenza (il 31 nei mesi corti diventa l'ultimo)
-      setPath(`config/fisse/${id}`, { nome, amount: cents, by: ognuno ? me() : by, ...(ognuno ? { ognuno: true } : {}), tra: dv.tra, ...(dv.quote ? { quote: dv.quote } : {}), da: old && keyOf(fisPross({ id, ...old })) === da ? old.da : da, creata: me() })
+      setPath(`config/fisse/${id}`, { nome, amount: cents, by: ognuno ? me() : by, ...(ognuno ? { ognuno: true } : {}), tra: dv.tra, ...(dv.quote ? { quote: dv.quote } : {}), da: old && !!old.ognuno === ognuno && keyOf(fisPross({ id, ...old })) === da ? old.da : da, creata: me() })
         .then(() => { render(); toast(old ? 'Salvata' : ognuno ? `Salvata: ve la ricordo per il ${fmt(utcKey(da))}` : `Salvata: si segna da sola il ${fmt(utcKey(da))}`, 'calendario', 'ok'); }).catch(() => {});
       return;
     }
