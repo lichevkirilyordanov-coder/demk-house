@@ -4,6 +4,24 @@
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 importScripts('config.js');
+
+// toccando la notifica: si apre (o torna in primo piano) il sito
+// (prima di Firebase: se arriva prima lui, si limita ad aprire l'app e non dice dove andare)
+self.addEventListener('notificationclick', e => {
+  e.stopImmediatePropagation();
+  e.notification.close();
+  const url = self.registration.scope;
+  const fcm = (e.notification.data && e.notification.data.FCM_MSG) || {};
+  // di cosa parla l'avviso: "risposta-abc" = le risposte del messaggio abc
+  const m = /^(post|risposta|evento|insieme|guasto|sondaggio|cambio)-([\w-]+)$/.exec(e.notification.tag || '');
+  const page = (fcm.data && fcm.data.page) || (m ? `?post=${m[2]}${m[1] === 'risposta' ? '&r=1' : ''}` : ''); // es. "?chat=davide": si apre quella chat
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const w = list.find(c => c.url.startsWith(url));
+    if (w) { if (page) w.postMessage({ page }); return w.focus(); }
+    return clients.openWindow(url + page);
+  }));
+});
+
 if (self.CASA_CONFIG && self.CASA_CONFIG.firebase && self.CASA_CONFIG.firebase.apiKey) {
   firebase.initializeApp(self.CASA_CONFIG.firebase);
   firebase.messaging(); // le notifiche con titolo e testo le mostra Firebase da solo
@@ -37,17 +55,4 @@ self.addEventListener('fetch', e => {
     const net = fetch(req).then(r => { if (r.ok || r.type === 'opaque') ca.put(req, r.clone()); return r; }).catch(() => hit);
     return hit || net;
   })));
-});
-
-// toccando la notifica: si apre (o torna in primo piano) il sito
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  const url = self.registration.scope;
-  const fcm = (e.notification.data && e.notification.data.FCM_MSG) || {};
-  const page = (fcm.data && fcm.data.page) || ''; // es. "?chat=davide": si apre quella chat
-  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    const w = list.find(c => c.url.startsWith(url));
-    if (w) { if (page) w.postMessage({ page }); return w.focus(); }
-    return clients.openWindow(url + page);
-  }));
 });

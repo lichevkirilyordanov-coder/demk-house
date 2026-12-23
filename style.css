@@ -5834,3 +5834,131 @@ body.sheet-open .toast { top: calc(12px + env(safe-area-inset-top)); bottom: aut
 .bacheca .reply p { white-space: pre-line; }
 @media (max-width: 350px) { .rf { gap: 11px; } }
 body:has(.rf.on) #fab { display: none; }
+/* ---------- Tutti gli altri fogli: stesso aspetto della Lavatrice ---------- */
+:is(#sheet, .cf)[data-f="viola"] { --t: #8a4be0; --td: #6531b0; --tr: 138, 75, 224; --tx: #6531b0; }
+:is(#sheet, .cf)[data-f="blu"] { --t: #2f63d8; --td: #1f47a8; --tr: 47, 99, 216; --tx: #1f47a8; }
+:is(#sheet, .cf)[data-f="rosso"] { --t: #d93a3a; --td: #a32222; --tr: 217, 58, 58; --tx: #a32222; }
+:is(#sheet, .cf)[data-f="verde"] { --t: #2b8000; --td: #1e5c00; --tr: 43, 128, 0; --tx: #1e5c00; }
+:root[data-theme="night"] :is(#sheet, .cf)[data-f="viola"] { --tr: 158, 105, 240; --tx: #c3a1ff; }
+:root[data-theme="night"] :is(#sheet, .cf)[data-f="blu"] { --tr: 90, 140, 255; --tx: #9dbbff; }
+:root[data-theme="night"] :is(#sheet, .cf)[data-f="rosso"] { --tr: 240, 90, 90; --tx: #ffb3b3; }
+#sheet[data-f] .ps-ic { background: var(--t); color: #fff; box-shadow: 0 3px 0 var(--td); }
+#sheet[data-f] .sheet-form .btn-block { min-height: 54px; margin: 10px 0 5px; border: 0; border-radius: 18px; background: var(--t); color: #fff; box-shadow: 0 5px 0 var(--td); font: 800 16px var(--f); }
+#sheet[data-f] .sheet-form .btn-block:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--td); }
+#sheet[data-f] .sheet-form .btn-block:disabled { opacity: 1; background: #c3c9d6; color: #4b5568; box-shadow: 0 5px 0 #a4acbd; }
+:root[data-theme="night"] #sheet[data-f] .sheet-form .btn-block:disabled { background: #333b4e; color: #a9b3cb; box-shadow: 0 5px 0 #222838; }
+#sheet[data-f] .field { gap: 9px; margin-top: 6px; }
+#sheet[data-f] :is(.field > span, .g-lbl) { margin-inline: 2px; font: 900 12px/1.2 var(--f); text-transform: uppercase; letter-spacing: .06em; }
+#sheet[data-f] .field em { margin-left: 4px; font: 700 12px/1.2 var(--f); text-transform: none; letter-spacing: 0; }
+#sheet[data-f] .sheet-form > .g-lbl { margin-block: 8px -2px; }
+#sheet[data-f] .sheet-form > .sp-kick { margin: 8px 2px -2px; }
+#sheet[data-f] .field-help { margin: 0 2px; text-align: left; font-size: 14px; line-height: 1.35; }
+#sheet[data-f] .chip:not(.on) { min-height: 44px; border-radius: 14px; background: rgba(var(--tr), .13); box-shadow: 0 3px 0 rgba(var(--tr), .32); color: var(--text); }
+#sheet[data-f] .chip.on { min-height: 44px; border-radius: 14px; }
+#sheet[data-f] .gsr-opts { margin-bottom: 0; }
+#sheet[data-f] .gsr-o span { background: rgba(var(--tr), .13); box-shadow: 0 3px 0 rgba(var(--tr), .32); }
+#sheet[data-f] .gsr-o input:checked + span { background: var(--t); color: #fff; box-shadow: 0 3px 0 var(--td); }
+#sheet[data-f] .g-switch { margin-top: 8px; background: rgba(var(--tr), .13); box-shadow: 0 4px 0 rgba(var(--tr), .32); border-radius: 18px; } #sheet[data-f] .g-switch small { font-size: 14px; }
+#sheet[data-f] .bo-list { margin-bottom: 0; } #sheet[data-f] .bo-it { background: rgba(var(--tr), .13); box-shadow: 0 4px 0 rgba(var(--tr), .32); } #sheet[data-f] .bo-it b { font-size: 16px; }
+#sheet[data-f] .bo-it:has(:checked) { background: var(--t); color: #fff; box-shadow: 0 4px 0 var(--td); } #sheet[data-f] .bo-it:has(:checked) .miss-box { background: #fff; color: var(--t); }
+#sheet[data-f] .pm-list { gap: 12px; } #sheet[data-f] .pm-row { min-height: 66px; padding: 11px 14px; border: 0; background: rgba(var(--tr), .13); box-shadow: 0 4px 0 rgba(var(--tr), .32); }
+#sheet[data-f] .pm-row:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(var(--tr), .32); } #sheet[data-f] .pm-ic { background: var(--t); color: #fff; } #sheet[data-f] .pm-row small { font-size: 14px; }
+#sheet[data-f] .pm-danger { background: rgba(217, 58, 58, .13); box-shadow: 0 4px 0 rgba(217, 58, 58, .32); } #sheet[data-f] .pm-danger .pm-ic { background: #d93a3a; color: #fff; }
+#sheet[data-f="viola"] .hv.on { background: var(--t); box-shadow: 0 4px 0 var(--td); }
+#sheet[data-f] .sr-stop:not(.on) { background: rgba(var(--tr), .13); box-shadow: 0 3px 0 rgba(var(--tr), .32); }
+/* conferma */
+.cf { position: fixed; inset: 0; z-index: 350; }
+.cf-bg { position: absolute; inset: 0; background: rgba(4, 8, 16, .6); opacity: 0; transition: opacity .25s; }
+.cf section { position: absolute; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; padding: 24px 20px calc(18px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; background: var(--bg); color: var(--text); transform: translateY(104%); transition: transform .32s var(--moto); }
+.cf.on .cf-bg { opacity: 1; } .cf.on section { transform: none; } .calm .cf * { transition: none !important; }
+.cf .ps { margin: 0; } .cf .ps-t h2 { overflow-wrap: anywhere; } .cf .es-txt:empty { display: none; }
+.cf-b { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+.cf-b button { min-height: 54px; margin: 0 0 5px; padding: 0 8px; border: 0; border-radius: 18px; font: 800 16px var(--f); }
+.cf-si { background: var(--t); color: #fff; box-shadow: 0 5px 0 var(--td); } .cf-si:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--td); }
+.cf section { max-width: 560px; padding-inline: 18px; }
+.nx-who { display: flex; justify-content: space-around; padding-block: 16px !important; } .nx-who .av { width: 50px; height: 50px; border-radius: 16px; font-size: 22px; }
+.nx-2 .nx-eur { background: #8a4be0; box-shadow: 0 4px 0 #6531b0; color: #fff; }
+:root[data-theme="night"] #sheet[data-f] .pm-danger b { color: #ffb3b3; } :root[data-theme="day"] #sheet[data-f] .pm-danger b { color: #a32222; }
+#sheet[data-f] .st-month { background: var(--card); box-shadow: 0 4px 0 var(--line-b); }
+#sheet[data-f] .st-tab.on { background: var(--t); box-shadow: 0 3px 0 var(--td); color: #fff; }
+
+/* ---------- risposte nuove in cima alla Bacheca, spese da correggere e da dividere ---------- */
+.rn { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
+.rn-row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 60px; padding: 9px 14px 9px 11px; border: 0; border-radius: 18px; background: #2f63d8; color: #fff; box-shadow: 0 4px 0 #1f469f; text-align: left; }
+.rn-row:active { transform: translateY(3px); box-shadow: 0 1px 0 #1f469f; }
+.rn-row .av { flex: none; box-shadow: none; }
+.rn-row small { color: #fff; opacity: .9; font: 800 12px/1.2 var(--f); }
+.rn-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; font: 600 16px/1.25 var(--fd); }
+.rn-row > .ic { flex: none; width: 18px; height: 18px; }
+.br-n.is-nn { padding: 6px 9px; border-radius: 10px; background: #2f63d8; color: #fff; }
+.pay-ed .ic { width: 16px; height: 16px; }
+.px-each { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 6px 0 -4px; padding: 0 14px; border: 0; border-radius: 13px; background: none; color: var(--muted); font: 800 14px/1.2 var(--f); }
+.px-each b { color: var(--text); font-size: 16px; } .px-each .ic { flex: none; width: 18px; height: 18px; color: var(--tx); }
+.px-each[aria-expanded="true"] { pointer-events: none; } .px-each[aria-expanded="true"] .ic { display: none; }
+@media (max-width: 350px) { .px-chi { gap: 7px; } .px-chi .mk-c { min-width: 0; } .px-chi span:not(.av) { font-size: 13px; } }
+
+/* ---------- dividere le spese, conto tra due persone, spese fisse ---------- */
+.dv > .px-r + .px-r { margin-top: 12px; }
+.dv-m .mk-c { font-size: 14px; }
+.dv-q { margin-top: 12px; padding: 6px 14px 12px; border-radius: 18px; background: rgba(var(--tr), .13); }
+.dv-q[hidden], .dv-r[hidden] { display: none; }
+.dv-r { display: flex; align-items: center; gap: 11px; min-height: 58px; }
+.dv-r + .dv-r { border-top: 2px solid rgba(127, 127, 127, .14); }
+.dv-r .av { flex: none; width: 34px; height: 34px; font-size: 15px; }
+.dv-r > span:not(.av) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px/1.2 var(--fd); }
+#sheet .dv-r .input { flex: none; width: 6em; min-height: 44px; margin: 0; padding: 0 10px; text-align: right; font: 600 16px/1 var(--fd); }
+.dv-r b { flex: none; font: 600 16px/1 var(--fd); color: var(--tx); }
+.dv-n { margin: 8px 0 0; text-align: center; font: 800 14px/1.3 var(--f); color: var(--muted); }
+.dv-n.is-no, .dv-each.is-no { color: #d93a3a; }
+:root[data-theme="night"] :is(.dv-n, .dv-each).is-no { color: #ff8a8a; }
+.cc-op { flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; border: 0; background: none; color: var(--text); text-align: left; font-family: var(--f); font-weight: 700; }
+.cc-op small { display: flex; align-items: center; gap: 3px; margin-top: 3px; color: var(--muted); font: 700 12px/1.2 var(--f); }
+.cc-op small .ic { width: 13px; height: 13px; }
+.cc-op:active { opacity: .7; }
+.cc .mk-go { margin-top: 14px; }
+.cc-l { padding: 2px 14px; border-radius: 18px; background: rgba(127, 127, 127, .1); }
+/* ---------- lavatrice: chi aspetta ---------- */
+.lv-act.is-on { background: rgba(255, 255, 255, .22); color: #fff; }
+.lv-coda { grid-column: 1 / -1; margin: 0; text-align: center; font: 800 14px/1.3 var(--f); color: #fff; }
+/* ---------- risposte: cuore e "Rispondi" ---------- */
+.bacheca .reply p small { display: flex; align-items: center; gap: 4px; }
+.rp-a { position: relative; min-height: 32px; margin: -6px 0; padding: 0 8px; border: 0; background: none; color: var(--text); font: 800 12px/1 var(--f); }
+.rp-a::after { content: ""; position: absolute; inset: -6px 0; }
+.rp-su { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 1px 0 6px; padding: 5px 9px; border-radius: 9px; background: rgba(127, 127, 127, .16); color: var(--muted); font-size: 12px; line-height: 1.3; }
+.bacheca .reply .rp-su b { color: var(--text); }
+.rp-d { flex: none; display: flex; flex-direction: column; align-items: center; width: 36px; margin-left: -9px; }
+.rp-h { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 36px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--muted); }
+.rp-h::after { content: ""; position: absolute; inset: -4px; }
+.rp-h .ic { width: 18px; height: 18px; } .rp-h b { font: 800 12px/1 var(--f); }
+.rp-h.on, .rp-h:disabled { color: #ff4b4b; } .rp-h.on .ic, .rp-h:disabled .ic { fill: currentColor; }
+.rp-h.pop .ic { animation: rpPop .35s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes rpPop { 0% { transform: scale(.6); } 60% { transform: scale(1.3); } 100% { transform: none; } }
+.rf-su { display: flex; align-items: center; gap: 6px; padding: 8px 6px 0 14px; color: var(--muted); font: 700 12px/1.3 var(--f); }
+.rf-su span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rf-su b { color: var(--text); }
+.rf-su button { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: rgba(127, 127, 127, .18); color: var(--text); }
+.rf-su button::after { content: ""; position: absolute; inset: -6px; } .rf-su .ic { width: 13px; height: 13px; }
+#sheet .cc[data-v="si"] .mk-hero { background: #2b8000; box-shadow: 0 5px 0 #1e5c00; }
+#sheet .cc[data-v="no"] .mk-hero { background: #d93a3a; box-shadow: 0 5px 0 #a32424; }
+#sheet .cc[data-v="si"] .lv-drum { color: #2b8000; } #sheet .cc[data-v="no"] .lv-drum { color: #d93a3a; }
+/* nei fogli .px i titoletti respirano come negli altri */
+#sheet .px > .lv-kick { margin: 20px 2px 10px; }
+.rf-su { width: 0; min-width: 100%; box-sizing: border-box; }
+.rp-su { padding-bottom: 0; border-bottom: 5px solid transparent; }
+
+/* ---------- la pillola in alto: angoli concentrici (fuori 18, dentro 12) e lettera tutta dentro ---------- */
+.me-chip { border-radius: 18px; padding: 6px 14px 6px 6px; min-height: 46px; gap: 9px; }
+.me-chip .av, .ind-ic { width: 34px; height: 34px; border-radius: 12px; font-size: 18px; box-shadow: inset 0 -3px 0 var(--pd, rgba(0, 0, 0, .25)); }
+.me-chip .av { padding-bottom: 2px; }
+/* ---------- amici e conto da mandare ---------- */
+.av-am { --p: #5b6478; --pd: #3f4658; }
+.px-big .dv-each { margin: 4px 0 0; }
+.px-each { margin: 10px 0 0; background: rgba(var(--tr), .16); color: var(--text); }
+.px-each[aria-expanded="true"] { display: none; }
+#sheet .dv-am { margin-top: 12px; }
+#sheet .dv-am .lv-go { min-height: 44px; }
+.ct-f { display: grid; place-items: center; min-height: 240px; margin-top: 14px; }
+.ct-f img { display: block; max-width: 100%; max-height: 52vh; border-radius: 18px; box-shadow: 0 5px 0 rgba(0, 0, 0, .22); }
+.ct-w { margin: 0; color: var(--muted); font: 800 14px/1.3 var(--f); }
+.mk-go:disabled { opacity: .5; }
+.nx-cu { display: grid; place-items: center; width: 36px; height: 36px; color: #ff4b4b; } .nx-cu .ic { width: 20px; height: 20px; fill: currentColor; }
+#sheet .dv-am + .dv-m { margin-top: 16px; }
