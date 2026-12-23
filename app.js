@@ -3923,7 +3923,7 @@
   let dockMode = null;
   let dockKeep = null; // testo scritto quando è caduta la rete
   function updateDock() {
-    const mode = me() && !lim && screen === 'chat' ? 'dm:' + chatWith : ''; // la riga per scrivere resta solo nelle chat private
+    const mode = !me() ? '' : screen === 'profilo' ? 'esci' : !lim && screen === 'chat' ? 'dm:' + chatWith : ''; // chat private: la riga per scrivere; profilo: Esci
     updateFab();
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
@@ -3936,7 +3936,7 @@
     d.innerHTML = mode.startsWith('dm:')
       ? `<button class="dock-side dock-cam" data-pickphoto="${chatWith}" type="button" aria-label="Manda una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="1000" placeholder="Scrivi a ${esc(nick(chatWith))}…" aria-label="Scrivi a ${esc(nick(chatWith))}" enterkeyhint="send"></textarea>
          <button class="dock-send" type="submit" aria-label="Invia">${icon('send')}</button>`
-      : '';
+      : mode === 'esci' ? `<button class="pf-esci" data-menu="logout" type="button">${icon('logout')}Esci</button>` : '';
     if (mode && dockKeep && dockKeep.mode === mode) { const i2 = d.querySelector('.dock-in'); i2.value = dockKeep.v; dockKeep = null; i2.dispatchEvent(new Event('input', { bubbles: true })); }
     placeDock();
   }
@@ -4355,7 +4355,8 @@
     $('#sheet').dataset.locked = '0'; viaPlus = false;
     openSheet(`${newHead('esci', 'Vuoi uscire?')}
       <p class="es-txt">Per rientrare ti serve la password. Finché sei fuori, su questo telefono non arrivano gli avvisi.</p>
-      <div class="es-b"><button class="es-no" data-close type="button">Resto qui</button><button class="mk-go" data-esci="1" type="button">${icon('logout')}<span>Esci</span></button></div>`);
+      <div class="es-b"><button class="es-no" data-close type="button">Resto qui</button><button class="mk-go" data-esci="1" type="button">${icon('logout')}<span>Esci</span></button></div>
+      <button class="es-no es-altro" data-menu="who" type="button">${icon('swap')}Entra con un altro nome</button>`);
   }
   function logout() {
     localStorage.removeItem(LS_ME);
@@ -4383,25 +4384,21 @@
   // interruttore: acceso o spento, con una riga che spiega
   const setTog = (attr, ic, t, on, sub = '') => `<button class="set-row" ${attr} type="button" role="switch" aria-checked="${on}"><span class="set-ic">${icon(ic)}</span><span class="set-t">${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="set-sw ${on ? 'on' : ''}"><i></i></span></button>`;
   function renderProfilo() {
-    const { id, t, st, aw, ps, day, isCalm } = profCommon(), via = viaNow().filter(p => p !== id), num = (ic, n, uno, più) => `<span><b>${icon(ic)}${ready && !lim ? n : '–'}</b>${n === 1 ? uno : più}</span>`;
+    const { id, t, st, aw, ps, day } = profCommon(), via = viaNow().filter(p => p !== id), num = (ic, n, uno, più) => `<span><b>${icon(ic)}${ready && !lim ? n : '–'}</b>${n === 1 ? uno : più}</span>`;
     return `<div class="screen prof">
       ${pageHead('gest', '', '', `<div class="pf-top">${av(id)}<div><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
         <div class="pf-n"><small>A ${MONTHS_LONG[new Date(t).getUTCMonth()]}</small>${num('scopa', st.turni, 'turno fatto', 'turni fatti')}${num('cart', st.spesa, 'cosa comprata', 'cose comprate')}${num('swap', st.cambi, 'turno preso', 'turni presi')}</div>`)}
-      ${setGrp('Casa',
-        setRow('data-menu="away"', 'valigia', 'Fuori casa', aw ? `${aw.from > t ? `Parti ${giorno(aw.from)}` : 'Sei via'}, fino a ${giorno(aw.to)}` : via.length ? `${listNames(via)} ${via.length === 1 ? 'è' : 'sono'} via` : ready && !lim ? 'Siete tutti a casa' : 'Segna i giorni sul calendario') +
-        setRow('data-menu="info"', 'casa', 'Info casa', 'Wifi, indirizzo e numeri') +
-        (isManager(id) ? setRow('data-menu="gestione"', 'utenti', 'Gestione casa', 'Turni, faccende e coinquilini') : ''), 'sg-blue')}
-      ${setGrp('App',
-        setRow('data-menu="lamiahome"', 'matita', 'La tua Home', 'Scegli cosa vedere') +
-        (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : 'Attive') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
+      <div class="mk-grid pf-g ${isManager(id) ? 'is-3' : ''}">${[
+        ['data-menu="away"', 'valigia', 'Fuori casa', aw ? (aw.from > t ? `Parti ${giorno(aw.from)}` : `Fino a ${giorno(aw.to)}`) : via.length === 1 ? `${esc(nick(via[0]))} è via` : via.length ? `${via.length} sono via` : ready && !lim ? 'Tutti a casa' : 'Segna i giorni'],
+        ['data-menu="info"', 'casa', 'Info casa', 'Wifi e numeri'],
+        ...(isManager(id) ? [['data-menu="gestione"', 'utenti', 'Gestione', 'Turni e persone']] : [])].map((x, i) => shTile(...x, i)).join('')}</div>
+      ${setGrp('Impostazioni',
         `<div class="set-row"><span class="set-ic">${icon(day ? 'sole' : 'luna')}</span><span class="set-t">Tema</span><span class="set-seg"><button class="${day ? 'on' : ''}" data-menu="${day ? 'fermo' : 'theme'}" data-val="day" type="button" aria-pressed="${day}">Giorno</button><button class="${day ? '' : 'on'}" data-menu="${day ? 'theme' : 'fermo'}" data-val="night" type="button" aria-pressed="${!day}">Notte</button></span></div>` +
-        setTog('data-menu="calm"', 'stella', 'Animazioni', !isCalm) +
-        setRow('data-menu="news"', 'fiamma', 'Novità', 'Cosa è cambiato'), 'sg-purple')}
-      ${setGrp('Account',
-        (FB_ON ? setRow('data-menu="pass"', 'lock', 'Cambia password') : '') +
-        setRow('data-menu="who"', 'swap', 'Cambia utente') +
-        setRow('data-menu="logout"', 'logout', 'Esci', '', 'is-danger'))}
-      <p class="menu-foot"><span class="dot ${db && !lim ? 'on' : ''}"></span>${lim ? netTitle() : ready ? 'Sincronizzato con la casa' : 'Mi sto collegando…'}</p>
+        (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : '') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
+        setRow('data-menu="lamiahome"', 'matita', 'Home e animazioni') +
+        (FB_ON ? setRow('data-menu="pass"', 'lock', 'Password') : '') +
+        setRow('data-menu="news"', 'fiamma', 'Novità'), 'sg-purple')}
+      ${ready && !lim ? '' : `<p class="menu-foot"><span class="dot"></span>${lim ? netTitle() : 'Mi sto collegando…'}</p>`}
     </div>`;
   }
   // quali notifiche ricevere (casa/prefs/{persona}): le legge il "postino" prima di mandarle
@@ -4436,9 +4433,11 @@
       <div class="set-card">${tog('icona', 'yellow', 'scopa', 'Icona del turno di oggi')}${tog('altri', 'orange', 'utenti', 'Chi pulisce oggi')}${tog('prossimo', 'green', 'calendario', 'Il tuo prossimo turno')}${tog('breve', 'purple', 'grafico', 'La casa in breve')}
         ${mio('breve') ? `<div class="hp-chips" role="group" aria-label="Riquadri">${HOME_TILES.map(([k, t]) => `<button class="hp-chip ${mio(k) ? 'on' : ''}" data-hno="${k}" type="button" aria-pressed="${mio(k)}">${mio(k) ? icon('check') : icon('plus')}${t}</button>`).join('')}</div>` : ''}
         ${tog('adesso', 'orange', 'festa', 'In casa adesso')}${cdEvent() ? tog('conto', 'blue', 'clock', 'Conto alla rovescia') : ''}${homeOn('sirio') ? tog('sirio', 'red', 'tram', 'Tasto del Sirio') : ''}</div>
+      <p class="sp-kick">Movimento</p>
+      <div class="set-card">${setTog('data-menu="calm"', 'stella', 'Animazioni', localStorage.getItem(LS_CALM) !== '1')}</div>
       <p class="g-hint">Vale solo per te. Quello che aspetta una tua risposta si vede sempre.</p></div>`;
   }
-  function openHomePrefs() { $('#sheet').dataset.locked = '0'; openSheet(`${foglio('miahome', 'La tua Home')}${homeInner()}`); }
+  function openHomePrefs() { $('#sheet').dataset.locked = '0'; openSheet(`${foglio('miahome', 'Home e animazioni')}${homeInner()}`); }
   // fogli aperti che seguono i dati: storico e notifiche
   function refreshSheet() {
     const sh = $('#sheet');
@@ -4480,7 +4479,7 @@
   // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 12;
+  const NEWS_VER = 13;
   // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
   const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
   let newsOra = false; // una volta sola per ogni apertura dell'app
@@ -4513,6 +4512,9 @@
     { k: 'Che si fa?', ic: 'attrezzi', c: '#0c7a6d', d: '#07544b', t: 'Si è rotto qualcosa',
       s: () => 'Se perde il rubinetto o salta la luce, segnalo dal tasto in mezzo. Resta nella Home finché non è aggiustato e si vede chi se ne occupa. Dentro trovi anche i numeri da chiamare.',
       m: () => `<div class="nx-c">${nvR(nvI('goccia', '#0c7a6d'), 'Perde acqua in bagno', 'Ancora nessuno ci pensa', nvB('Ci penso io', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('telefono', '#2b8000'), 'Idraulico', 'Info casa')}</div>` },
+    { k: 'Profilo', ic: 'matita', c: '#8a4be0', d: '#6531b0', t: 'Più corto e più chiaro',
+      s: () => 'Tocca la tua lettera in alto. Le cose di casa sono tre tasti, sotto ci sono le impostazioni, e Esci resta sempre in basso.',
+      m: () => `<div class="nx-c">${nvR(nvI('valigia', '#2f63d8'), 'Fuori casa', 'Segni i giorni che non ci sei')}${nvR(nvI('matita', '#8a4be0'), 'Home e animazioni', 'Scegli cosa vedere')}</div><div class="nx-c">${nvR(nvI('logout', '#d93a3a'), 'Esci', 'Sempre qui in basso')}</div>` },
     { k: 'Entrare', ic: 'porta', c: '#3b4560', d: '#2a3247', t: 'Tocca la tua lettera',
       s: () => 'Per entrare adesso c\'è una schermata sola: tocchi la tua lettera e scrivi la password. Se te la dimentichi, un gestore te ne fa una nuova e poi scegli la tua.',
       m: () => `<div class="nx-c nx-who">${IDS.slice(0, 4).map(p => av(p, p === me() ? 'nx-hit' : '')).join('')}</div><div class="nx-c">${nvR(nvI('lock', '#3b4560'), 'Password dimenticata?', 'La rifà un gestore')}</div>` },
@@ -5321,7 +5323,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (a === 'fermo') return;
       if (a === 'theme') return switchTheme(d.val, b);
       if (a === 'push') return openNtf();
-      if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); return renderMenu(); }
+      if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); refreshSheet(); return renderMenu(); }
       $('#meChip').setAttribute('aria-expanded', 'false');
       if (a === 'away') return openAwaySheet(d.p);
       if (a === 'news') return openNewsSheet();

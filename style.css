@@ -6004,3 +6004,26 @@ body:has(.rf.on) #fab { display: none; }
 .dv-avs { gap: 4px; } .dv-avs .av { width: 28px; height: 28px; border-radius: 9px; font-size: 14px; } .dv-avs .av + .av { margin-left: 0; }
 #sheet .dv-am { margin-top: 0; } .dv-am + .dv-q { margin-top: 12px; }
 .dv-sum .now-t :is(b, small) { white-space: normal; overflow: visible; }
+
+/* ---------- profilo: tre tasti, le impostazioni in un riquadro, Esci fisso in basso ---------- */
+.pf-g { --t: #2f63d8; --td: #1f47a8; gap: 10px; margin: 22px 0 24px; }
+.pf-g.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pf-g .mk-t { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 5px; min-height: 112px; padding: 14px 6px 12px; border: 0; border-radius: 22px; background: var(--card); box-shadow: 0 5px 0 var(--line-b); color: var(--text); text-align: center; }
+:root[data-theme="day"] .pf-g .mk-t { box-shadow: 0 5px 0 #d5dae6; }
+.pf-g .mk-t:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--line-b); }
+.pf-g .mk-t .mk-ic { display: grid; place-items: center; width: 40px; height: 40px; margin: 0 0 4px; border-radius: 13px; background: var(--t); color: #fff; box-shadow: 0 3px 0 var(--td); }
+.pf-g .mk-t .mk-ic .ic { width: 22px; height: 22px; }
+.pf-g .mk-t b { font: 600 16px/1.1 var(--fd); } .pf-g .mk-t small { font: 700 12px/1.2 var(--f); color: var(--muted); }
+.dock[data-form="esci"] { padding: 0; border: 0; border-radius: 22px; background: none; box-shadow: none !important; }
+.pf-esci { flex: 1; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; border: 0; border-radius: 20px; background: #d93a3a; box-shadow: 0 4px 0 #a32525; color: #fff; font: 600 16px/1 var(--fd); }
+.pf-esci .ic { width: 20px; height: 20px; } .pf-esci:active { transform: translateY(3px); box-shadow: 0 1px 0 #a32525; }
+body.has-dock .screen.prof { padding-bottom: 84px; }
+.es-altro { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; } .es-altro .ic { width: 18px; height: 18px; }
+@media (max-width: 350px) { .pf-g { gap: 8px; } .pf-g .mk-t b { font-size: 14px; } }
+.dock[data-form="esci"] { left: 16px; right: 16px; }
+.dock[data-form="esci"]::before { content: ''; position: absolute; z-index: -1; left: -50vw; right: -50vw; top: -12px; height: 240px; background: var(--bg); }
+.pf-esci { background: #f9d9d9; box-shadow: 0 4px 0 #ecb8b8; color: #b02222; }
+:root[data-theme="night"] .pf-esci { background: #4a2229; box-shadow: 0 4px 0 #331519; color: #ffa3a3; }
+.pf-esci:active { box-shadow: 0 1px 0 #ecb8b8; } :root[data-theme="night"] .pf-esci:active { box-shadow: 0 1px 0 #331519; }
+.pf-top .av { width: 50px; height: 50px; } .pf-n { margin-top: 12px; } .pf-n span { padding-block: 8px; }
+.screen.prof > .pf-g { margin: 16px 0 18px; } .pf-g .mk-t { min-height: 104px; padding-top: 12px; }
