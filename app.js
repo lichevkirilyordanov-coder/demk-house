@@ -657,8 +657,7 @@
   const conAmici = x => { const n = amiciDi(x).length; return n ? `, con ${n === 1 ? 'un amico' : `${n} amici`}` : ''; };
   const quotaDi = (x, p) => x.quote ? Number(x.quote[p]) || 0 : traDi(x).includes(p) ? x.amount / traDi(x).length : 0;
   // quanto sposta un movimento tra me e p: più = mi deve, meno = devo io
-  function effetto(x, p) {
-    const id = me();
+  function effetto(x, p, id = me()) {
     if (!x || !(x.amount > 0) || x.type === 'pari' || x.type === 'quota' || inAttesa(x)) return 0;
     if (x.type === 'saldo') return x.from === id && x.to === p ? x.amount : x.to === id && x.from === p ? -x.amount : 0;
     if (x.type === 'per') return x.by === id && x.for === p ? x.amount : x.for === id && x.by === p ? -x.amount : 0;
@@ -995,44 +994,45 @@
     const nx = nextTaskFor(id);
 
     // "Aspettano te": tutto quello a cui devi rispondere, in un posto solo
-    const alerts = [];
+    // il numero dice quanto è urgente: sotto zero è in ritardo, 0 è oggi, 1 domani e così via
+    const avvisi = [], avv = (u, h) => avvisi.push([u, h]), traGg = ms => Math.max(0, Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY));
     const missed = [];
     for (let i = 3; i >= 1; i--) {
       const dd = t - i * DAY;
       if (dd < LAUNCH) continue;
       tasksOn(dd).filter(x => x.who === id && !state.done[x.id] && !isAway(id, x.t)).forEach(x => missed.push(x));
     }
-    missed.forEach(x => alerts.push(`<div class="alert alert-red"><span class="alert-ic">${icon(KINDS[x.kind].icon)}</span>
+    missed.forEach(x => avv(-3, `<div class="alert alert-red"><span class="alert-ic">${icon(KINDS[x.kind].icon)}</span>
         <div class="alert-body"><b>${KINDS[x.kind].label} di ${t - x.t === DAY ? 'ieri' : DOW_LONG[dowOf(x.t)]}</b><small>Non ancora segnato</small></div>
         <button class="act act-primary" data-done="${x.id}" type="button">${icon('check')}<span>Fatto</span></button></div>`));
     posts().filter(p => p.type === 'cambio' && !p.acceptedBy && p.author !== id && (!p.to || p.to === id) && !gaveBack(p)).forEach(p => {
       if (!cambioVivo(p)) return;
-      alerts.push(`<div class="alert alert-blue"><span class="alert-ic">${icon('swap')}</span>
+      avv((findTask(p.taskId).t - t) / DAY, `<div class="alert alert-blue"><span class="alert-ic">${icon('swap')}</span>
         <div class="alert-body"><b>${nick(p.author)} ${p.to ? 'chiede a te un cambio' : 'cerca un cambio'}</b><small>${esc(p.kindLabel)} · ${esc(p.dayLabel)}${p.nota ? ` · “${esc(p.nota)}”` : ''}</small></div>
         <button class="act act-blue" data-accept="${p.id}" type="button"><span>Lo faccio io</span></button></div>`);
     });
     // soldi che qualcuno dice di avermi dato, e bollette scadute (per chi le segna pagate)
-    attese().filter(x => x.to === id).forEach(x => alerts.push(`<div class="alert al-ask alert-yellow"><span class="alert-ic">${icon('grafico')}</span>
+    attese().filter(x => x.to === id).forEach(x => avv(1.5, `<div class="alert al-ask alert-yellow"><span class="alert-ic">${icon('grafico')}</span>
         <button class="alert-body al-open" data-go="conti" type="button"><b>${esc(nick(x.from))} ti ha dato ${euro(x.amount)}</b><small>Sono arrivati?</small></button>
         <button class="act act-si" data-payok="${x.pid}" type="button"><span>Sì, arrivati</span></button><button class="act act-x" data-payno="${x.pid}" type="button"><span>No</span></button></div>`));
-    if (isManager(id)) ordered(infoOf().bollette).filter(b => !b.pagata && b.scad && Date.parse(b.scad + 'T23:59') < Date.now()).forEach(b => alerts.push(`<button class="alert alert-red" data-go="conti" data-blgo="${b.id}" type="button"><span class="alert-ic">${icon(billIc(b))}</span>
-        <span class="alert-body"><b>Bolletta ${esc(billCosa(b).toLowerCase())}</b><small>Scaduta il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}${b.importo ? `, ${euro(b.importo)}` : ''}</small></span><span class="alert-go">${icon('right')}</span></button>`));
-    faccende().filter(f => f.due && f.who === id).forEach(f => alerts.push(`<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
+    if (isManager(id)) ordered(infoOf().bollette).filter(b => !b.pagata && b.scad && b.scad <= keyOf(t)).forEach(b => avv(b.scad < keyOf(t) ? -2 : 0, `<button class="alert alert-${b.scad < keyOf(t) ? 'red' : 'yellow'}" data-go="conti" data-blgo="${b.id}" type="button"><span class="alert-ic">${icon(billIc(b))}</span>
+        <span class="alert-body"><b>Bolletta ${esc(billCosa(b).toLowerCase())}</b><small>${b.scad < keyOf(t) ? `Scaduta il ${new Date(b.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}` : 'Scade oggi'}${b.importo ? `, ${euro(b.importo)}` : ''}</small></span><span class="alert-go">${icon('right')}</span></button>`));
+    faccende().filter(f => f.due && f.who === id).forEach(f => avv(f.late ? -2 : 0, `<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
         <div class="alert-body"><b>${esc(f.c.nome)}</b><small>${f.late ? `In ritardo di ${f.late === 1 ? '1 giorno' : `${f.late} giorni`}` : 'Oggi tocca a te'}</small></div>
         ${facBtn(f, 'act-primary')}</div>`));
     // affitto e simili, ognuno il suo: da tre giorni prima finché non dico che ho pagato
     fisse().forEach(x => { const q = fisQuote(x); if (!q || !q.io || q.mio || q.g - t > 3 * DAY) return; const n = (q.g - t) / DAY;
-      alerts.push(`<div class="alert al-ask alert-${n < 0 ? 'red' : 'yellow'}"><span class="alert-ic">${icon(fisIc(x.nome))}</span>
+      avv(n < 0 ? -2 : n, `<div class="alert al-ask alert-${n < 0 ? 'red' : 'yellow'}"><span class="alert-ic">${icon(fisIc(x.nome))}</span>
         <button class="alert-body al-open" data-go="conti" type="button"><b>${esc(x.nome)}: ${euro(quotaDi(x, id))}</b><small>${n < 0 ? `Era per il ${fmt(q.g)}` : n === 0 ? 'È oggi' : n === 1 ? 'È domani' : `Tra ${n} giorni`}</small></button>
         <button class="act act-si" data-quosi="${x.id}" type="button"><span>Ho pagato</span></button></div>`); });
     // soldi che qualcuno mi ha ricordato, e chi chiede di pareggiare
     const saldi = balances();
-    Object.keys(saldi).forEach(p => { const k = contoCon(p); if (k.rich && k.rich.x.to === id && !attese().some(x => x.to === p || x.from === p)) alerts.push(`<button class="alert alert-yellow" data-contocon="${p}" type="button"><span class="alert-ic">${icon('swap')}</span>
+    Object.keys(saldi).forEach(p => { const k = contoCon(p); if (k.rich && k.rich.x.to === id && !attese().some(x => x.to === p || x.from === p)) avv(2.5, `<button class="alert alert-yellow" data-contocon="${p}" type="button"><span class="alert-ic">${icon('swap')}</span>
         <span class="alert-body"><b>${esc(nick(p))} chiede di pareggiare</b><small>Resta la differenza: ${euro(Math.abs(k.v))}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
-    Object.keys(saldi).filter(p => saldi[p] <= -1 && (contoCon(p).rich || { x: {} }).x.to !== id && !attese().some(x => x.to === p || x.from === p)).forEach(p => { const n = soldiNudge(p, id); if (n) alerts.push(`<button class="alert alert-red" data-contocon="${p}" type="button"><span class="alert-ic">${icon('euro')}</span>
+    Object.keys(saldi).filter(p => saldi[p] <= -1 && (contoCon(p).rich || { x: {} }).x.to !== id && !attese().some(x => x.to === p || x.from === p)).forEach(p => { const n = soldiNudge(p, id); if (n) avv(2, `<button class="alert alert-red" data-contocon="${p}" type="button"><span class="alert-ic">${icon('euro')}</span>
         <span class="alert-body"><b>Devi ${euro(-saldi[p])} a ${esc(nick(p))}</b><small>Promemoria di ${giorniFa(n.at)}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
     const ric = daRicambiare();
-    if (ric) alerts.push(`<div class="alert al-ask al-ric alert-blue"><span class="alert-ic">${icon('swap')}</span>
+    if (ric) avv(4, `<div class="alert al-ask al-ric alert-blue"><span class="alert-ic">${icon('swap')}</span>
         <button class="alert-body al-open" data-go="turni" data-day="${ric.t}" type="button"><b>${cap(quando(ric.t))} tocca a ${esc(nick(ric.who))}: ${esc(KINDS[ric.kind].label.toLowerCase())}</b><small>L'ultima volta ha pulito per te. Ti va di ricambiare?</small></button>
         <button class="act" data-ricsi="${ric.id}" type="button"><span>Ci penso io</span></button><button class="act act-x" data-ricno="${ric.who}" type="button"><span>Stavolta no</span></button></div>`);
     const presi = ricambiati().map(x => `<div class="alert alert-green al-ric"><span class="alert-ic">${icon('cuore')}</span>
@@ -1044,13 +1044,14 @@
       <button class="alert-body al-open" data-menu="away" type="button"><b>${myAway.from > t ? `Sarai fuori da ${DOW[dowOf(myAway.from)].toLowerCase()} ${fmt(myAway.from)}` : 'Sei fuori casa'}</b><small>Fino a ${DOW_LONG[dowOf(myAway.to)]} ${fmt(myAway.to)}${myAway.aOra ? `, ${esc(myAway.aOra)}` : ''}${myAway.by && myAway.by !== id ? ` · l'ha segnato ${esc(nick(myAway.by))}` : ''}</small></button>
       <button class="act" data-awayclear="${id}" type="button"><span>${myAway.from > t ? 'Annulla' : 'Sono tornato'}</span></button></div>`;
     // proposte e sondaggi a cui non ho ancora risposto: appena rispondo escono da qui
-    const answer = (p, col, ic, yes, sub) => alerts.push(`<div class="alert al-ask alert-${col}"><span class="alert-ic">${icon(ic)}</span>
+    const answer = (p, col, ic, yes, sub) => avv(traGg(p.quando), `<div class="alert al-ask alert-${col}"><span class="alert-ic">${icon(ic)}</span>
         <button class="alert-body al-open" data-evopen="${p.id}" type="button"><b>${esc(p.titolo)}</b><small>${sub}</small></button>
         <button class="act" data-rsvp="${p.id}" data-v="si" type="button"><span>${yes}</span></button><button class="act act-x" data-rsvp="${p.id}" data-v="no" type="button"><span>Non posso</span></button></div>`);
     if (homeOn('eventi')) upcomingEvents().filter(waitsForMe).forEach(p => answer(p, 'orange', evtTheme(p.titolo)[1], 'Ci sono', `${esc(nick(p.author))} · ${whenLabel(p.quando, p.tuttoIlGiorno)}`));
     insList().filter(waitsForMe).forEach(p => answer(p, 'teal', 'spugna', 'Ci sto', `${esc(nick(p.author))} lo chiede · ${whenLabel(p.quando, p.tuttoIlGiorno)}`));
-    posts().filter(p => p.type === 'sondaggio' && waitsForMe(p)).forEach(p => alerts.push(`<button class="alert alert-blue" data-go="bacheca" data-post="${p.id}" type="button"><span class="alert-ic">${icon('grafico')}</span>
+    posts().filter(p => p.type === 'sondaggio' && waitsForMe(p)).forEach(p => avv(p.fine ? traGg(p.fine) : 3, `<button class="alert alert-blue" data-go="bacheca" data-post="${p.id}" type="button"><span class="alert-ic">${icon('grafico')}</span>
       <span class="alert-body"><b>${esc(p.domanda)}</b><small>${esc(nick(p.author))} chiede${p.fine ? `, si vota ${finoA(p.fine)}` : ': tocca per votare'}</small></span><span class="alert-go">${icon('right')}</span></button>`));
+    const alerts = avvisi.map(([u, h], n) => [u, n, h]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 
     const heroCls = 'hero-home'; // sempre arancione: i colori delle persone stanno solo sulle letterine
 
@@ -2052,11 +2053,13 @@
     buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 120 * DAY && !amiciDi(b.x).length && (!b.x || b.x.type === 'spesa')).forEach(b => new Set(b.items.map(i => i.trim())).forEach(i => {
       const k = i.toLowerCase();
       if (k.length < 3 || k.length > 24 || /^(spesa|cena)\b/.test(k)) return;
-      (c[k] = c[k] || { i: cap(i), n: 0 }).n++; // la lista parte dalle ultime: resta il nome scritto più di recente
+      const o = c[k] = c[k] || { i: cap(i), n: 0, g: [] }, g = new Date(b.at).setHours(0, 0, 0, 0); o.n++; if (!o.g.includes(g)) o.g.push(g); // la lista parte dalle ultime: resta il nome scritto più di recente
     }));
-    const l = Object.entries(c).filter(([k, x]) => x.n > 1 && !gia.includes(k)).map(([, x]) => x).sort((a, b) => b.n - a.n).slice(0, 6);
+    // presa almeno tre volte in giorni diversi: so ogni quanto la prendete, e quando è quasi ora sale in cima
+    Object.values(c).forEach(x => { const n = x.g.length, ogni = n > 2 ? (x.g[0] - x.g[n - 1]) / (n - 1) / DAY : 0, da = (Date.now() - x.g[0]) / DAY; x.fin = ogni >= 4 && da >= ogni * .85 && da < ogni * 3 ? da / ogni : 0; });
+    const l = Object.entries(c).filter(([k, x]) => x.n > 1 && !gia.includes(k)).map(([, x]) => x).sort((a, b) => b.fin - a.fin || b.n - a.n).slice(0, 6);
     return l.length ? `<section class="conti sf"><div class="conti-head"><span class="sp-ttl"><b>Le prendete spesso</b></span><small>Tocca e va in lista</small></div>
-      <div class="sf-l">${l.map(x => `<button class="sf-b" data-miss="${esc(x.i)}" type="button">${icon(iconFor(x.i))}<span>${esc(x.i)}</span></button>`).join('')}</div></section>` : '';
+      <div class="sf-l">${l.map(x => `<button class="sf-b ${x.fin ? 'sf-f' : ''}" data-miss="${esc(x.i)}" type="button">${icon(iconFor(x.i))}<span>${esc(x.i)}${x.fin ? `<small>L'ultima ${giorniFa(x.g[0])}</small>` : ''}</span>${x.fin ? '<em>Sta per finire?</em>' : ''}</button>`).join('')}</div></section>` : '';
   }
   function recentiHtml() {
     const viste = new Set(), l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length).flatMap(b => b.items.map(i => ({ i, b })))
@@ -2071,8 +2074,8 @@
   }
   // quanto si è speso in casa in un mese, e quanto toccava a me (come nello storico: niente rimborsi né favori a una persona sola)
   function meseConti(y, m) {
-    const da = new Date(y, m, 1).getTime(), a = new Date(y, m + 1, 1).getTime(), l = buys().filter(vedo).filter(b => b.x && b.k !== 'saldo' && b.x.type !== 'per' && b.at >= da && b.at < a);
-    return { nome: MONTHS_LONG[new Date(y, m, 1).getMonth()], tot: l.reduce((t, b) => t + b.eur, 0), mia: l.reduce((t, b) => t + quotaDi(b.x, me()), 0) };
+    const da = new Date(y, m, 1).getTime(), a = new Date(y, m + 1, 1).getTime(), l = buys().filter(b => b.x && !(amiciDi(b.x).length && traDi(b.x).length === 1) && b.k !== 'saldo' && b.x.type !== 'per' && b.at >= da && b.at < a);
+    return { nome: MONTHS_LONG[new Date(y, m, 1).getMonth()], tot: l.reduce((t, b) => t + b.eur, 0), mia: l.reduce((t, b) => t + quotaDi(b.x, me()), 0), chi: l.reduce((o, b) => { o[b.x.by] = (o[b.x.by] || 0) + b.eur; return o; }, {}) };
   }
   // il mese in corso; nei primi sette giorni quello appena finito, confrontato con quello prima
   function meseHtml() {
@@ -2081,7 +2084,8 @@
     if (!x.tot && !prima.tot) return '';
     return `<section class="conti ms"><div class="conti-head"><span class="sp-ttl"><b>${chiuso ? `Com'è andato ${x.nome}` : cap(x.nome)}</b></span>${chiuso ? '' : '<small>Fin qui</small>'}</div>
       <button class="ms-b" data-storico="1" type="button"><span><small>Spesi in casa</small><b>${euro(x.tot)}</b></span><span><small>La tua parte</small><b>${euro(x.mia)}</b></span></button>
-      ${prima.tot ? `<p class="ms-p">${chiuso ? (Math.abs(diff) < 100 ? `Più o meno come ${prima.nome}` : `${euro(Math.abs(diff))} in ${diff > 0 ? 'più' : 'meno'} di ${prima.nome}`) : `In tutto ${prima.nome}: ${euro(prima.tot)}, la tua parte ${euro(prima.mia)}`}</p>` : ''}</section>`;
+      ${prima.tot ? `<p class="ms-p">${chiuso ? (Math.abs(diff) < 100 ? `Più o meno come ${prima.nome}` : `${euro(Math.abs(diff))} in ${diff > 0 ? 'più' : 'meno'} di ${prima.nome}`) : `In tutto ${prima.nome}: ${euro(prima.tot)}, la tua parte ${euro(prima.mia)}`}</p>` : ''}
+      ${x.tot ? `<button class="ms-go" data-mesefoto="${chiuso ? 'scorso' : 'ora'}" type="button">${icon('send')}<span>Manda il riepilogo</span></button>` : ''}</section>`;
   }
   // quanto devo e quanto mi devono, in tutto
   function sumConti() {
@@ -2538,10 +2542,8 @@
     const per = x.quote ? tra.map(p => quotaDi(x, p)) : tra.map((p, i) => Math.floor(x.amount / tra.length) + (i < x.amount % tra.length ? 1 : 0));
     return { cosa: x.what || 'Spesa', at: x.at, tot: x.amount + am, da: nick(x.by), righe: [...tra.map((p, i) => ({ n: nick(p), c: per[i], p, paga: p === x.by })), ...amici.map(o => ({ n: o.n, c: o.c }))].filter(y => y.c > 0) };
   }
-  async function contoFoto(x) {
-    const d = contoDati(x), W = 1080, R = 124, H = 560 + d.righe.length * R + 190, cv = document.createElement('canvas'), g = cv.getContext('2d');
-    try { await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('800 36px Nunito')]); } catch (e) {}
-    cv.width = W; cv.height = H;
+  // le stesse forme per tutte le foto da mandare
+  function pennelli(g) {
     const box = (x0, y, w, h, r, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(x0 + r, y); g.arcTo(x0 + w, y, x0 + w, y + h, r); g.arcTo(x0 + w, y + h, x0, y + h, r); g.arcTo(x0, y + h, x0, y, r); g.arcTo(x0, y, x0 + w, y, r); g.fill(); };
     const txt = (t, x0, y, font, c, al = 'left', max = 9999) => {
       g.font = font; g.fillStyle = c; g.textAlign = al; g.textBaseline = 'middle';
@@ -2549,9 +2551,25 @@
       g.fillText(t, x0, y);
     };
     const tile = (l, x0, y, z, c, dk, on) => { box(x0, y + z * .09, z, z, z * .3, dk); box(x0, y, z, z, z * .3, c); txt(l, x0 + z / 2, y + z * .53, `600 ${Math.round(z * .52)}px Fredoka, sans-serif`, on, 'center'); };
+    return { box, txt, tile };
+  }
+  function fotoTesta(g, W, H) {
+    const { tile, txt } = pennelli(g);
     g.fillStyle = '#8a4be0'; g.fillRect(0, 0, W, H);
     [['D', '#ff9600', '#c87400', '#2b1a00'], ['E', '#2b8000', '#1e5c00', '#fff'], ['M', '#6531b0', '#4a2288', '#fff'], ['K', '#2f63d8', '#1f47a8', '#fff']].forEach(([l, c, k, on], i) => tile(l, 70 + i * 80, 62, 70, c, k, on));
     txt('house', 404, 100, '600 52px Fredoka, sans-serif', '#fff');
+  }
+  function coloriDi(p) {
+    const e = document.body.appendChild(Object.assign(document.createElement('i'), { className: `p-${p}`, hidden: true })), st = getComputedStyle(e), c = [st.getPropertyValue('--p').trim() || '#5b6478', st.getPropertyValue('--pd').trim() || '#3f4658', st.getPropertyValue('--on').trim() || '#fff'];
+    e.remove();
+    return c;
+  }
+  async function contoFoto(x) {
+    const d = contoDati(x), W = 1080, R = 124, H = 560 + d.righe.length * R + 190, cv = document.createElement('canvas'), g = cv.getContext('2d');
+    try { await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('800 36px Nunito')]); } catch (e) {}
+    cv.width = W; cv.height = H;
+    const { box, txt, tile } = pennelli(g);
+    fotoTesta(g, W, H);
     const gg = new Date(d.at); txt(`${gg.getDate()} ${MONTHS_LONG[gg.getMonth()].toLowerCase()}`, W - 70, 100, '800 36px Nunito, sans-serif', '#fff', 'right');
     txt(d.cosa, 70, 232, '600 62px Fredoka, sans-serif', '#fff', 'left', W - 140);
     txt(euro(d.tot), 70, 334, '600 104px Fredoka, sans-serif', '#fff', 'left', W - 140);
@@ -2559,17 +2577,59 @@
     const y0 = 490, h = d.righe.length * R + 32;
     box(50, y0 + 12, W - 100, h, 48, '#6531b0'); box(50, y0, W - 100, h, 48, '#fff');
     d.righe.forEach((o, i) => {
-      const y = y0 + 16 + i * R, st = o.p ? getComputedStyle(document.body.appendChild(Object.assign(document.createElement('i'), { className: `p-${o.p}`, hidden: true }))) : null;
-      const c = st ? [st.getPropertyValue('--p').trim(), st.getPropertyValue('--pd').trim(), st.getPropertyValue('--on').trim() || '#fff'] : ['#5b6478', '#3f4658', '#fff'];
-      if (st) document.body.lastElementChild.remove();
+      const y = y0 + 16 + i * R, c = o.p ? coloriDi(o.p) : ['#5b6478', '#3f4658', '#fff'];
       if (i) { g.fillStyle = '#e6e9f1'; g.fillRect(90, y - 2, W - 180, 4); }
-      tile(o.p ? PEOPLE[o.p].ini : [...o.n][0].toUpperCase(), 88, y + 23, 74, c[0] || '#5b6478', c[1] || '#3f4658', c[2]);
+      tile(o.p ? PEOPLE[o.p].ini : [...o.n][0].toUpperCase(), 88, y + 23, 74, ...c);
       txt(o.n, 190, y + (o.paga ? 45 : 62), '600 46px Fredoka, sans-serif', '#1e2430', 'left', 480);
       if (o.paga) txt('Ha già pagato', 190, y + 90, '800 30px Nunito, sans-serif', '#1e5c00');
       txt(euro(o.c), W - 90, y + 62, '600 50px Fredoka, sans-serif', o.paga ? '#5b6478' : '#1e2430', 'right');
     });
     txt(`I soldi vanno a ${d.da}`, W / 2, y0 + h + 92, '600 46px Fredoka, sans-serif', '#fff', 'center', W - 140);
     return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('foto')), 'image/png'));
+  }
+  // il mese in una foto: quanto abbiamo speso, chi ha pagato e chi deve cosa a chi adesso
+  function meseDati(quale) {
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth() - (quale === 'scorso' ? 1 : 0), x = meseConti(y, m), g = Object.keys(PEOPLE), pays = Object.values(state.pays || {}), deb = [];
+    g.forEach((a, i) => g.slice(i + 1).forEach(b => { const v = Math.round(pays.reduce((t, z) => t + effetto(z, b, a), 0)); if (Math.abs(v) >= 1) deb.push(v > 0 ? { da: b, a, c: v } : { da: a, a: b, c: -v }); }));
+    return { nome: `${cap(x.nome)} ${new Date(y, m, 1).getFullYear()}`, sub: quale === 'scorso' ? 'Spesi in casa' : `Spesi in casa fino al ${d.getDate()} ${x.nome}`, tot: x.tot, chi: [...new Set([...IDS, ...Object.keys(x.chi)])].filter(p => PEOPLE[p]).map(p => ({ p, c: x.chi[p] || 0 })).sort((a, b) => b.c - a.c), deb: deb.sort((a, b) => b.c - a.c) };
+  }
+  async function meseFoto(d) {
+    const W = 1080, R = 112, nd = Math.max(1, d.deb.length), h1 = d.chi.length * R + 32, h2 = nd * R + 32, y1 = 560, y2 = y1 + h1 + 110, H = y2 + h2 + 80, cv = document.createElement('canvas'), g = cv.getContext('2d');
+    try { await Promise.all([document.fonts.load('600 60px Fredoka'), document.fonts.load('800 36px Nunito')]); } catch (e) {}
+    cv.width = W; cv.height = H;
+    const { box, txt, tile } = pennelli(g), F = z => `600 ${z}px Fredoka, sans-serif`, N = z => `800 ${z}px Nunito, sans-serif`, faccia = (p, x, y) => tile(PEOPLE[p].ini, x, y, 68, ...coloriDi(p)), riga = (i, y) => { if (i) { g.fillStyle = '#e6e9f1'; g.fillRect(90, y - 2, W - 180, 4); } };
+    fotoTesta(g, W, H);
+    txt(d.nome, 70, 226, F(62), '#fff', 'left', W - 140);
+    txt(euro(d.tot), 70, 324, F(104), '#fff', 'left', W - 140);
+    txt(d.sub, 70, 412, N(38), '#fff', 'left', W - 140);
+    txt('Chi ha pagato', 70, y1 - 42, F(42), '#fff');
+    box(50, y1 + 12, W - 100, h1, 48, '#6531b0'); box(50, y1, W - 100, h1, 48, '#fff');
+    d.chi.forEach((o, i) => { const y = y1 + 16 + i * R; riga(i, y); faccia(o.p, 88, y + 20); txt(nick(o.p), 184, y + 56, F(44), '#1e2430', 'left', 480); txt(euro(o.c), W - 90, y + 56, F(48), o.c ? '#1e2430' : '#5b6478', 'right'); });
+    txt('Da sistemare adesso', 70, y2 - 42, F(42), '#fff');
+    box(50, y2 + 12, W - 100, h2, 48, '#6531b0'); box(50, y2, W - 100, h2, 48, '#fff');
+    if (!d.deb.length) txt('Niente, siamo tutti pari', W / 2, y2 + h2 / 2, F(44), '#1e5c00', 'center', W - 180);
+    d.deb.forEach((o, i) => { const y = y2 + 16 + i * R; riga(i, y); faccia(o.da, 88, y + 20); const t = `${nick(o.da)} deve a ${nick(o.a)}`; let z = 40; while (z > 24 && (g.font = F(z), g.measureText(t).width > 540)) z -= 2; /* un nome lungo si scrive più piccolo, mai tagliato */ txt(t, 184, y + 56, F(z), '#1e2430', 'left', 540); txt(euro(o.c), W - 90, y + 56, F(48), '#b3261e', 'right'); });
+    return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('foto')), 'image/png'));
+  }
+  // la foto è pronta: si vede nel foglio e il tasto si accende
+  function fotoPronta(b, nome, alt) {
+    contoFile = new File([b], `${nome}.png`, { type: 'image/png' });
+    if (contoUrl) URL.revokeObjectURL(contoUrl);
+    contoUrl = URL.createObjectURL(b);
+    const puo = !!(navigator.canShare && navigator.canShare({ files: [contoFile] })), go = $('#sheet [data-contomanda]');
+    $('#sheet .ct-f').innerHTML = `<img src="${contoUrl}" alt="${esc(alt)}">`;
+    go.disabled = false; go.dataset.contomanda = puo ? 'share' : 'file'; go.querySelector('span').textContent = puo ? 'Manda la foto' : 'Scarica la foto';
+  }
+  async function openMese(quale) {
+    $('#sheet').dataset.locked = '0'; contoFile = null;
+    const d = meseDati(quale);
+    openSheet(`${foglio('mandaconto', 'Riepilogo del mese')}<div class="ct-f" data-pid="mese"><p class="ct-w">Preparo la foto…</p></div>
+      <button class="mk-go" data-contomanda="1" type="button" disabled>${icon('send')}<span>Manda la foto</span></button>`);
+    try {
+      const b = await meseFoto(d), box = $('#sheet .ct-f');
+      if (!box || box.dataset.pid !== 'mese') return;
+      fotoPronta(b, `riepilogo-${d.nome.toLowerCase().replace(/ /g, '-')}`, `${d.nome}, ${euro(d.tot)}. ${d.chi.map(o => `${nick(o.p)} ha pagato ${euro(o.c)}`).join(', ')}. ${d.deb.map(o => `${nick(o.da)} deve ${euro(o.c)} a ${nick(o.a)}`).join(', ')}`);
+    } catch (e) { const w = $('#sheet .ct-w'); if (w) w.textContent = 'La foto non è riuscita. Chiudi e riprova'; }
   }
   async function openConto(pid, back = '') {
     const x = (state.pays || {})[pid];
@@ -2581,12 +2641,8 @@
     try {
       const b = await contoFoto(x), box = $('#sheet .ct-f');
       if (!box || box.dataset.pid !== pid) return;
-      contoFile = new File([b], `conto-${(x.what || 'spesa').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'spesa'}.png`, { type: 'image/png' });
-      if (contoUrl) URL.revokeObjectURL(contoUrl);
-      contoUrl = URL.createObjectURL(b);
-      const d = contoDati(x), puo = !!(navigator.canShare && navigator.canShare({ files: [contoFile] })), go = $('#sheet [data-contomanda]');
-      box.innerHTML = `<img src="${contoUrl}" alt="${esc(`${d.cosa}, ${euro(d.tot)}. ${d.righe.map(o => `${o.n} ${euro(o.c)}`).join(', ')}`)}">`;
-      go.disabled = false; go.dataset.contomanda = puo ? 'share' : 'file'; go.querySelector('span').textContent = puo ? 'Manda la foto' : 'Scarica la foto';
+      const d = contoDati(x);
+      fotoPronta(b, `conto-${(x.what || 'spesa').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'spesa'}`, `${d.cosa}, ${euro(d.tot)}. ${d.righe.map(o => `${o.n} ${euro(o.c)}`).join(', ')}`);
     } catch (e) { const w = $('#sheet .ct-w'); if (w) w.textContent = 'La foto non è riuscita. Chiudi e riprova'; }
   }
   // lo scontrino si scarica solo quando lo si apre
@@ -3476,6 +3532,7 @@
       ${old.length ? `<button class="btn-text st-all" data-billold="1" type="button" aria-expanded="${billsOpen}">${billsOpen ? 'Nascondi le pagate' : `Già pagate (${old.length})`}</button>${billsOpen ? old.map(billRow).join('') : ''}` : ''}
     </section>`;
   }
+  const notaIc = n => /contator|luce|quadro|salvavita|corrente/i.test(n) ? 'lampadina' : /chiav|porton|citofon|cancell/i.test(n) ? 'porta' : /caldaia|gas|termosif/i.test(n) ? 'fiamma' : /acqua|rubinett/i.test(n) ? 'goccia' : /carta|plastica|vetro|umido|spazzatur|rifiut|raccolta/i.test(n) ? 'trash' : 'casa';
   function renderInfo() {
     const inf = infoOf(), mgr = !lim && isManager(me());
     const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
@@ -3497,6 +3554,10 @@
         <div class="in-head"><span class="in-ic in-ic-red">${icon('telefono')}</span><span class="in-t"><small>Numeri utili</small><b>${nums.length ? `${nums.length} numer${nums.length === 1 ? 'o' : 'i'}` : 'Ancora nessuno'}</b></span>${mgr ? `<button class="mini-btn" data-inum="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
         <div class="nu-list">${nums.map(n => `<div class="nu-row"><span class="nu-t"><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span><a class="fo-tel" href="tel:${esc(String(n.tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(n.nome)}">${icon('telefono')}</a>${mgr ? `<button class="in-edit" data-inum="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
       </section>
+      ${!lim && (mgr || ordered(inf.note).length) ? `<section class="in-card">
+        <div class="in-head"><span class="in-ic in-ic-blue">${icon('casa')}</span><span class="in-t"><small>Regole e altro</small><b>Cose da sapere</b></span>${mgr ? `<button class="mini-btn" data-inota="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
+        ${ordered(inf.note).length ? `<div class="nu-list">${ordered(inf.note).map(n => `<div class="nu-row no-row"><i>${icon(notaIc(n.nome))}</i><span class="nu-t"><b>${esc(n.nome)}</b><small>${richText(n.txt)}</small></span>${mgr ? `<button class="in-edit" data-inota="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>` : '<p class="in-empty">Dov\'è il contatore, quando passa la plastica, a che ora si fa silenzio.</p>'}
+      </section>` : ''}
       ${lim ? '' : `<section class="in-card in-con">
         <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>Affitto e scadenza</small><b>Contratto</b></span>${edit('contratto')}</div>
         ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
@@ -3623,6 +3684,17 @@
         <p class="login-err" id="ifErr" role="alert"></p>
         <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
         ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="forn/${id}" type="button">${icon('trash')}Togli questo fornitore</button>`}
+      </form>`);
+    }
+    if (kind === 'nota') {
+      const n = id === 'new' ? {} : (inf.note || {})[id] || {};
+      return openSheet(`${foglio('nota', id === 'new' ? 'Nuova cosa da sapere' : 'Cosa da sapere')}
+      <form class="sheet-form" data-form="inota" data-id="${id}">
+        <label class="field"><span>Di cosa si parla</span><input class="input" name="nome" maxlength="40" required value="${esc(n.nome || '')}" placeholder="Es. Contatore della luce" autocomplete="off"></label>
+        <div class="chips">${['Contatore della luce', 'Rubinetto dell\'acqua', 'Raccolta differenziata', 'Caldaia', 'Silenzio la sera', 'Ospiti'].map(t => `<button class="chip" data-fill="nome" data-val="${esc(t)}" type="button">${t}</button>`).join('')}</div>
+        <label class="field"><span>Cosa bisogna sapere</span><textarea class="input" name="txt" maxlength="240" rows="3" required placeholder="Es. È nell'androne, il secondo da sinistra">${esc(n.txt || '')}</textarea></label>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
+        ${id === 'new' ? '' : `<button class="btn-text g-kdel" data-idel="note/${id}" type="button">${icon('trash')}Togli questa cosa</button>`}
       </form>`);
     }
     if (kind === 'contratto') {
@@ -4640,7 +4712,7 @@
   const backBtn = b => b ? `<button class="x-btn" ${b} type="button" aria-label="Indietro">${icon('left')}</button>` : '';
   // gli altri fogli: [disegno, colore]. Prendono lo stesso aspetto di quelli di "Che si fa?"
   const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], spesa: ['cart', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
-    pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
+    pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
     sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
@@ -5068,6 +5140,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.gcdedit) return openCdSheet();
     if (d.iedit) return openInfoSheet(d.iedit);
     if (d.inum) return openInfoSheet('num', d.inum);
+    if (d.inota) return openInfoSheet('nota', d.inota);
     if (d.iforn) return openInfoSheet('forn', d.iforn);
     if (d.ibill) return openInfoSheet('bill', d.ibill);
     if ('blt' in d) {
@@ -5095,7 +5168,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (d.idel) {
       if (!isManager(me())) return;
-      const [che, id] = d.idel.split('/'), o = { bollette: ['doc', 'Togliere la bolletta?', billPay(id) ? 'La spesa nei Conti resta.' : 'Non la vede più nessuno.'], numeri: ['telefono', 'Togliere il numero?', 'Non lo vede più nessuno.'], forn: ['lampadina', 'Togliere il fornitore?', 'Non lo vede più nessuno.'] }[che] || ['trash', 'Togliere davvero?', ''];
+      const [che, id] = d.idel.split('/'), o = { bollette: ['doc', 'Togliere la bolletta?', billPay(id) ? 'La spesa nei Conti resta.' : 'Non la vede più nessuno.'], numeri: ['telefono', 'Togliere il numero?', 'Non lo vede più nessuno.'], note: ['casa', 'Togliere questa cosa?', 'Non la vede più nessuno.'], forn: ['lampadina', 'Togliere il fornitore?', 'Non lo vede più nessuno.'] }[che] || ['trash', 'Togliere davvero?', ''];
       conferma({ ic: o[0], t: o[1], s: o[2], si: 'Togli' }).then(ok => ok && setPath(`config/info/${d.idel}`, null).then(() => { closeSheet(); render(); })).catch(() => {});
       return;
     }
@@ -5137,6 +5210,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.dvfatto) return dvFatto(b.closest('form'));
     if (d.dvamico) { const f = b.closest('form'); dvAmico(f); return f.amico.focus({ preventScroll: true }); }
     if (d.conto) return openConto(d.conto, `data-payedit="${d.conto}"`);
+    if (d.mesefoto) return void openMese(d.mesefoto);
     if (d.contomanda) {
       if (!contoFile) return;
       if (d.contomanda === 'share') return void navigator.share({ files: [contoFile] }).catch(e => { if (e.name !== 'AbortError') { b.dataset.contomanda = 'file'; b.querySelector('span').textContent = 'Scarica la foto'; } });
@@ -5634,13 +5708,17 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (f.dataset.k === 'new') toast('Ora scegli i giorni del nuovo turno', 'calendario');
       return;
     }
-    if (/^i(casa|num|forn|con|bill)$/.test(f.dataset.form)) {
+    if (/^i(casa|num|nota|forn|con|bill)$/.test(f.dataset.form)) {
       if (!isManager(me())) return;
       const k = f.dataset.form, id = f.dataset.id === 'new' ? uid() : f.dataset.id;
       const v = x => (f[x] ? f[x].value.trim() : '');
       let path, val;
       if (k === 'icasa') { path = 'config/info'; val = null; Promise.all([setPath('config/info/indirizzo', v('indirizzo').slice(0, 90)), setPath('config/info/wifiNome', v('wifiNome').slice(0, 40)), setPath('config/info/wifiPass', v('wifiPass').slice(0, 63))]).then(() => { toast('Salvato', 'check', 'ok'); render(); }).catch(() => {}); closeSheet(); return; }
       if (k === 'inum') { path = `config/info/numeri/${id}`; val = { nome: v('nome').slice(0, 40), tel: v('tel').slice(0, 24) }; }
+      if (k === 'inota') {
+        if (!v('nome') || !v('txt')) return;
+        path = `config/info/note/${id}`; val = { nome: v('nome').slice(0, 40), txt: v('txt').slice(0, 240) };
+      }
       if (k === 'iforn') {
         const cosa = [...f.querySelectorAll('[data-utpick].on')].map(x => x.dataset.utpick);
         if (!cosa.length) { $('#ifErr').textContent = 'Scegli almeno gas, luce, acqua o fibra'; return; }

@@ -6061,3 +6061,19 @@ form:has([name="chi"][value="*"]:checked) .px-nota { display: block; }
 #sheet .st-q .input { width: 100%; min-height: 50px; padding-left: 45px; }
 .fq .act-si { background: #2b8000 !important; color: #fff !important; box-shadow: 0 4px 0 #1e5c00 !important; border: 0; } .fq .act-si span { color: #fff !important; }
 .fq-a { flex-wrap: wrap; max-width: 170px; }
+
+/* ---------- sta per finire, riepilogo da mandare, cose da sapere, scritte intere ---------- */
+.sf-f { flex: 1 1 100%; min-height: 56px; background: rgba(255, 200, 0, .2); box-shadow: 0 3px 0 rgba(214, 160, 0, .5); }
+.sf-f .ic, :root[data-theme="night"] .sf-f .ic { color: #8a5a00; } :root[data-theme="night"] .sf-f .ic { color: #ffd24a; }
+.sf-f span { flex: 1; min-width: 0; text-align: left; } .sf-f small { display: block; margin-top: 4px; font: 700 12px/1.2 var(--f); color: var(--muted); }
+.sf-f em { flex: none; font: 800 12px/1.1 var(--f); font-style: normal; color: #6b4600; } :root[data-theme="night"] .sf-f em { color: #ffd24a; }
+.sf-f:active { box-shadow: 0 1px 0 rgba(214, 160, 0, .5); }
+.ms-go { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 48px; margin: 14px 0 4px; border: 0; border-radius: 16px; background: rgba(138, 75, 224, .13); box-shadow: 0 4px 0 rgba(138, 75, 224, .3); color: #5a2aa0; font: 600 16px/1 var(--fd); }
+.ms-go .ic { width: 20px; height: 20px; } :root[data-theme="night"] .ms-go { color: #d9c2ff; } .ms-go:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(138, 75, 224, .3); }
+.no-row { align-items: flex-start; } .no-row > i { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: #2f63d8; color: #fff; } .no-row > i .ic { width: 20px; height: 20px; }
+.no-row .nu-t small { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; } .no-row .nu-t b { font: 600 16px/1.2 var(--fd); }
+.sheet-form textarea.input { min-height: 96px; padding-top: 13px; line-height: 1.4; resize: none; }
+.home .now-t small { white-space: normal; }
+.pay-ed.link-del { width: 38px; height: 38px; border-radius: 12px; } .pay-ed .ic { width: 18px !important; height: 18px !important; }
+@media (max-width: 350px) { .composer .cp-in { gap: 7px; } .composer .cp-in .av { width: 32px; height: 32px; } .composer .cp-in span:last-child { padding: 0 9px; font-size: 14px; } }
+@media (max-width: 350px) { .composer .cp-in span:last-child { display: flex; align-items: center; min-height: 48px; padding: 5px 10px; line-height: 1.2; white-space: normal; } }
