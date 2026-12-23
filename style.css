@@ -6031,3 +6031,18 @@ body.has-dock .screen.prof { padding-bottom: 84px; }
 /* ---------- ritocchi: numeretti più leggibili ---------- */
 .nav .nav-item:not(.active) .nav-badge { background: #d93a3a !important; }
 .nav .nav-item:not(.active) .nav-badge-blue { background: #2f63d8 !important; }
+
+/* ---------- ognuno paga il suo; il mese nei Conti ---------- */
+#sheet .px-tutti { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 52px; margin: 0 0 10px; }
+.px-tutti .ic { width: 20px; height: 20px; }
+.px-nota { display: none; margin: 14px 2px 0; font: 700 14px/1.35 var(--f); color: var(--muted); }
+form:has([name="chi"][value="*"]:checked) .px-nota { display: block; }
+.ms-b { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.ms-b > span { display: grid; gap: 5px; padding: 12px 14px; border-radius: 16px; background: rgba(127, 127, 127, .12); }
+.ms-b small { font: 700 12px/1.2 var(--f); color: var(--muted); } .ms-b b { font: 600 20px/1 var(--fd); font-variant-numeric: tabular-nums; }
+.ms-b:active { transform: translateY(2px); }
+.ms-p { margin: 12px 2px 2px; font: 700 14px/1.35 var(--f); color: var(--muted); }
+#sheet .px .px-tutti { flex-direction: row; font: 600 16px/1 var(--fd); }
+#sheet .px .px-tutti span { font: 600 16px/1 var(--fd); }
+#sheet .px .px-tutti:has(input:checked) { background: var(--t); color: #fff; box-shadow: 0 4px 0 var(--td); }
+#sheet .px .px-tutti:has(input:checked) :is(.ic, span) { color: #fff; }

@@ -2053,13 +2053,19 @@
       }).join('')}
       ${l.length > 5 ? `<button class="btn-text st-all" data-recall="1" type="button" aria-expanded="${recAll}">${recAll ? 'Mostra meno' : `Vedi tutte (${l.length})`}</button>` : ''}</section>`;
   }
-  // nei Conti: gli ultimi sette giorni, una riga per persona
-  function boughtHtml(tutti) {
-    const l = byWho(buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 7 * DAY));
-    if (!l.length) return '';
-    return `<section class="conti by"><div class="conti-head"><span class="sp-ttl"><b>Chi ha comprato cosa</b></span><small>Ultimi 7 giorni</small></div>
-      ${l.map(o => `<button class="by-top" data-storico="${o.who}" type="button" aria-label="${chiE(o.who)}: ${nCose(o.items.length)}. Tocca per lo storico">${av(o.who)}<span class="now-t"><b>${chiE(o.who)}</b><small>${[...new Set(o.items.map(({ i }) => i))].map(esc).join(', ')}</small></span><span class="by-n"><b>${o.eur ? euro(o.eur) : 'Senza prezzo'}</b><small>${nCose(o.items.length)}</small></span></button>`).join('')}
-      ${tutti ? `<button class="btn-text st-all" data-storico="1" type="button">Tutti gli acquisti${icon('right')}</button>` : ''}</section>`;
+  // quanto si è speso in casa in un mese, e quanto toccava a me (come nello storico: niente rimborsi né favori a una persona sola)
+  function meseConti(y, m) {
+    const da = new Date(y, m, 1).getTime(), a = new Date(y, m + 1, 1).getTime(), l = buys().filter(vedo).filter(b => b.x && b.k !== 'saldo' && b.x.type !== 'per' && b.at >= da && b.at < a);
+    return { nome: MONTHS_LONG[new Date(y, m, 1).getMonth()], tot: l.reduce((t, b) => t + b.eur, 0), mia: l.reduce((t, b) => t + quotaDi(b.x, me()), 0) };
+  }
+  // il mese in corso; nei primi sette giorni quello appena finito, confrontato con quello prima
+  function meseHtml() {
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth(), scorso = meseConti(y, m - 1), chiuso = d.getDate() <= 7 && scorso.tot > 0;
+    const x = chiuso ? scorso : meseConti(y, m), prima = chiuso ? meseConti(y, m - 2) : scorso, diff = Math.round(x.tot - prima.tot);
+    if (!x.tot && !prima.tot) return '';
+    return `<section class="conti ms"><div class="conti-head"><span class="sp-ttl"><b>${chiuso ? `Com'è andato ${x.nome}` : cap(x.nome)}</b></span>${chiuso ? '' : '<small>Fin qui</small>'}</div>
+      <button class="ms-b" data-storico="1" type="button"><span><small>Spesi in casa</small><b>${euro(x.tot)}</b></span><span><small>La tua parte</small><b>${euro(x.mia)}</b></span></button>
+      ${prima.tot ? `<p class="ms-p">${chiuso ? (Math.abs(diff) < 100 ? `Più o meno come ${prima.nome}` : `${euro(Math.abs(diff))} in ${diff > 0 ? 'più' : 'meno'} di ${prima.nome}`) : `In tutto ${prima.nome}: ${euro(prima.tot)}, la tua parte ${euro(prima.mia)}`}</p>` : ''}</section>`;
   }
   // quanto devo e quanto mi devono, in tutto
   function sumConti() {
@@ -2149,9 +2155,9 @@
         </div>`).join('') : att.length ? '' : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
     </section>
     ${recent.length ? `<section class="conti"><div class="conti-head"><span class="sp-ttl"><b>Ultimi movimenti</b></span></div>${recent.map(buyRow).join('')}<button class="btn-text st-all" data-storico="1" type="button">Vedi tutti${icon('right')}</button></section>` : ''}
+    ${meseHtml()}
     ${fisseHtml()}
-    ${bolletteHtml()}
-    ${boughtHtml(!recent.length)}`;
+    ${bolletteHtml()}${!recent.length && buys().some(vedo) ? `<button class="btn-text st-all" data-storico="1" type="button">Tutti gli acquisti${icon('right')}</button>` : ''}`;
   }
   // promemoria di un debito: uno ogni tre giorni al massimo
   const soldiNudge = (da, a) => Object.values(state.nudges || {}).filter(n => n && n.soldi > 0 && n.by === da && n.to === a && Date.now() - n.at < 3 * DAY).sort((x, y) => y.at - x.at)[0];
@@ -2213,9 +2219,9 @@
     const l = fisse(), mgr = !lim && isManager(me());
     if (!l.length && !mgr) return '';
     return `<section class="conti bl" id="fisse">
-      <div class="conti-head"><span class="sp-ttl"><b>Ogni mese</b><small>${l.length ? 'Si segnano da sole' : 'Affitto, fibra, abbonamenti'}</small></span>${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
+      <div class="conti-head"><span class="sp-ttl"><b>Ogni mese</b><small>${l.length ? 'Ci penso io a ricordarle' : 'Affitto, fibra, abbonamenti'}</small></span>${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
       ${l.map(x => { const q = quotaDi(x, me()), tag = mgr ? 'button' : 'div';
-        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, paga ${x.by === me() ? 'tu' : esc(nick(x.by))}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}></div>`; }).join('')}
+        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, ${x.ognuno ? 'ognuno paga il suo' : `paga ${x.by === me() ? 'tu' : esc(nick(x.by))}`}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}></div>`; }).join('')}
     </section>`;
   }
   const FISSE = [['Affitto', 'casa'], ['Fibra', 'wifi'], ['Luce e gas', 'lampadina'], ['Pulizie', 'spugna'], ['Abbonamento', 'film'], ['', 'matita']];
@@ -2227,7 +2233,7 @@
     if (!x && cosa === undefined) return openSheet(`${foglio('fissa', 'Nuova spesa fissa')}
       ${shKick('Cosa pagate ogni mese?')}
       <div class="mk-grid">${FISSE.map(([t, ic], i) => shTile(`data-fissan="${t}"`, ic, t || 'Altro', '', i)).join('')}</div>
-      ${shFoot('clock', 'Si segna da sola ogni mese, già divisa')}`);
+      ${shFoot('clock', 'Una volta scritta, ci penso io ogni mese')}`);
     const nome = x ? x.nome : cosa, pronta = FISSE.some(([t]) => t && t === nome);
     openSheet(`${foglio('fissa', esc(nome) || 'Spesa fissa', x ? '' : 'data-fissa="new"')}
       <form class="sheet-form px px-l" data-form="gfissa" data-id="${x ? id : 'new'}">
@@ -2236,7 +2242,8 @@
         ${dvHtml(x ? traDi(x) : IDS, x ? x.quote : null)}
         ${pronta ? '' : `${shKick('Come si chiama?')}<input class="input" name="what" maxlength="40" value="${esc(nome)}" placeholder="Es. Garage" autocomplete="off" aria-label="Come si chiama">`}
         ${shKick('Chi paga?')}
-        ${chiHtml(x ? x.by : me())}
+        ${chiHtml(x ? (x.ognuno ? '*' : x.by) : cosa === 'Affitto' ? '*' : me(), undefined, true)}
+        <p class="px-nota">Non crea debiti: ricordo a ognuno la sua parte tre giorni prima e il giorno stesso.</p>
         ${shKick(x ? 'La prossima volta' : 'Da che giorno?')}
         <input class="input" name="da" type="date" min="${keyOf(todayUtc())}" value="${keyOf(x ? fisPross(x) : todayUtc())}" aria-label="Giorno">
         <p class="login-err" id="gfisErr" role="alert"></p>
@@ -2382,7 +2389,7 @@
   }
   // data-modo: u = parti uguali, q = cifre diverse (chi resta vuoto divide quello che manca)
   const eurIn = c => (c / 100).toFixed(2).replace('.', ',');
-  const chiHtml = (chi, l = [me(), ...IDS.filter(p => p !== me())]) => `<div class="px-r px-chi">${[...new Set([...l, chi])].filter(p => PEOPLE[p]).map(p => `<label class="mk-c mk-p"><input type="radio" name="chi" value="${p}" ${p === chi ? 'checked' : ''}>${av(p, 'av-xs')}<span>${p === me() ? 'Io' : esc(nick(p))}</span></label>`).join('')}</div>`;
+  const chiHtml = (chi, l = [me(), ...IDS.filter(p => p !== me())], tutti = false) => `${tutti ? `<label class="mk-c mk-p px-tutti"><input type="radio" name="chi" value="*" ${chi === '*' ? 'checked' : ''}>${icon('utenti')}<span>Ognuno paga il suo</span></label>` : ''}<div class="px-r px-chi">${[...new Set([...l, chi])].filter(p => PEOPLE[p]).map(p => `<label class="mk-c mk-p"><input type="radio" name="chi" value="${p}" ${p === chi ? 'checked' : ''}>${av(p, 'av-xs')}<span>${p === me() ? 'Io' : esc(nick(p))}</span></label>`).join('')}</div>`;
   const dvBig = (name, cents) => `<div class="px-big"><label><input class="input input-eur" name="${name}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${cents ? eurIn(cents) : ''}" aria-label="Quanto, in euro"><b>€</b></label></div>
         <button class="dv-sum" data-dvapri="1" type="button"><span class="dv-avs" aria-hidden="true"></span><span class="now-t"><b class="dv-each"></b><small class="dv-chi"></small></span>${icon('right')}</button>`;
   // un amico che non abita qui: vale come gli altri nel foglio, con un codice suo (@1, @2…)
@@ -4930,7 +4937,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.fissadel) {
       if (!isManager(me())) return;
       const path = `config/fisse/${d.fissadel}`, old = copyOf(((state.config || {}).fisse || {})[d.fissadel] || null);
-      closeSheet(); setPath(path, null).then(() => { render(); toast('Tolta: quelle già segnate restano', 'trash', 'ok', putBack(path, old)); }).catch(() => {});
+      closeSheet(); setPath(path, null).then(() => { render(); toast(old && old.ognuno ? 'Tolta' : 'Tolta: quelle già segnate restano', 'trash', 'ok', putBack(path, old)); }).catch(() => {});
       return;
     }
     if (d.ricdeb) {
@@ -5619,13 +5626,14 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const id = f.dataset.id === 'new' ? uid() : f.dataset.id, old = ((state.config || {}).fisse || {})[id];
       if (!(cents > 0) || cents > 500000) { err.textContent = cents > 500000 ? 'Al massimo 5.000 € per volta' : 'Scrivi una cifra, es. 29,90'; return; }
       if (dv.err) return dvErr(f, dv.err);
-      if (!dv.tra.some(p => p !== by)) return dvErr(f, 'Scegli chi altro divide');
+      const ognuno = by === '*';
+      if (!ognuno && !dv.tra.some(p => p !== by)) return dvErr(f, 'Scegli chi altro divide');
       if (!nome) { err.textContent = 'Scrivi per cosa è'; return; }
       if (!da || da < keyOf(todayUtc())) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
       closeSheet();
       // se il giorno non cambia resta quello di partenza (il 31 nei mesi corti diventa l'ultimo)
-      setPath(`config/fisse/${id}`, { nome, amount: cents, by, tra: dv.tra, ...(dv.quote ? { quote: dv.quote } : {}), da: old && keyOf(fisPross({ id, ...old })) === da ? old.da : da, creata: me() })
-        .then(() => { render(); toast(old ? 'Salvata' : `Salvata: si segna da sola il ${fmt(utcKey(da))}`, 'calendario', 'ok'); }).catch(() => {});
+      setPath(`config/fisse/${id}`, { nome, amount: cents, by: ognuno ? me() : by, ...(ognuno ? { ognuno: true } : {}), tra: dv.tra, ...(dv.quote ? { quote: dv.quote } : {}), da: old && keyOf(fisPross({ id, ...old })) === da ? old.da : da, creata: me() })
+        .then(() => { render(); toast(old ? 'Salvata' : ognuno ? `Salvata: ve la ricordo per il ${fmt(utcKey(da))}` : `Salvata: si segna da sola il ${fmt(utcKey(da))}`, 'calendario', 'ok'); }).catch(() => {});
       return;
     }
     if (f.dataset.form === 'gfac') {
@@ -5715,7 +5723,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         if (!data) return;
         const id = uid();
         return setPath(`foto/${id}`, { by: me(), at, scope: 'casa', data }, true).then(() => { photoCache[id] = data; fid = id; });
-      }).catch(() => 'senza').then(ko => setPath(`pays/${pid}`, { type: 'spesa', tra, ...(dv.quote ? { quote: dv.quote } : {}), ...(amici.length ? { ospiti: amici } : {}), by: who, amount: dv.casa, what, at, ...(cose.length ? { cose } : {}), ...(fid || tieni ? { foto: fid || tieni } : {}), ...(who !== me() ? { addedBy: me() } : {}) })
+      }).catch(() => 'senza').then(ko => setPath(`pays/${pid}`, { type: 'spesa', tra, ...(dv.quote ? { quote: dv.quote } : {}), ...(amici.length ? { ospiti: amici } : {}), by: who, amount: dv.casa, what, at, ...(cose.length ? { cose } : {}), ...(fid || tieni ? { foto: fid || tieni } : {}), ...(who !== me() ? { addedBy: me() } : {}) }, false, !!vx)
         // correzione: prima si scrive la nuova, poi si toglie la vecchia; se non si può togliere, la nuova se ne va
         .then(() => vx ? setPath(`pays/${vecchio}`, null).catch(er => setPath(`pays/${pid}`, null).then(() => { throw er; })) : null).then(() => {
         render();
