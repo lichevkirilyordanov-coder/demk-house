@@ -6092,3 +6092,10 @@ form:has([name="chi"][value="*"]:checked) .px-nota { display: block; }
 .home .alerts .al-ora.alert-yellow { background: #fff0bd !important; box-shadow: 0 5px 0 #e8cf7c !important; } :root[data-theme="night"] .home .alerts .al-ora.alert-yellow { background: #463a14 !important; box-shadow: 0 5px 0 #2c240b !important; }
 .home .al-ora .alert-body b { font-size: 20px; line-height: 1.15; } .home .alerts .al-ora .alert-body small { color: var(--text); white-space: normal; }
 .home .al-more { min-height: 44px; margin: -6px 0 -14px; background: none; box-shadow: none; color: var(--muted); font: 800 14px/1 var(--f); } .home .al-more:active { transform: none; box-shadow: none; opacity: .6; }
+
+/* ---------- Home: "Da sapere", avvisi importanti e guasti in cima ---------- */
+.home .now-card.is-sap { background: #ffe4cf; box-shadow: 0 5px 0 #efc09c; } :root[data-theme="night"] .home .now-card.is-sap { background: #47290f; box-shadow: 0 5px 0 #2d1908; }
+.home .is-sap .pr-ic { background: #b9510f; color: #fff; } .home .is-sap .now-t b { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home .is-sap .now-t small { color: var(--text); } .home .is-sap .now-act.now-x { background: #fff; box-shadow: 0 3px 0 #efc09c; color: #4a2a12; padding: 0 12px; } :root[data-theme="night"] .home .is-sap .now-act.now-x { background: #6b4322; box-shadow: 0 3px 0 #2d1908; color: #fff; }
+#sheet[data-kind="avviso"] { --t: #2f63d8; --td: #1f47a8; --tr: 47, 99, 216; --tx: #1f47a8; } :root[data-theme="night"] #sheet[data-kind="avviso"] { --tr: 90, 140, 255; --tx: #9dbbff; } #sheet[data-kind="avviso"] .ps-ic { background: var(--t); color: #fff; box-shadow: 0 3px 0 var(--td); }
+.pl-w[data-pk="avviso"] { --c: #2f63d8; }

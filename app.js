@@ -1122,6 +1122,7 @@
       </div>
 
       ${awayCard || presi || instCard() ? `<div class="alerts al-away">${instCard()}${awayCard}${presi}</div>` : ''}
+      ${sapereHtml()}
       ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${(alAll ? alerts : alerts.slice(0, alN)).join('')}${alerts.length > alN ? `<button class="al-more" data-alall type="button" aria-expanded="${alAll}">${alAll ? 'Mostra meno' : `Vedi le altre ${alerts.length - alN}`}</button>` : ''}</div>` : ''}
 
       ${lavatrici().filter(p => p.author === me() && Date.now() >= p.fine).map(lavHomeHtml).join('')}
@@ -1265,6 +1266,13 @@
   // in Spesa: il riquadro intero di chi è al super
   const liveHtml = () => superCards().map(superCardHtml).join('');
   // in Home: quello che succede e non sta nelle quattro righe, una riga per cosa
+  // le cose che tutta la casa deve sapere subito: avvisi importanti e guasti
+  function sapereHtml() {
+    const r = (p, ic, apri, b, s, act) => `<div class="now-row"><span class="pr-ic">${icon(ic)}</span><button class="now-t now-open" ${apri} type="button"><b>${b}</b><small>${s}</small></button>${act}</div>`;
+    const rows = avvList().map(p => r(p, Object.values(AVK).find(x => x[2] && (p.text || '').startsWith(x[2]))?.[1] || 'alert', `data-go="bacheca" data-post="${p.id}"`, esc(p.text || 'Una foto da vedere'), `${p.author === me() ? 'Tu' : esc(nick(p.author))} · ${ago(p.at)}`, `<button class="now-act now-x" data-passato="${p.id}" type="button">È passato</button>`))
+      .concat(guaList().filter(guaSu).map(p => r(p, guaIc(p), `data-evopen="${p.id}"`, esc(p.titolo), guaChi(p), !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '')));
+    return rows.length ? `<h2 class="section-title">Da sapere</h2><div class="now-card is-sap">${rows.join('')}</div>` : '';
+  }
   function nowHtml() {
     const lavs = lavatrici(), rows = [];
     const row = (o) => `<${o.go ? 'button type="button"' : 'div'} class="now-row ${o.cls || ''}" ${o.go || ''}><span class="pr-ic pr-${o.col}">${icon(o.ic)}</span>${o.open ? `<button class="now-t now-open" data-evopen="${o.open}" type="button">` : '<span class="now-t">'}<b>${o.b}</b><small>${o.s}</small>${o.open ? '</button>' : '</span>'}${o.act || (o.go ? icon('right') : '')}</${o.go ? 'button' : 'div'}>`;
@@ -1288,7 +1296,7 @@
       if (!y.length || y.length === IDS.length) return y.length ? 'tutta la casa' : 'ancora nessuno';
       return y.length === altri.length ? `${esc(listNames(y))} ${y.length === 1 ? v[0] : v[1]}` : altri.length ? `tu${altri.length > 1 ? ', ' : ' e '}${esc(listNames(altri))}` : `per ora ${v[2]} solo tu`;
     };
-    guaList().forEach(p => rows.push(row({ open: p.id, col: 'teal', ic: guaIc(p), b: esc(p.titolo), s: guaChi(p), act: !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '' })));
+    guaList().filter(p => !guaSu(p)).forEach(p => rows.push(row({ open: p.id, col: 'teal', ic: guaIc(p), b: esc(p.titolo), s: guaChi(p), act: !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '' })));
     insList().filter(p => !waitsForMe(p)).forEach(p => rows.push(row({ open: p.id, col: 'green', ic: 'spugna', b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['ci sta', 'ci stanno', 'ci stai'])}`, act: (p.going || {})[me()] === true ? `<button class="now-act now-ok" data-insdone="${p.id}" type="button">Fatto</button>` : '' })));
     if (homeOn('eventi')) upcomingEvents().filter(p => !waitsForMe(p)).slice(0, 3).forEach(p => rows.push(row({ go: `data-evopen="${p.id}"`, col: 'orange', ic: evtTheme(p.titolo)[1], b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['c\'è', 'ci sono', 'ci sei'])}` })));
     // voti chiusi da meno di un giorno: chi ha vinto
@@ -1400,6 +1408,13 @@
   const PSK = { // Scrivi a tutti: [tasto, disegno, titolo, cosa si sceglie dopo]
     pacco: ['Un pacco', 'pacco', '', 'di chi è?'], tardi: ['Torno tardi', 'luna', '', 'a che ora?'], casa: ['Chi è a casa?', 'casa', '', 'adesso o dopo'],
     perso: ['Ho perso…', 'eye', '', 'chiavi, forbici…'], grazie: ['Grazie!', 'cuore', '', 'a chi?'], foto: ['Una foto', 'camera', '', 'scatta e manda'] };
+  // Avviso importante: post { type:'post', avviso:true, pinned:true }; solvedBy = chi ha segnato che è passato
+  const AVK = { acqua: ['Manca l\'acqua', 'goccia', 'Manca l\'acqua', 'in casa o nel palazzo'], luce: ['Manca la luce', 'lampadina', 'Manca la luce', 'in casa o nel palazzo'],
+    gas: ['Manca il gas', 'fiamma', 'Manca il gas', 'niente fornelli'], tecnico: ['Viene qualcuno', 'attrezzi', 'Viene il tecnico', 'tecnico, amministratore'], altro: ['Altro', 'alert', '', ''] };
+  const fissato = p => !!p.pinned && !p.solvedBy;
+  // in Home: gli avvisi finché non passano (al massimo due settimane), i messaggi fissati per tre giorni
+  const avvList = () => posts().filter(p => p.type === 'post' && fissato(p) && Date.now() - p.at < (p.avviso ? 14 : 3) * DAY).sort((a, b) => b.at - a.at);
+  const guaSu = p => !p.markedBy || Date.now() - p.at < DAY; // un guasto sta in cima finché nessuno ci pensa, e comunque il primo giorno
   const PERSI = ['le chiavi', 'le forbici', 'il caricatore'];
   // Cambio turno: i tasti sono i miei prossimi turni
   function cambioK() {
@@ -1425,7 +1440,7 @@
         : `<button class="mk-go" data-guafatto="${p.id}" type="button">${icon('check')}<span>Aggiustato</span></button>${mio ? `<button class="es-no" data-gualascia="${p.id}" type="button">Non posso più</button>` : ''}`}
       ${num.length ? `${shKick('Chi chiamare')}<div class="gu-num">${num.slice(0, 4).map(n => `<a href="tel:${esc(n.tel.replace(/[^+\d]/g, ''))}"><i>${icon('telefono')}</i><span><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span></a>`).join('')}</div>` : ''}`;
   }
-  const MKL = { guasto: GUK, ospiti: OSP, evento: EVK, insieme: INK, voto: VOK, post: PSK, get cambio() { return cambioK(); } };
+  const MKL = { avviso: AVK, guasto: GUK, ospiti: OSP, evento: EVK, insieme: INK, voto: VOK, post: PSK, get cambio() { return cambioK(); } };
   const alle = (o, a, b) => /^0?1:/.test(o) ? `${b}'${o.replace(/^0/, '')}` : `${a} ${o.replace(/^0/, '')}`;
   // la frase che leggeranno gli altri
   function postTesto() {
@@ -1472,6 +1487,7 @@
   function mkSub() {
     if (mk.t === 'voto') return mk.fine ? `Si vota ${finoA(votoFine(mk.fine))}` : 'Si vota senza scadenza';
     if (mk.t === 'post') return 'Lo leggono tutti in Bacheca';
+    if (mk.t === 'avviso') return 'In cima alla Home di tutti';
     if (mk.t === 'guasto') return mk.chi ? 'Te ne occupi tu' : 'Lo vedono tutti in Home';
     if (mk.t === 'cambio') { const x = mkInfo()[3]; return `${cap(DOW_LONG[dowOf(x.t)])} ${fmt(x.t)}${x.t - todayUtc() > DAY ? ` · tra ${Math.round((x.t - todayUtc()) / DAY)} giorni` : ''}`; }
     if (mk.t !== 'ospiti') return cap(whenLabel(mk.ora ? conOra(mk.da, mk.ora) : mk.da, !mk.ora));
@@ -1479,13 +1495,13 @@
     return mk.k === 'cena' ? (da === oggi ? 'Stasera' : cap(g(da))) : da === oggi ? `Fino a ${g(f)}` : `Da ${g(da)} a ${g(f)}`;
   }
   // [titoletto, titolo] del riquadro in alto
-  const mkTesta = () => ({ guasto: ['Da aggiustare', esc(mkTitolo()) || 'Cosa si è rotto'], ospiti: ['Ospiti', mkInfo()[0]], evento: ['Invito', esc(mkTitolo()) || 'Il tuo evento'], insieme: ['Facciamolo insieme', esc(mkTitolo()) || 'La tua idea'], voto: ['Sondaggio', esc(mkTitolo()) || 'La tua domanda'], post: ['Il messaggio', mk.t === 'post' ? esc(postTesto()) : ''], cambio: ['Il tuo turno', mkInfo()[0]] }[mk.t]);
+  const mkTesta = () => ({ avviso: ['Avviso importante', esc(mkTitolo()) || 'Il tuo avviso'], guasto: ['Da aggiustare', esc(mkTitolo()) || 'Cosa si è rotto'], ospiti: ['Ospiti', mkInfo()[0]], evento: ['Invito', esc(mkTitolo()) || 'Il tuo evento'], insieme: ['Facciamolo insieme', esc(mkTitolo()) || 'La tua idea'], voto: ['Sondaggio', esc(mkTitolo()) || 'La tua domanda'], post: ['Il messaggio', mk.t === 'post' ? esc(postTesto()) : ''], cambio: ['Il tuo turno', mkInfo()[0]] }[mk.t]);
   // sotto ogni tasto: cosa succede se lo tocchi
   function mkPiu(k) {
     const prima = mk;
     mk = { ...mk, k }; mkParti();
     const x = mkInfo(), o = mk.t === 'evento' ? `${mk.da === noon(Date.now()) ? 'oggi' : ggs(mk.da)}${mk.ora ? `, ${mk.ora}` : ''}` : mk.t === 'voto' ? (mk.opz.length ? `${mk.opz.slice(0, 2).map(y => y[0]).join(', ')}…` : 'scrivi i titoli')
-      : mk.t === 'post' || mk.t === 'guasto' ? x[3] : mk.t === 'cambio' ? (pendingSwap(k) ? 'già chiesto' : giorno(x[3].t)) : mk.t === 'ospiti' ? (k === 'giorni' ? 'scegli quanti' : mkSub().replace(/^./, c => c.toLowerCase()).replace(/(lun|mar|mer|gio|ven|sab|dom)[a-zì]+/g, k === 'weekend' ? '$1' : '$&')) : '';
+      : ['post', 'guasto', 'avviso'].includes(mk.t) ? x[3] : mk.t === 'cambio' ? (pendingSwap(k) ? 'già chiesto' : giorno(x[3].t)) : mk.t === 'ospiti' ? (k === 'giorni' ? 'scegli quanti' : mkSub().replace(/^./, c => c.toLowerCase()).replace(/(lun|mar|mer|gio|ven|sab|dom)[a-zì]+/g, k === 'weekend' ? '$1' : '$&')) : '';
     mk = prima;
     return o;
   }
@@ -1499,7 +1515,7 @@
     if (mk.t !== 'ospiti' && passata(mk.ora)) return ['alert', 'Quest\'ora è già passata'];
     if (mk.t === 'voto') return votoOpz().length < 2 ? ['grafico', votoOpz().length ? 'Serve ancora una risposta' : 'Servono almeno due risposte'] : null;
     if (mk.t === 'guasto') { const x = guaList().find(p => p.che === mk.k && mk.k !== 'altro' && p.titolo === mkTitolo()); return x ? ['attrezzi', `${x.author === me() ? 'L\'hai già segnato' : `L'ha già segnato ${nick(x.author)}`}, ${ago(x.at)}`] : null; }
-    if (mk.t === 'ospiti' || mk.t === 'cambio' || (mk.t === 'post' && mk.k !== 'casa')) return null;
+    if (mk.t === 'ospiti' || mk.t === 'cambio' || mk.t === 'avviso' || (mk.t === 'post' && mk.k !== 'casa')) return null;
     if (mk.t === 'insieme') {
       const doppia = mkDoppia(), g = cap(quando(utcOf(new Date(mk.da))));
       if (doppia) return ['spugna', doppia.author === me() ? `${g}: l'hai già chiesto` : `${g}: l'ha già chiesto ${nick(doppia.author)}`];
@@ -1516,13 +1532,13 @@
       const gia = (mk.t === 'ospiti' ? ospitiList() : mk.t === 'evento' ? upcomingEvents() : mk.t === 'insieme' ? insList() : mk.t === 'guasto' ? guaList() : [])[0];
       const l = Object.entries(MKL[mk.t]).filter(([k]) => k !== 'altro');
       if (!l.length) return shHero('check', 'Tutto a posto', 'Non hai turni in arrivo');
-      const altro = { guasto: ['Qualcos\'altro', 'Es. La tapparella'], evento: ['Qualcos\'altro', 'Es. Aperitivo'], insieme: ['Qualcos\'altro', 'Es. Puliamo il balcone'], voto: ['Un\'altra domanda', 'Es. Mare o montagna?'] }[mk.t];
-      return `${shKick({ guasto: 'Cosa si è rotto?', ospiti: 'Quanto restano?', evento: 'Cosa facciamo?', insieme: 'Cosa puliamo?', voto: 'Cosa decidiamo?', post: 'Cosa vuoi dire?', cambio: 'Quale turno vuoi cambiare?' }[mk.t])}
+      const altro = { avviso: ['Qualcos\'altro', 'Es. Ascensore fermo'], guasto: ['Qualcos\'altro', 'Es. La tapparella'], evento: ['Qualcos\'altro', 'Es. Aperitivo'], insieme: ['Qualcos\'altro', 'Es. Puliamo il balcone'], voto: ['Un\'altra domanda', 'Es. Mare o montagna?'] }[mk.t];
+      return `${shKick({ avviso: 'Cosa succede?', guasto: 'Cosa si è rotto?', ospiti: 'Quanto restano?', evento: 'Cosa facciamo?', insieme: 'Cosa puliamo?', voto: 'Cosa decidiamo?', post: 'Cosa vuoi dire?', cambio: 'Quale turno vuoi cambiare?' }[mk.t])}
         <div class="mk-grid ${l.length > 4 ? 'is-3' : ''}">${l.map(([k, [t, ic]], i) => shTile(k === 'foto' ? 'data-pickphoto="casa"' : `data-mk="${k}" ${mk.t === 'cambio' && pendingSwap(k) ? 'disabled' : ''}`, ic, t, mkPiu(k), i)).join('')}</div>
         ${altro ? `${shKick(altro[0])}<div class="lv-step mk-bar"><input class="mk-in" id="mkTxt" maxlength="60" placeholder="${altro[1]}" value="" autocomplete="off" enterkeyhint="next" aria-label="${altro[0]}"><button class="lv-go" data-mkaltro="1" type="button">Avanti${icon('right')}</button></div>`
         : mk.t === 'post' ? `${shKick('Con parole tue')}<button class="lv-step mk-bar mk-scrivi" data-write="menu" type="button"><span>Scrivi un messaggio…</span><i class="lv-go">${icon('matita')}Scrivi</i></button>` : ''}
         ${gia ? shFoot(mk.t === 'guasto' ? 'attrezzi' : 'calendario', mk.t === 'guasto' ? `Già segnato: ${esc(gia.titolo)}` : mk.t === 'ospiti' ? `Ospiti di ${gia.author === me() ? 'te' : esc(nick(gia.author))}: ${ospQuando(gia)}` : `Già in programma: ${esc(gia.titolo)}, ${whenLabel(gia.quando, true)}`)
-        : shFoot(mk.t === 'post' ? 'chat' : 'clock', { guasto: 'Resta in Home finché non è aggiustato', ospiti: 'Resta in Home finché ci sono gli ospiti', evento: 'Arriva l\'invito a tutti', insieme: 'Chi ci sta risponde dalla Home', voto: 'Votano tutti dalla Bacheca', post: 'Lo leggono tutti in Bacheca', cambio: 'Se nessuno può, il turno resta tuo' }[mk.t])}`;
+        : shFoot(mk.t === 'post' ? 'chat' : 'clock', { avviso: 'Resta in Home finché non è passato', guasto: 'Resta in Home finché non è aggiustato', ospiti: 'Resta in Home finché ci sono gli ospiti', evento: 'Arriva l\'invito a tutti', insieme: 'Chi ci sta risponde dalla Home', voto: 'Votano tutti dalla Bacheca', post: 'Lo leggono tutti in Bacheca', cambio: 'Se nessuno può, il turno resta tuo' }[mk.t])}`;
     }
     const [t, ic] = mkInfo(), oggi = noon(Date.now()), rows = [], alt = mk.da > noon(oggi, 1), n = mkNota();
     const testo = (lbl, ph, max) => mkRow('txt', lbl, `<input class="mk-in is-box" id="mkTxt" maxlength="${max}" placeholder="${ph}" value="${esc(mk.txt)}" autocomplete="off" enterkeyhint="done" aria-label="${lbl.replace(/<.*/, '')}">`);
@@ -1546,6 +1562,9 @@
       const gente = IDS.filter(p => p !== me()).map(p => [p, ...st(p)]).sort((a, b) => a[1] - b[1]);
       rows.push(mkRow('chi', 'A chi lo chiedi?', `<div class="mk-chi">${[['', 0, 'chi può'], ...gente].map(([p, l, n]) => `<button class="mk-c mk-pp ${mk.chi === p ? 'on' : ''} ${l === 2 ? 'is-via' : ''}" data-mkchi="${p || '-'}" type="button">${p ? av(p) : `<i>${icon('utenti')}</i>`}<span><b>${p ? esc(nick(p)) : 'A tutti'}</b><small>${n}</small></span></button>`).join('')}</div>`));
       rows.push(mkRow('perche', 'Perché? <em>se vuoi</em>', `<div class="mk-chi">${SWAP_WHY.map((w, i) => `<button class="mk-c ${mk.txt === w ? 'on' : ''}" data-mkwhy="${i}" type="button">${w}</button>`).join('')}</div>`));
+    } else if (mk.t === 'avviso') {
+      if (mk.k === 'altro') rows.push(testo('Cosa', 'Es. Ascensore fermo', 120));
+      else rows.push(testo('Cosa devono sapere? <em>se vuoi</em>', mk.k === 'acqua' ? 'Es. usiamo la riserva' : mk.k === 'tecnico' ? 'Es. domani alle 10' : 'Es. torna alle 18', 120));
     } else if (mk.t === 'guasto') {
       if (mk.k === 'altro') rows.push(testo('Cosa', 'Es. La tapparella', 50));
       if (mkInfo()[4]) rows.push(mkRow('dove', 'Dove?', DOVE.map(([x, n]) => `<button class="mk-c ${mk.dove === x ? 'on' : ''}" data-mkdove="${x}" type="button" aria-pressed="${mk.dove === x}">${n}</button>`).join('')));
@@ -1569,7 +1588,7 @@
     return `${shHero(ic, ...mkTesta(), mkSub(), `data-mk="" aria-label="${t}: cambia scelta"`)}
       <div class="mk-card">${rows.join('')}</div>
       ${n ? shFoot(n[0], esc(n[1]), n[0] === 'alert') : ''}
-      <button class="mk-go" data-mkgo="1" type="button" ${mkOk() ? '' : 'disabled'}>${icon('send')}<span>${mk.t === 'cambio' ? (mk.chi ? `Chiedi a ${esc(nick(mk.chi))}` : 'Chiedi a tutti') : { guasto: 'Avvisa tutti', ospiti: 'Avvisa la casa', evento: 'Invita tutti', insieme: 'Chiedi a tutti', voto: 'Fai votare tutti', post: 'Scrivi a tutti' }[mk.t]}</span></button>`;
+      <button class="mk-go" data-mkgo="1" type="button" ${mkOk() ? '' : 'disabled'}>${icon('send')}<span>${mk.t === 'cambio' ? (mk.chi ? `Chiedi a ${esc(nick(mk.chi))}` : 'Chiedi a tutti') : { avviso: 'Avvisa tutti', guasto: 'Avvisa tutti', ospiti: 'Avvisa la casa', evento: 'Invita tutti', insieme: 'Chiedi a tutti', voto: 'Fai votare tutti', post: 'Scrivi a tutti' }[mk.t]}</span></button>`;
   }
   const mkOk = () => !(mk.t === 'post' && mk.k === 'perso' && !mk.txt.trim()) && !(mk.t !== 'ospiti' && passata(mk.ora)) && !(mk.k === 'altro' && !mk.txt.trim()) && !mkDoppia() && !(mk.t === 'voto' && votoOpz().length < 2);
   // come: 'su' = dal tasto (da) alla scelta, 'giu' = si torna ai tasti (da = quello di prima), oppure il nome della riga appena cambiata
@@ -1595,7 +1614,7 @@
       const [q, o] = pollFrom(testo);
       Object.assign(mk, { k: 'altro', txt: q, opz: o.map(x => [x, true]), fine: 'domani' });
     }
-    openSheet(`${newHead(t, { guasto: 'Si è rotto qualcosa', ospiti: 'Ho ospiti', evento: 'Cena o evento', insieme: 'Pulizia insieme', voto: 'Sondaggio', post: 'Scrivi a tutti', cambio: 'Cambio turno' }[t], 'data-new="back"')}<div id="mk">${mkHtml()}</div>`);
+    openSheet(`${newHead(t, { avviso: 'Avviso importante', guasto: 'Si è rotto qualcosa', ospiti: 'Ho ospiti', evento: 'Cena o evento', insieme: 'Pulizia insieme', voto: 'Sondaggio', post: 'Scrivi a tutti', cambio: 'Cambio turno' }[t], 'data-new="back"')}<div id="mk">${mkHtml()}</div>`);
     mkFreccia();
   }
   const openOspitiSheet = () => mkOpen('ospiti'), openEventSheet = () => mkOpen('evento'), openInsSheet = () => mkOpen('insieme');
@@ -1629,7 +1648,8 @@
     } else if (mk.t === 'guasto') {
       const titolo = mkTitolo().slice(0, 60);
       p = { type: 'guasto', che: mk.k, titolo, text: `Si è rotto qualcosa: ${titolo.charAt(0).toLowerCase()}${titolo.slice(1)}`, ...(mk.k !== 'altro' && testo ? { nota: testo } : {}), ...(mk.chi ? { markedBy: mk.chi } : {}), ...base };
-    } else if (mk.t === 'post') p = { type: 'post', text: postTesto().slice(0, 500), ...base };
+    } else if (mk.t === 'avviso') p = { type: 'post', avviso: true, pinned: true, text: (mk.k === 'altro' ? cap(testo) : `${mkTitolo()}${testo ? `, ${testo.charAt(0).toLowerCase()}${testo.slice(1)}` : ''}`).slice(0, 200), ...base };
+    else if (mk.t === 'post') p = { type: 'post', text: postTesto().slice(0, 500), ...base };
     else if (mk.t === 'cambio') {
       const x = mkInfo()[3];
       p = { type: 'cambio', taskId: x.id, kindLabel: KINDS[x.kind].label, dayLabel: dayLabel(x.t), ...(mk.chi ? { to: mk.chi } : {}), ...(mk.txt ? { nota: mk.txt } : {}), ...base };
@@ -1640,7 +1660,7 @@
       const nota = mk.t === 'insieme' || ['altro', 'compleanno'].includes(mk.k) ? '' : testo;
       p = { type: mk.t, titolo: mkTitolo().slice(0, 60), quando: conOra(mk.da, mk.ora || (mk.t === 'evento' ? '20:00' : '12:00')), tuttoIlGiorno: !mk.ora, ...(nota ? { nota } : {}), going: { [me()]: true }, ...base };
     }
-    const foto = mk.foto, [fatto, tolto] = { guasto: ['Segnato: lo vedono tutti in Home', 'Tolto'], ospiti: ['Ho avvisato la casa', 'Avviso tolto'], evento: ['Invito mandato a tutti', 'Invito tolto'], insieme: ['Chiesto a tutta la casa', 'Richiesta tolta'], voto: ['Sondaggio mandato a tutti', 'Sondaggio tolto'], post: ['Scritto in Bacheca', 'Messaggio tolto'], cambio: [mk.chi ? `Ho chiesto a ${nick(mk.chi)}` : 'Richiesta mandata a tutti', 'Richiesta tolta'] }[mk.t], dove = mk.t === 'voto' || mk.t === 'post' ? 'bacheca' : mk.t === 'cambio' ? screen : 'oggi';
+    const foto = mk.foto, [fatto, tolto] = { avviso: ['Avviso in cima alla Home di tutti', 'Avviso tolto'], guasto: ['Segnato: lo vedono tutti in Home', 'Tolto'], ospiti: ['Ho avvisato la casa', 'Avviso tolto'], evento: ['Invito mandato a tutti', 'Invito tolto'], insieme: ['Chiesto a tutta la casa', 'Richiesta tolta'], voto: ['Sondaggio mandato a tutti', 'Sondaggio tolto'], post: ['Scritto in Bacheca', 'Messaggio tolto'], cambio: [mk.chi ? `Ho chiesto a ${nick(mk.chi)}` : 'Richiesta mandata a tutti', 'Richiesta tolta'] }[mk.t], dove = mk.t === 'voto' || mk.t === 'post' ? 'bacheca' : mk.t === 'cambio' ? screen : 'oggi';
     mk = null;
     (foto ? savePhoto(foto, 'casa').then(f => { p.foto = f; }).catch(() => toast('La foto non è partita, il resto sì', 'camera')) : Promise.resolve()).then(() => setPath(`posts/${id}`, p)).then(() => toast(fatto, PLUS[p.type] || 'grafico', 'ok', () => setPath(`posts/${id}`, null).then(() => toast(tolto, 'check')).catch(() => {}))).catch(() => {});
     closeSheet(); if (screen !== dove) go(dove);
@@ -2940,7 +2960,7 @@
     return [p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1], esc(p.titolo), past ? (p.solvedBy ? 'Fatto insieme' : 'Passato') : `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${m === true ? (y > 1 ? `ci siete in ${y}` : 'ci sei') : m === false ? 'non puoi' : y ? `${y} su ${IDS.length}` : 'ancora nessuno'}`];
   }
   function postHtml(p) {
-    const mine = p.author === me(), riga = p.pinned ? null : rowOf(p);
+    const mine = p.author === me(), riga = fissato(p) ? null : rowOf(p);
     if (riga && !openRows.has(p.id)) {
       const cc = Object.values(p.comments || {}), n = cc.length, nn = cc.some(c => c && c.at > seenMark && c.author !== me());
       return `<button class="post br" id="post-${p.id}" data-brow="${p.id}" type="button" aria-expanded="false">${av(p.author)}<span class="now-t"><b>${riga[1]}</b><small>${riga[2]}</small></span>${n ? `<span class="br-n ${nn ? 'is-nn' : ''}">${icon('chat')}${n}</span>` : ''}<span class="br-ic">${icon(riga[0])}</span></button>`;
@@ -3014,7 +3034,7 @@
     const isNew = p.at > seenMark && !mine;
     if (!mine && mentionsIn(`${p.text || ''} ${Object.values(p.comments || {}).map(c => c.author !== me() ? c.text : '').join(' ')}`).includes(me())) kind += ' mentions-me';
     return `<article class="post ${kind} ${isNew ? 'is-new' : ''}" id="post-${p.id}">
-      <div class="post-head p-${p.author}">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${p.pinned ? ` <em class="pin-dot">${icon('pin')}Fissato</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
+      <div class="post-head p-${p.author}">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${fissato(p) ? ` <em class="pin-dot">${icon(p.avviso ? 'alert' : 'pin')}${p.avviso ? 'Importante' : 'Fissato'}</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
         ${riga ? `<button class="post-more br-up" data-brow="${p.id}" type="button" aria-expanded="true" aria-label="Chiudi">${icon('right')}</button>` : ''}
         ${mine ? `<button class="del post-more" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : ''}</div>
       ${body}
@@ -3069,7 +3089,7 @@
     openSheet(`${foglio('msg', 'Il tuo messaggio')}
       <div class="pm-list">
         ${canEdit(p) ? row(`data-editpost="${id}"`, 'matita', 'Modifica', 'Si può nei primi 10 minuti') : ''}
-        ${p.type === 'post' ? row(`data-pin="${id}"`, 'pin', p.pinned ? 'Togli dai fissati' : 'Fissa in alto', p.pinned ? '' : 'Resta in cima alla Bacheca, es. password del Wi-Fi') : ''}
+        ${p.type === 'post' && !p.solvedBy ? row(`data-pin="${id}"`, 'pin', p.pinned ? 'Togli dai fissati' : 'Fissa in alto', p.pinned ? '' : 'In cima alla Bacheca, e per 3 giorni anche in Home') : ''}
         ${row(`data-del="${id}"`, 'trash', 'Elimina', '', 'pm-danger')}
       </div>`);
   }
@@ -3132,7 +3152,7 @@
   function renderBacheca() {
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
-    const tutti = bachecaPosts(), pinned = tutti.filter(p => p.pinned), list = tutti.slice(0, feedN).filter(p => !p.pinned), risp = rispHtml();
+    const tutti = bachecaPosts(), pinned = tutti.filter(fissato), list = tutti.slice(0, feedN).filter(p => !fissato(p)), risp = rispHtml();
     let html = '', lastG = '', wasNew = null;
     list.forEach(p => {
       const g = dayGroup(p.at), isNew = p.at > seenMark && p.author !== me();
@@ -4188,7 +4208,7 @@
     if (!p) return go('bacheca'); // intanto l'hanno tolto
     if (p.type === 'manca') return go('lista');
     if (LIVE_TYPES.includes(p.type)) return go('oggi');
-    if (p.pinned) openPins.add(id); else openRows.add(id);
+    if (fissato(p)) openPins.add(id); else openRows.add(id);
     if (risp) { openReplies.add(id); rnVisti.add(id); }
     feedN = Math.max(feedN, bachecaPosts().findIndex(x => x.id === id) + 1);
     go('bacheca');
@@ -4758,7 +4778,7 @@
     sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
-  const PLUS = { manca: 'carta', super: 'cart', lav: 'bolle', evento: 'festa', voto: 'grafico', insieme: 'spugna', post: 'chat', ospiti: 'utenti', fuori: 'valigia', cambio: 'swap', guasto: 'attrezzi', paga: 'euro', bolletta: 'doc', esci: 'logout', chiave: 'lock' };
+  const PLUS = { manca: 'carta', super: 'cart', lav: 'bolle', evento: 'festa', voto: 'grafico', insieme: 'spugna', post: 'chat', ospiti: 'utenti', fuori: 'valigia', cambio: 'swap', guasto: 'attrezzi', avviso: 'alert', paga: 'euro', bolletta: 'doc', esci: 'logout', chiave: 'lock' };
   let viaPlus = false; // aperto da "Che si fa?": la freccia torna lì
   function newHead(kind, title, back, sub = '') {
     const b = back != null ? back : viaPlus ? 'data-new="back"' : '';
@@ -4772,7 +4792,7 @@
     viaPlus = true;
     const lav = myLav || lavatrici()[0], end = lav && Date.now() >= lav.fine;
     const rotti = guaList().length;
-    const tile = (k, attr, t, sub, live) => `<button class="pl ${k === 'guasto' ? 'pl-w' : ''}" data-pk="${k}" ${attr} type="button"><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const tile = (k, attr, t, sub, live) => `<button class="pl ${k === 'guasto' || k === 'avviso' ? 'pl-w' : ''}" data-pk="${k}" ${attr} type="button"><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
     const grp = (col, t, tiles) => `<section class="pl-g pg-${col}"><h3>${t}</h3><div>${tiles.join('')}</div></section>`;
     openSheet(`<div class="new-head"><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
       ${todo[0] ? `<button class="pl-done" data-done="${todo[0].id}" type="button"><span class="pl-ic">${icon(KINDS[todo[0].kind].icon)}</span><span><small>Oggi tocca a te</small><b>${KINDS[todo[0].kind].label}</b></span><em>${icon('check')}Fatto</em></button>` : ''}
@@ -4788,7 +4808,8 @@
       ${grp('blue', 'Avvisa', [
         tile('post', 'data-new="post"', 'Scrivi a tutti'),
         tile('ospiti', 'data-ospiti="1"', 'Ho ospiti'),
-        tile('fuori', 'data-menu="away"', 'Fuori casa')])}`);
+        tile('fuori', 'data-menu="away"', 'Fuori casa'),
+        tile('avviso', 'data-avviso="1"', 'Avviso importante', 'in cima alla Home')])}`);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   // "Pizza o sushi?" → domanda + opzioni
@@ -5118,6 +5139,14 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.evopen) return openEvSheet(d.evopen);
     if (d.insieme) return openInsSheet();
     if (d.guasto) return mkOpen('guasto');
+    if (d.avviso) return mkOpen('avviso');
+    if (d.passato) {
+      const id = d.passato, q = state.posts[id];
+      if (!q || q.solvedBy) return;
+      setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
+        .then(() => toast('Tolto dalla Home di tutti', 'check', 'ok', () => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).catch(() => {}))).catch(() => {});
+      return;
+    }
     if (d.mkdove) { mk.dove = mk.dove === d.mkdove ? '' : d.mkdove; return mkPaint('dove'); }
     if (d.mknofoto) { mk.foto = ''; return mkPaint('foto'); }
     if (d.guachi) { setPath(`posts/${d.guachi}/markedBy`, me()).then(() => toast('Ok, ci pensi tu', 'attrezzi', 'ok', () => setPath(`posts/${d.guachi}/markedBy`, null).catch(() => {}))).catch(() => {}); return; }
@@ -5664,7 +5693,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const p = state.posts[d.pin];
       if (!p || p.author !== me()) return;
       closeSheet();
-      setPath(`posts/${d.pin}/pinned`, p.pinned ? null : true).then(() => toast(p.pinned ? 'Tolto dai fissati' : 'Fissato in cima alla Bacheca', 'check')).catch(() => {});
+      setPath(`posts/${d.pin}/pinned`, p.pinned ? null : true).then(() => toast(p.pinned ? 'Tolto dai fissati' : 'Fissato in Bacheca e in Home', 'check')).catch(() => {});
       return;
     }
     if (d.moretext) { openTexts.add(d.moretext); render(); return; }
