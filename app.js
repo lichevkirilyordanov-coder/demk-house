@@ -1024,7 +1024,7 @@
     const saldi = balances();
     Object.keys(saldi).forEach(p => { const k = contoCon(p); if (k.rich && k.rich.x.to === id && !attese().some(x => x.to === p || x.from === p)) alerts.push(`<button class="alert alert-yellow" data-contocon="${p}" type="button"><span class="alert-ic">${icon('swap')}</span>
         <span class="alert-body"><b>${esc(nick(p))} chiede di pareggiare</b><small>Resta la differenza: ${euro(Math.abs(k.v))}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
-    Object.keys(saldi).filter(p => saldi[p] <= -1 && !attese().some(x => x.to === p || x.from === p)).forEach(p => { const n = soldiNudge(p, id); if (n) alerts.push(`<button class="alert alert-red" data-contocon="${p}" type="button"><span class="alert-ic">${icon('euro')}</span>
+    Object.keys(saldi).filter(p => saldi[p] <= -1 && (contoCon(p).rich || { x: {} }).x.to !== id && !attese().some(x => x.to === p || x.from === p)).forEach(p => { const n = soldiNudge(p, id); if (n) alerts.push(`<button class="alert alert-red" data-contocon="${p}" type="button"><span class="alert-ic">${icon('euro')}</span>
         <span class="alert-body"><b>Devi ${euro(-saldi[p])} a ${esc(nick(p))}</b><small>Promemoria di ${giorniFa(n.at)}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
     const ric = daRicambiare();
     if (ric) alerts.push(`<div class="alert al-ask al-ric alert-blue"><span class="alert-ic">${icon('swap')}</span>
@@ -2043,8 +2043,8 @@
   let recAll = false;
   const giorniFa = at => { const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY); return n <= 0 ? 'oggi' : n === 1 ? 'ieri' : `${n} giorni fa`; };
   function recentiHtml() {
-    const viste = new Set(), l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY).flatMap(b => b.items.map(i => ({ i, b })))
-      .filter(({ i }) => { const k = i.toLowerCase(); return viste.has(k) ? false : viste.add(k); }); // la stessa cosa conta una volta: l'ultima
+    const viste = new Set(), l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length).flatMap(b => b.items.map(i => ({ i, b })))
+      .filter(({ i }) => !/^(spesa|cena)$/i.test(i)).filter(({ i }) => { const k = i.toLowerCase(); return viste.has(k) ? false : viste.add(k); }); // la stessa cosa conta una volta: l'ultima
     if (!l.length) return '';
     return `<section class="conti rec"><div class="conti-head"><span class="sp-ttl"><b>Comprato da poco</b></span></div>
       ${(recAll ? l : l.slice(0, 5)).map(({ i, b }) => {
@@ -2208,7 +2208,7 @@
   }
   // ---------- spese fisse: ogni mese le segna da sole il "postino" (Cloudflare) ----------
   const fisse = () => ordered((state.config || {}).fisse).filter(x => x.nome && x.amount > 0 && x.da);
-  const fisPross = x => { const c = { da: x.da, ogni: 1, unita: 'm' }, t = todayUtc(), n = facLast(c, t), oggi = n >= 0 && facOcc(c, n) === t && !(state.pays || {})[`fis_${x.id}_${keyOf(t).slice(0, 7)}`]; return facOcc(c, oggi ? n : n + 1); };
+  const fisPross = x => { const c = { da: x.da, ogni: 1, unita: 'm' }, t = todayUtc(), n = facLast(c, t), oggi = n >= 0 && facOcc(c, n) === t && !Object.keys(state.pays || {}).some(k => k.startsWith(`fis_${x.id}_${keyOf(t).slice(0, 7)}`)); return facOcc(c, oggi ? n : n + 1); };
   function fisseHtml() {
     const l = fisse(), mgr = !lim && isManager(me());
     if (!l.length && !mgr) return '';

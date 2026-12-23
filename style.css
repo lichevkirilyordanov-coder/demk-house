@@ -6027,3 +6027,7 @@ body.has-dock .screen.prof { padding-bottom: 84px; }
 .pf-esci:active { box-shadow: 0 1px 0 #ecb8b8; } :root[data-theme="night"] .pf-esci:active { box-shadow: 0 1px 0 #331519; }
 .pf-top .av { width: 50px; height: 50px; } .pf-n { margin-top: 12px; } .pf-n span { padding-block: 8px; }
 .screen.prof > .pf-g { margin: 16px 0 18px; } .pf-g .mk-t { min-height: 104px; padding-top: 12px; }
+
+/* ---------- ritocchi: numeretti più leggibili ---------- */
+.nav .nav-item:not(.active) .nav-badge { background: #d93a3a !important; }
+.nav .nav-item:not(.active) .nav-badge-blue { background: #2f63d8 !important; }
