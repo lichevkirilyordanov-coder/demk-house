@@ -521,8 +521,48 @@
   // ---------- Notifiche push ----------
   const VAPID = (window.CASA_CONFIG || {}).vapidKey || '';
   const NOTIFY_URL = (window.CASA_CONFIG || {}).notifyUrl || '';
-  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !/Android/.test(navigator.userAgent));
   const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  // ---------- Installare l'app dal browser ----------
+  // Chrome, Edge e simili dicono quando si può: si tiene da parte e parte dal nostro tasto. Gli altri hanno i passi da seguire
+  const LS_INST = 'casaDemk.noInst', isAndroid = /Android/.test(navigator.userAgent);
+  let instEv = null;
+  const instVedi = () => { if (['oggi', 'profilo'].includes(screen) && !document.body.classList.contains('gate-open')) { lastSig = ''; render(); } };
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEv = e; instVedi(); });
+  window.addEventListener('appinstalled', () => { instEv = null; try { localStorage.setItem(LS_INST, '1'); } catch (e) {} closeSheet(); instVedi(); toast('Installata: la trovi tra le tue app', 'check', 'ok'); });
+  function instTipo() {
+    const u = navigator.userAgent;
+    if (isInstalled()) return '';
+    if (instEv) return 'subito';
+    if (/FBA[NV]|Instagram|; wv\)/.test(u) || (isIos && !/Safari\//.test(u))) return 'dentro'; // aperta dentro un'altra app: da lì non si può
+    return isIos ? 'ios' : isAndroid ? 'android' : /Firefox\//.test(u) ? 'firefox' : /Safari\//.test(u) && !/Chrom|Edg/.test(u) ? 'mac' : 'pc';
+  }
+  // sulla Home solo nei telefoni dove si può fare, e finché non lo si chiude
+  const instCard = () => localStorage.getItem(LS_INST) || !((isIos || isAndroid) && ['subito', 'ios'].includes(instTipo())) ? '' : `<div class="alert al-ask alert-blue al-inst"><span class="alert-ic">${icon('scarica')}</span>
+      <div class="alert-body"><b>Metti l'app sul telefono</b><small>Si apre dalla sua icona, senza browser</small></div>
+      <button class="act" data-inst="1" type="button"><span>${instEv ? 'Installa' : 'Come si fa'}</span></button><button class="act act-x" data-instno="1" type="button"><span>Non ora</span></button></div>`;
+  const INST = {
+    ios: [['condividi', 'Tocca Condividi', 'Il quadrato con la freccia in su. Se non lo vedi, tocca prima i tre puntini.'], ['plus', 'Aggiungi alla schermata Home', 'Scorri l\'elenco verso il basso. Se chiede di aprirla come app, lascia acceso.'], ['casa', 'Aprila dalla nuova icona', 'Entra con la tua password e accendi le notifiche.']],
+    android: [['more', 'Apri il menu del browser', 'Di solito sono i tre puntini, in alto o in basso a destra.'], ['scarica', 'Tocca Installa app', 'In certi telefoni si chiama Aggiungi a schermata Home.'], ['casa', 'Aprila dalla nuova icona', 'Se l\'icona c\'è già, usa quella.']],
+    mac: [['doc', 'Apri il menu File', 'In alto a sinistra, con Safari aperto.'], ['plus', 'Aggiungi al Dock', 'Poi conferma con Aggiungi.'], ['casa', 'Aprila dal Dock', 'Entra con la tua password.']],
+    pc: [['scarica', 'Guarda nella barra dell\'indirizzo', 'A destra c\'è l\'icona di uno schermo con la freccia.'], ['check', 'Tocca Installa', 'Se non la vedi, cercala nel menu del browser.'], ['casa', 'Aprila dalla sua icona', 'Se è già installata, la trovi tra le app del computer.']],
+    firefox: [['send', 'Apri il sito con Chrome o Edge', 'Da Firefox sul computer non sempre si può.'], ['scarica', 'Torna qui e tocca Installa', 'È nel Profilo, tra le impostazioni.']],
+    dentro: [['more', 'Apri il sito nel browser', 'Sei dentro un\'altra app. Dal menu scegli Apri nel browser, oppure copia il link.'], ['scarica', 'Poi tocca Installa l\'app', 'La trovi nel Profilo, tra le impostazioni.']]
+  };
+  const instPassi = () => { const k = instTipo(); return `<ol class="gx-passi is-inst">${(INST[k] || INST.pc).map(([ic, t, sub], i) => `<li><i>${i + 1}</i><span><b>${t}</b><small>${sub}</small></span><em>${icon(ic)}</em></li>`).join('')}</ol>${/dentro|firefox/.test(k) ? `<button class="mk-go" data-icopy="${esc(location.origin + location.pathname)}" type="button">${icon('copia')}<span>Copia il link</span></button>` : ''}`; };
+  async function installa() {
+    const g = $('#gate'), fuori = g && !g.hidden && document.body.classList.contains('gate-open');
+    if (isInstalled()) return;
+    if (instEv) { const e = instEv; instEv = null; try { e.prompt(); await e.userChoice; } catch (x) {} return instVedi(); } // vale una volta sola: se dice di no, restano i passi
+    if (fuori) {
+      $('#gateHi').innerHTML = '<h1>Installa l\'app</h1><p>Bastano pochi tocchi</p>';
+      $('#gateBody .gx-who').hidden = true;
+      $('#gatePan').innerHTML = `${instPassi()}<button class="gx-link" data-instno="gate" type="button">${icon('left')}Torna indietro</button>`;
+      return;
+    }
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('installa', 'Installa l\'app')}${instPassi()}`);
+  }
   const pushSupported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window;
   const pushState = () => {
     if (!FB_ON || !VAPID || !NOTIFY_URL) return 'off';
@@ -542,7 +582,7 @@
   async function enablePush(silent) {
     if (pushBusy || !db || !me()) return;
     const st = pushState();
-    if (st === 'install') { if (!silent) toast('Su iPhone: Condividi → Aggiungi alla schermata Home, poi apri da lì', 'alert'); return; }
+    if (st === 'install') { if (!silent) installa(); return; }
     if (st === 'no' || st === 'off') { if (!silent) toast('Questo telefono non supporta le notifiche', 'alert'); return; }
     if (st === 'denied') { if (!silent) toast('Notifiche bloccate: riattivale nelle impostazioni del telefono', 'lock'); return; }
     if (silent && st !== 'granted') return;
@@ -1051,7 +1091,7 @@
     insList().filter(waitsForMe).forEach(p => answer(p, 'teal', 'spugna', 'Ci sto', `${esc(nick(p.author))} lo chiede · ${whenLabel(p.quando, p.tuttoIlGiorno)}`));
     posts().filter(p => p.type === 'sondaggio' && waitsForMe(p)).forEach(p => avv(p.fine ? traGg(p.fine) : 3, `<button class="alert alert-blue" data-go="bacheca" data-post="${p.id}" type="button"><span class="alert-ic">${icon('grafico')}</span>
       <span class="alert-body"><b>${esc(p.domanda)}</b><small>${esc(nick(p.author))} chiede${p.fine ? `, si vota ${finoA(p.fine)}` : ': tocca per votare'}</small></span><span class="alert-go">${icon('right')}</span></button>`));
-    const alerts = avvisi.map(([u, h], n) => [u, n, h]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    const alerts = avvisi.map(([u, h], n) => [u, n, h]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x, i) => !i && x[0] <= 0 ? x[2].replace('class="alert ', 'class="alert al-ora ') : x[2]), alN = alerts.length > 3 ? 2 : 3;
 
     const heroCls = 'hero-home'; // sempre arancione: i colori delle persone stanno solo sulle letterine
 
@@ -1081,12 +1121,12 @@
         ${btn ? `<button class="tm-done" data-done="${undone[0].id}" type="button" tabindex="-1">${icon('check')}<span>Fatto</span></button>` : ''}
       </div>
 
-      ${awayCard || presi ? `<div class="alerts al-away">${awayCard}${presi}</div>` : ''}
-      ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${(alAll ? alerts : alerts.slice(0, 3)).join('')}${alerts.length > 3 ? `<button class="al-more" data-alall type="button" aria-expanded="${alAll}">${alAll ? 'Mostra meno' : `Vedi tutte e ${alerts.length}`}</button>` : ''}</div>` : ''}
+      ${awayCard || presi || instCard() ? `<div class="alerts al-away">${instCard()}${awayCard}${presi}</div>` : ''}
+      ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${(alAll ? alerts : alerts.slice(0, alN)).join('')}${alerts.length > alN ? `<button class="al-more" data-alall type="button" aria-expanded="${alAll}">${alAll ? 'Mostra meno' : `Vedi le altre ${alerts.length - alN}`}</button>` : ''}</div>` : ''}
 
       ${lavatrici().filter(p => p.author === me() && Date.now() >= p.fine).map(lavHomeHtml).join('')}
-      ${mio('breve') && homeTiles() ? `<h2 class="section-title">La casa in breve</h2>${homeTiles()}` : ''}
       ${mio('adesso') ? nowHtml() : ''}
+      ${mio('breve') && homeTiles() ? `<h2 class="section-title">La casa in breve</h2>${homeTiles()}` : ''}
 
       ${mio('conto') ? countdownRow() : ''}
 
@@ -4319,10 +4359,11 @@
         <div class="gx-who" role="group" aria-label="Chi sei?"></div><div id="gatePan"></div></div>`;
     body.querySelector('.gate-step').classList.remove('is-ok');
     const riga = body.querySelector('.gx-who');
+    riga.hidden = false;
     if (riga.children.length !== IDS.length) riga.innerHTML = IDS.map(p => `<button class="gx-p p-${p}" data-me="${p}" type="button"><i>${esc(PEOPLE[p].ini)}</i><b>${esc(nick(p))}</b></button>`).join('');
     riga.classList.toggle('scelto', !!chi);
     [...riga.children].forEach(b => { const on = b.dataset.me === chi; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    if (!scrive) $('#gatePan').innerHTML = chi ? gatePass(chi) : cur ? `<button class="gx-link" data-gate="cancel" type="button">${icon('left')}Torna a ${esc(nick(cur))}</button>` : '';
+    if (!scrive) $('#gatePan').innerHTML = chi ? gatePass(chi) : cur ? `<button class="gx-link" data-gate="cancel" type="button">${icon('left')}Torna a ${esc(nick(cur))}</button>` : (isIos || isAndroid) && instTipo() ? `<button class="gx-link" data-inst="1" type="button">${icon('scarica')}Installa l'app</button>` : '';
   }
   const gatePass = id => `<form data-form="login" data-id="${id}" class="gate-form p-${id}" action="#" method="post">
       <input class="sr-only" type="email" name="username" autocomplete="username" value="${emailOf(id)}" readonly tabindex="-1" aria-hidden="true">
@@ -4521,6 +4562,7 @@
       ${setGrp('Impostazioni',
         `<div class="set-row"><span class="set-ic">${icon(day ? 'sole' : 'luna')}</span><span class="set-t">Tema</span><span class="set-seg"><button class="${day ? 'on' : ''}" data-menu="${day ? 'fermo' : 'theme'}" data-val="day" type="button" aria-pressed="${day}">Giorno</button><button class="${day ? '' : 'on'}" data-menu="${day ? 'theme' : 'fermo'}" data-val="night" type="button" aria-pressed="${!day}">Notte</button></span></div>` +
         (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : '') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
+        (isInstalled() ? '' : setRow('data-inst="1"', 'scarica', 'Installa l\'app', isIos || isAndroid ? 'Sul telefono' : 'Sul computer')) +
         setRow('data-menu="lamiahome"', 'matita', 'Home e animazioni') +
         (FB_ON ? setRow('data-menu="pass"', 'lock', 'Password') : '') +
         setRow('data-menu="news"', 'fiamma', 'Novità'), 'sg-purple')}
@@ -4534,7 +4576,7 @@
     const p = myPrefs(), z = p.zitto || {}, ps = pushState();
     const NI = { turni: 'scopa', spesa: 'cart', bacheca: 'chat', chat: 'lock', bollette: 'grafico', zitto: 'luna' }, tog = (k, on, t, sub) => setTog(`data-ntf="${k}"`, NI[k], t, on, sub);
     return `<div class="ntf">
-      ${ps === 'granted' ? '' : `<div class="ntf-off"><p>${ps === 'denied' ? 'Su questo telefono le notifiche sono bloccate: riattivale nelle impostazioni del telefono.' : ps === 'install' ? 'Su iPhone: Condividi → Aggiungi alla schermata Home, poi apri l\'app da lì.' : ps === 'no' ? 'Questo telefono non supporta le notifiche.' : 'Su questo telefono le notifiche sono spente.'}</p>${ps === 'default' ? `<button class="btn btn-block" data-ntfon="1" type="button">${icon('alert')}Attivale</button>` : ''}</div>`}
+      ${ps === 'granted' ? '' : `<div class="ntf-off"><p>${ps === 'denied' ? 'Su questo telefono le notifiche sono bloccate: riattivale nelle impostazioni del telefono.' : ps === 'install' ? 'Su iPhone le notifiche arrivano solo se l\'app è installata.' : ps === 'no' ? 'Questo telefono non supporta le notifiche.' : 'Su questo telefono le notifiche sono spente.'}</p>${ps === 'install' ? `<button class="btn btn-white" data-inst="1" type="button">${icon('scarica')}Installa l'app</button>` : ''}${ps === 'default' ? `<button class="btn btn-block" data-ntfon="1" type="button">${icon('alert')}Attivale</button>` : ''}</div>`}
       <p class="sp-kick">Cosa vuoi ricevere</p>
       <div class="set-card">${NTF.filter(([k]) => k !== 'chat' || chatsOn()).map(([k, t, sub]) => tog(k, p[k] !== false, t, sub)).join('')}</div>
       <p class="sp-kick">Silenzio</p>
@@ -4712,7 +4754,7 @@
   const backBtn = b => b ? `<button class="x-btn" ${b} type="button" aria-label="Indietro">${icon('left')}</button>` : '';
   // gli altri fogli: [disegno, colore]. Prendono lo stesso aspetto di quelli di "Che si fa?"
   const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], spesa: ['cart', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
-    pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
+    pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], installa: ['scarica', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
     sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
@@ -5476,6 +5518,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
 
     if (d.me) { openGate('login', d.me); $('#gatePan .pin')?.focus({ preventScroll: true }); return; } // subito, se no l'iPhone non apre la tastiera
     if (d.persa) return gatePersa(d.persa);
+    if (d.inst) return void installa();
+    if (d.instno === 'gate') return openGate('who');
+    if (d.instno) { try { localStorage.setItem(LS_INST, '1'); } catch (e) {} lastSig = ''; render(); return toast('Ok. Se cambi idea è nel Profilo', 'check'); }
     if (d.eye) { const inp = b.parentElement.querySelector('.pin'); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.innerHTML = icon(show ? 'eyeoff' : 'eye'); b.setAttribute('aria-label', show ? 'Nascondi la password' : 'Mostra la password'); inp.focus(); return; }
     if (d.gate === 'who') return openGate('who');
     if (d.gate === 'cancel') return leaveGate();
@@ -5978,7 +6023,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (c && e.target.name === 'text') c.textContent = e.target.value.length;
   });
   // Android, app installata: il tasto Indietro del telefono chiude il foglio o torna alla pagina prima, invece di uscire dall'app
-  if (/Android/.test(navigator.userAgent) && isInstalled()) {
+  if (isAndroid && isInstalled()) {
     const foto = () => document.querySelector('.lightbox'), foglioSu = () => $('#sheet').classList.contains('open') && $('#sheet').dataset.locked !== '1';
     const segna = () => { if ((foto() || foglioSu() || (state.config && screen !== 'oggi')) && !(history.state || {}).demk) history.pushState({ demk: 1 }, ''); };
     document.addEventListener('click', () => setTimeout(segna, 60));

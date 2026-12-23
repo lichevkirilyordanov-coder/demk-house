@@ -15,6 +15,8 @@ window.ICONS = {
   x:       '<path d="M6 6l12 12M18 6 6 18"/>',
   left:    '<path d="M15 5l-7 7 7 7"/>',
   right:   '<path d="M9 5l7 7-7 7"/>',
+  scarica: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M12 7v7M9 11.5l3 3 3-3"/>',
+  condividi: '<path d="M12 14.5V3M8 6.5 12 2.8l4 3.7"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8a1.5 1.5 0 0 0-1.5-1.5H16"/>',
   cerca:   '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   swap:    '<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H16a4 4 0 0 1 4 4"/><path d="M17 20l3.5-3.5L17 13"/><path d="M20.5 16.5H8a4 4 0 0 1-4-4"/>',
   plus:    '<path d="M12 5v14M5 12h14"/>',
