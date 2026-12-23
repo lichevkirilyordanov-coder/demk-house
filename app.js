@@ -659,7 +659,7 @@
   // quanto sposta un movimento tra me e p: più = mi deve, meno = devo io
   function effetto(x, p) {
     const id = me();
-    if (!x || !(x.amount > 0) || inAttesa(x)) return 0;
+    if (!x || !(x.amount > 0) || x.type === 'pari' || inAttesa(x)) return 0;
     if (x.type === 'saldo') return x.from === id && x.to === p ? x.amount : x.to === id && x.from === p ? -x.amount : 0;
     if (x.type === 'per') return x.by === id && x.for === p ? x.amount : x.for === id && x.by === p ? -x.amount : 0;
     return x.by === id ? quotaDi(x, p) : x.by === p ? -quotaDi(x, id) : 0;
@@ -1020,8 +1020,10 @@
     faccende().filter(f => f.due && f.who === id).forEach(f => alerts.push(`<div class="alert alert-${f.late ? 'red' : 'blue'}"><span class="alert-ic">${icon(facIcon(f.c.nome))}</span>
         <div class="alert-body"><b>${esc(f.c.nome)}</b><small>${f.late ? `In ritardo di ${f.late === 1 ? '1 giorno' : `${f.late} giorni`}` : 'Oggi tocca a te'}</small></div>
         ${facBtn(f, 'act-primary')}</div>`));
-    // soldi che qualcuno mi ha ricordato
+    // soldi che qualcuno mi ha ricordato, e chi chiede di pareggiare
     const saldi = balances();
+    Object.keys(saldi).forEach(p => { const k = contoCon(p); if (k.rich && k.rich.x.to === id && !attese().some(x => x.to === p || x.from === p)) alerts.push(`<button class="alert alert-yellow" data-contocon="${p}" type="button"><span class="alert-ic">${icon('swap')}</span>
+        <span class="alert-body"><b>${esc(nick(p))} chiede di pareggiare</b><small>Resta la differenza: ${euro(Math.abs(k.v))}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
     Object.keys(saldi).filter(p => saldi[p] <= -1 && !attese().some(x => x.to === p || x.from === p)).forEach(p => { const n = soldiNudge(p, id); if (n) alerts.push(`<button class="alert alert-red" data-contocon="${p}" type="button"><span class="alert-ic">${icon('euro')}</span>
         <span class="alert-body"><b>Devi ${euro(-saldi[p])} a ${esc(nick(p))}</b><small>Promemoria di ${giorniFa(n.at)}</small></span><span class="alert-go">${icon('right')}</span></button>`); });
     const ric = daRicambiare();
@@ -2016,7 +2018,7 @@
   // Una cosa già dentro una spesa non si conta due volte.
   function buys() {
     const prese = posts().filter(p => p.type === 'manca' && p.item && p.solvedBy).map(p => ({ ...p, when: p.solvedAt || p.at })), usate = new Set();
-    const out = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.amount > 0).map(x => {
+    const out = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, ...x })).filter(x => x.amount > 0 && x.type !== 'pari').map(x => {
       if (x.type === 'saldo') return { k: 'saldo', who: x.from, at: x.at, x, items: [] };
       if (/^(bol|fis)_/.test(x.pid)) return { k: 'bolletta', who: x.by, at: x.at, x, items: [], eur: x.amount };
       const scritte = String(x.what || 'Spesa').split(',').map(y => y.trim()).filter(Boolean), cose = Object.values(x.cose || {});
@@ -2142,7 +2144,7 @@
         : `<div class="conti-row is-att">${av(x.to)}<span class="conti-txt">Hai dato <b class="eur">${euro(x.amount)}</b> a <b>${esc(nick(x.to))}</b><small>Aspetti la sua conferma</small></span>
           <button class="act act-nn" data-delpay="${x.pid}" type="button"><span>Annulla</span></button></div>`).join('')}
       ${rows.length ? rows.map(([p, v]) => `<div class="conti-row ${v > 0 ? 'is-plus' : 'is-minus'}">${av(p)}
-          <button class="conti-txt cc-op" data-contocon="${p}" type="button" aria-label="Tu e ${esc(nick(p))}: guarda da dove viene"><span>${v > 0 ? `<b>${esc(nick(p))}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${esc(nick(p))}</b>`}</span><small>Da dove viene${icon('right')}</small></button>
+          <button class="conti-txt cc-op" data-contocon="${p}" type="button" aria-label="Tu e ${esc(nick(p))}: guarda da dove viene"><span>${v > 0 ? `<b>${esc(nick(p))}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${esc(nick(p))}</b>`}</span><small>${(contoCon(p).rich || { x: {} }).x.to === me() ? 'Chiede di pareggiare' : 'Da dove viene'}${icon('right')}</small></button>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Ho pagato'}</span></button>
         </div>`).join('') : att.length ? '' : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
     </section>
@@ -2153,18 +2155,50 @@
   }
   // promemoria di un debito: uno ogni tre giorni al massimo
   const soldiNudge = (da, a) => Object.values(state.nudges || {}).filter(n => n && n.soldi > 0 && n.by === da && n.to === a && Date.now() - n.at < 3 * DAY).sort((x, y) => y.at - x.at)[0];
-  function ccHtml(p) {
-    const v = balances()[p] || 0, att = attese().find(x => x.from === p || x.to === p), n = esc(nick(p)), io = me();
-    const l = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, x, v: effetto(x, p) })).filter(m => m.v).sort((a, b) => a.x.at - b.x.at);
+  // pareggiare: si scalano le spese di uno con quelle dell'altro e resta solo la differenza, se l'altro è d'accordo.
+  // il conto è già la differenza: l'accordo (type 'pari', non sposta soldi) chiude la lista vecchia in una riga sola
+  function contoCon(p) {
+    const io = me(), tutti = Object.entries(state.pays || {}).map(([pid, x]) => ({ pid, x }));
+    const l = tutti.map(m => ({ ...m, v: effetto(m.x, p) })).filter(m => m.v).sort((a, b) => a.x.at - b.x.at);
     // si parte dall'ultima volta che eravate pari
     let c = 0, da = 0; l.forEach((m, i) => { c += m.v; if (Math.abs(c) < 1) da = i + 1; });
-    const vis = l.slice(da).reverse(), nd = soldiNudge(io, p), pari = Math.abs(v) < 1;
+    const inizio = da ? l[da - 1].x.at : 0, acc = tutti.filter(({ x }) => x.type === 'pari' && x.at > inizio && ((x.from === io && x.to === p) || (x.from === p && x.to === io)));
+    const ok = Math.max(0, ...acc.map(({ x }) => x.ok || 0)), vivi = l.slice(da), prima = ok ? vivi.filter(m => m.x.at <= ok).reduce((a, m) => a + m.v, 0) : 0, nuovi = ok ? vivi.filter(m => m.x.at > ok) : vivi;
+    const voci = [...nuovi.map(m => m.v), prima], su = voci.reduce((a, v) => a + Math.max(0, v), 0), giu = voci.reduce((a, v) => a + Math.max(0, -v), 0);
+    const si = su >= 1 && giu >= 1 && su - giu !== 0 && Math.abs(su - giu) >= 1;
+    return { v: c, vis: nuovi.reverse(), prima, ok, su, giu, si, rich: si ? acc.filter(({ x }) => !x.ok).sort((a, b) => b.x.at - a.x.at)[0] : null };
+  }
+  const resta = (v, n) => v > 0 ? `${n} ti deve ${euro(v)}` : `Devi ${euro(-v)} a ${n}`;
+  const nomiDi = (k, segnoV) => { const l = k.vis.filter(m => m.v * segnoV > 0).map(m => m.x.type === 'saldo' ? 'Rimborso' : m.x.what || 'Spesa'); if (k.prima * segnoV > 0) l.push('Quello che restava prima'); return `${l.slice(0, 2).join(', ')}${l.length > 2 ? ` e altre ${l.length - 2}` : ''}`; };
+  function pariHtml(p, k = contoCon(p)) {
+    const n = esc(nick(p));
+    return `<div class="pr" data-pr="${p}"><div class="pr-r">${av(me())}<span class="now-t"><small>Hai pagato per ${n}</small><b>${esc(nomiDi(k, 1))}</b></span><b class="st-eur mv-si">${euro(k.su)}</b></div>
+      <div class="pr-r">${av(p)}<span class="now-t"><small>${n} ha pagato per te</small><b>${esc(nomiDi(k, -1))}</b></span><b class="st-eur mv-no">${euro(k.giu)}</b></div>
+      <div class="pr-r pr-t"><span class="now-t"><small>Resta solo la differenza</small><b class="${k.v > 0 ? 'mv-si' : 'mv-no'}">${resta(k.v, n)}</b></span></div></div>`;
+  }
+  // chi: le persone con cui si può pareggiare (una, o più dopo una spesa per tutti)
+  function openPareggia(chi, dopo) {
+    const l = chi.filter(p => IDS.includes(p) && contoCon(p).si && !contoCon(p).rich);
+    if (!l.length) return;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('pareggia', 'Pareggiamo?', dopo ? '' : `data-contocon="${l[0]}"`)}
+      <p class="pr-p">${dopo ? 'Avevi un debito, ma adesso hai pagato tu.' : 'Avete pagato un po\' per uno.'} Così vi date solo la differenza.</p>
+      ${l.map(p => pariHtml(p)).join('')}
+      <button class="mk-go" data-parichiedi="${l.join(',')}" type="button">${icon('send')}<span>Chiedi a ${esc(listNames(l))}</span></button>
+      ${dopo ? '<button class="es-no" data-close type="button">Non adesso</button>' : ''}`);
+  }
+  // dopo una spesa: con chi avevo un debito che ora si può scalare
+  const daPareggiare = prima => Object.keys(prima).filter(p => prima[p] <= -1 && IDS.includes(p) && !attese().some(x => x.from === p || x.to === p) && contoCon(p).si && !contoCon(p).rich);
+  function ccHtml(p) {
+    const v = balances()[p] || 0, att = attese().find(x => x.from === p || x.to === p), n = esc(nick(p)), io = me();
+    const k = contoCon(p), vis = k.vis, nd = soldiNudge(io, p), pari = Math.abs(v) < 1, rich = !att && k.rich, aMe = rich && rich.x.to === io;
     return `<div class="cc" data-p="${p}" data-v="${pari ? '' : v > 0 ? 'si' : 'no'}">
       ${shHero('euro', pari ? 'Tra voi due' : v > 0 ? `${n} ti deve` : `Devi a ${n}`, pari ? 'Siete pari' : euro(Math.abs(v)), att ? (att.to === io ? `Dice di averti dato ${euro(att.amount)}` : `Aspetti che confermi ${euro(att.amount)}`) : '')}
       ${att ? (att.to === io ? `<button class="mk-go" data-payok="${att.pid}" type="button">${icon('check')}<span>Sì, sono arrivati</span></button><button class="es-no" data-payno="${att.pid}" type="button">Non mi sono arrivati</button>` : '')
-        : pari ? '' : `<button class="mk-go" data-settle="${p}" type="button">${icon('check')}<span>${v > 0 ? 'Mi ha pagato' : 'Ho pagato'}</span></button>${v > 0 && IDS.includes(p) ? (nd ? shFoot('alert', `Promemoria mandato ${giorniFa(nd.at)}`) : `<button class="es-no" data-ricdeb="${p}" type="button">Manda un promemoria</button>`) : ''}`}
-      ${vis.length ? `${shKick('Da dove viene')}<div class="cc-l">${vis.map(({ x, v: e }) => { const d = new Date(x.at), saldo = x.type === 'saldo', chi = saldo ? x.from : x.by;
-        return `<div class="st-row">${av(chi)}<span class="now-t"><small>${saldo ? 'Rimborso' : `${chi === io ? 'Hai pagato tu' : `Ha pagato ${n}`}`} · ${d.getDate()} ${MONTHS[d.getMonth()]}</small><b>${saldo ? (x.from === io ? `Soldi dati a ${n}` : `Soldi dati da ${n}`) : esc(x.what || 'Spesa')}</b></span><span class="st-m"><b class="st-eur ${e > 0 ? 'mv-si' : 'mv-no'}">${segno(e)}</b>${Math.round(Math.abs(e)) !== x.amount ? `<small>su ${euro(x.amount)}</small>` : ''}</span></div>`; }).join('')}</div>` : ''}
+        : aMe ? `<p class="pr-p">${n} ti chiede di pareggiare: vi date solo la differenza.</p>${pariHtml(p, k)}<button class="mk-go" data-pariok="${rich.pid}" type="button">${icon('check')}<span>Va bene, pareggiamo</span></button><button class="es-no" data-parino="${rich.pid}" type="button">No, lascia così</button>`
+        : pari ? '' : `<button class="mk-go" data-settle="${p}" type="button">${icon('check')}<span>${v > 0 ? 'Mi ha pagato' : 'Ho pagato'}</span></button>${v > 0 && IDS.includes(p) && !rich ? (nd ? shFoot('alert', `Promemoria mandato ${giorniFa(nd.at)}`) : `<button class="es-no" data-ricdeb="${p}" type="button">Manda un promemoria</button>`) : ''}${rich ? `${shFoot('clock', `Hai chiesto a ${n} di pareggiare`)}<button class="es-no" data-parino="${rich.pid}" type="button">Annulla la richiesta</button>` : k.si && IDS.includes(p) ? `<button class="es-no" data-pareggia="${p}" type="button">Pareggiamo con la differenza</button>` : ''}`}
+      ${!aMe && (vis.length || Math.abs(k.prima) >= 1) ? `${shKick('Da dove viene')}<div class="cc-l">${vis.map(({ x, v: e }) => { const d = new Date(x.at), saldo = x.type === 'saldo', chi = saldo ? x.from : x.by;
+        return `<div class="st-row">${av(chi)}<span class="now-t"><small>${saldo ? 'Rimborso' : `${chi === io ? 'Hai pagato tu' : `Ha pagato ${n}`}`} · ${d.getDate()} ${MONTHS[d.getMonth()]}</small><b>${saldo ? (x.from === io ? `Soldi dati a ${n}` : `Soldi dati da ${n}`) : esc(x.what || 'Spesa')}</b></span><span class="st-m"><b class="st-eur ${e > 0 ? 'mv-si' : 'mv-no'}">${segno(e)}</b>${Math.round(Math.abs(e)) !== x.amount ? `<small>su ${euro(x.amount)}</small>` : ''}</span></div>`; }).join('')}${Math.abs(k.prima) >= 1 ? `<div class="st-row"><span class="pr-ic">${icon('swap')}</span><span class="now-t"><small>Pareggiato il ${new Date(k.ok).getDate()} ${MONTHS[new Date(k.ok).getMonth()]}</small><b>Differenza rimasta</b></span><span class="st-m"><b class="st-eur ${k.prima > 0 ? 'mv-si' : 'mv-no'}">${segno(k.prima)}</b></span></div>` : ''}</div>` : ''}
     </div>`;
   }
   function openContoCon(p) {
@@ -2181,30 +2215,34 @@
     return `<section class="conti bl" id="fisse">
       <div class="conti-head"><span class="sp-ttl"><b>Ogni mese</b><small>${l.length ? 'Si segnano da sole' : 'Affitto, fibra, abbonamenti'}</small></span>${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
       ${l.map(x => { const q = quotaDi(x, me()), tag = mgr ? 'button' : 'div';
-        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon('calendario')}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, paga ${x.by === me() ? 'tu' : esc(nick(x.by))}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}></div>`; }).join('')}
+        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, paga ${x.by === me() ? 'tu' : esc(nick(x.by))}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}></div>`; }).join('')}
     </section>`;
   }
-  function openFissaSheet(id) {
+  const FISSE = [['Affitto', 'casa'], ['Fibra', 'wifi'], ['Luce e gas', 'lampadina'], ['Pulizie', 'spugna'], ['Abbonamento', 'film'], ['', 'matita']];
+  const fisIc = n => (FISSE.find(([t]) => t && String(n).toLowerCase().startsWith(t.toLowerCase())) || ['', 'calendario'])[1];
+  function openFissaSheet(id, cosa) {
     if (!isManager(me())) return;
-    const x = fisse().find(y => y.id === id), pronte = ['Affitto', 'Fibra', 'Abbonamento'];
+    const x = fisse().find(y => y.id === id);
     $('#sheet').dataset.locked = '0';
-    openSheet(`${foglio('fissa', x ? 'Spesa fissa' : 'Nuova spesa fissa')}
-      <form class="sheet-form px" data-form="gfissa" data-id="${x ? id : 'new'}">
+    if (!x && cosa === undefined) return openSheet(`${foglio('fissa', 'Nuova spesa fissa')}
+      ${shKick('Cosa pagate ogni mese?')}
+      <div class="mk-grid">${FISSE.map(([t, ic], i) => shTile(`data-fissan="${t}"`, ic, t || 'Altro', '', i)).join('')}</div>
+      ${shFoot('clock', 'Si segna da sola ogni mese, già divisa')}`);
+    const nome = x ? x.nome : cosa, pronta = FISSE.some(([t]) => t && t === nome);
+    openSheet(`${foglio('fissa', esc(nome) || 'Spesa fissa', x ? '' : 'data-fissa="new"')}
+      <form class="sheet-form px px-l" data-form="gfissa" data-id="${x ? id : 'new'}">
+        ${pronta ? `<input type="hidden" name="what" value="${esc(nome)}">` : ''}
         ${dvBig('amount', x ? x.amount : 0)}
         ${dvHtml(x ? traDi(x) : IDS, x ? x.quote : null)}
-        ${shKick('Per cosa?')}
-        <div class="px-r">${pronte.map(y => `<button class="mk-c ${x && x.nome === y ? 'on' : ''}" data-payper="${y}" type="button">${y}</button>`).join('')}</div>
-        <input class="input" name="what" maxlength="40" value="${x ? esc(x.nome) : ''}" placeholder="O scrivilo tu" autocomplete="off" aria-label="Per cosa">
+        ${pronta ? '' : `${shKick('Come si chiama?')}<input class="input" name="what" maxlength="40" value="${esc(nome)}" placeholder="Es. Garage" autocomplete="off" aria-label="Come si chiama">`}
         ${shKick('Chi paga?')}
         ${chiHtml(x ? x.by : me())}
-        ${shKick(x ? 'Prossima volta' : 'Prima volta')}
+        ${shKick(x ? 'La prossima volta' : 'Da che giorno?')}
         <input class="input" name="da" type="date" min="${keyOf(todayUtc())}" value="${keyOf(x ? fisPross(x) : todayUtc())}" aria-label="Giorno">
-        ${shFoot('clock', 'Poi si segna da sola ogni mese, lo stesso giorno')}
         <p class="login-err" id="gfisErr" role="alert"></p>
         <button class="mk-go" type="submit">${icon('check')}<span>Salva</span></button>
         ${x ? `<button class="es-no" data-fissadel="${id}" type="button">Non serve più</button>` : ''}
       </form>`);
-    if (x && (x.quote || traDi(x).length !== IDS.length)) dvApri($('#sheet form'));
     dvMostra($('#sheet form'));
   }
   // i rimborsi tra due persone li vedono solo loro
@@ -2325,7 +2363,7 @@
     viaPlus = false;
     openSheet(`${newHead('paga', x ? 'Correggi la spesa' : ids.length ? 'Quanto è costato?' : 'Nuova spesa', back)}
       <form class="sheet-form px" data-form="pay" data-ids="${ids.join(',')}" data-pid="${pid}">
-        ${dvBig('amount', x ? x.amount + amici.reduce((a, o) => a + o.c, 0) : 0, true)}
+        ${dvBig('amount', x ? x.amount + amici.reduce((a, o) => a + o.c, 0) : 0)}
         ${dvHtml(tra, quote, amici)}
         ${shKick('Per cosa?')}
         ${ids.length ? '' : `<div class="px-r">${pronte.map(y => `<button class="mk-c ${y === cosa ? 'on' : ''}" data-payper="${y}" type="button">${y}</button>`).join('')}</div>`}
@@ -2338,7 +2376,6 @@
         ${x ? `<button class="es-no" data-conto="${pid}" type="button">Manda il conto</button>` : ''}
         ${x ? `<button class="es-no" data-delpay="${pid}" data-closeafter="1" type="button">Togli la spesa</button>` : ''}
       </form>`);
-    if (quote || amici.length || tra.length !== IDS.length) dvApri($('#sheet form'));
     dvMostra($('#sheet form'));
     drawPayFoto();
     if (!x) setTimeout(() => $('#sheet [name="amount"]')?.focus(), 350);
@@ -2346,20 +2383,23 @@
   // data-modo: u = parti uguali, q = cifre diverse (chi resta vuoto divide quello che manca)
   const eurIn = c => (c / 100).toFixed(2).replace('.', ',');
   const chiHtml = (chi, l = [me(), ...IDS.filter(p => p !== me())]) => `<div class="px-r px-chi">${[...new Set([...l, chi])].filter(p => PEOPLE[p]).map(p => `<label class="mk-c mk-p"><input type="radio" name="chi" value="${p}" ${p === chi ? 'checked' : ''}>${av(p, 'av-xs')}<span>${p === me() ? 'Io' : esc(nick(p))}</span></label>`).join('')}</div>`;
-  const dvBig = (name, cents, amici) => `<div class="px-big"><label><input class="input input-eur" name="${name}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${cents ? eurIn(cents) : ''}" aria-label="Quanto, in euro"><b>€</b></label>
-          <p class="dv-each" aria-live="polite"></p><button class="px-each" data-dvapri="1" type="button" aria-expanded="false">${icon('utenti')}<span>${amici ? 'Scegli chi divide, anche amici' : 'Scegli chi divide'}</span></button></div>`;
+  const dvBig = (name, cents) => `<div class="px-big"><label><input class="input input-eur" name="${name}" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${cents ? eurIn(cents) : ''}" aria-label="Quanto, in euro"><b>€</b></label></div>
+        <button class="dv-sum" data-dvapri="1" type="button"><span class="dv-avs" aria-hidden="true"></span><span class="now-t"><b class="dv-each"></b><small class="dv-chi"></small></span>${icon('right')}</button>`;
   // un amico che non abita qui: vale come gli altri nel foglio, con un codice suo (@1, @2…)
   const amAv = n => `<span class="av av-xs av-am" aria-hidden="true">${esc([...n][0].toUpperCase())}</span>`;
-  const amChip = (k, n) => `<label class="mk-c mk-p"><input type="checkbox" name="tra" value="${k}" data-n="${esc(n)}" checked>${amAv(n)}<span>${esc(n)}</span></label>`;
-  const dvRiga = (k, a, n, c) => `<label class="dv-r" data-p="${k}">${a}<span>${n}</span><input class="input" name="q_${k}" inputmode="decimal" autocomplete="off" maxlength="9" value="${c ? eurIn(c) : ''}" aria-label="Quanto mette ${n}"><b>€</b></label>`;
+  // una riga a persona: si tocca per metterla o toglierla, a destra quanto le tocca (o la casella per scriverlo)
+  const dvRiga = (k, a, n, si, c, nome = '') => `<div class="dv-r" data-p="${k}"><label class="dv-si"><input type="checkbox" name="tra" value="${k}" ${nome ? `data-n="${nome}"` : ''} ${si ? 'checked' : ''}><span class="dv-t">${icon('check')}</span>${a}<span class="dv-no">${n}</span></label><b class="dv-c"></b><label class="dv-i"><input class="input" name="q_${k}" inputmode="decimal" autocomplete="off" maxlength="9" value="${c ? eurIn(c) : ''}" aria-label="Quanto mette ${n}"><b>€</b></label></div>`;
   function dvHtml(tra, quote, amici) {
-    const l = [...new Set([...IDS, ...tra])].filter(p => PEOPLE[p]), io = p => p === me() ? 'Io' : esc(nick(p));
-    return `<div class="dv" data-modo="${quote ? 'q' : 'u'}" hidden>${shKick('Chi divide?')}
-      <div class="px-r px-chi">${l.map(p => `<label class="mk-c mk-p"><input type="checkbox" name="tra" value="${p}" ${tra.includes(p) ? 'checked' : ''}>${av(p, 'av-xs')}<span>${io(p)}</span></label>`).join('')}${(amici || []).map((o, i) => amChip(`@${i + 1}`, o.n)).join('')}</div>
-      ${amici ? `<div class="lv-step mk-bar dv-am"><input class="mk-in" name="amico" maxlength="20" placeholder="Un amico" autocomplete="off" enterkeyhint="done" aria-label="Nome di un amico che non abita qui"><button class="lv-go" data-dvamico="1" type="button">${icon('plus')}Aggiungi</button></div>` : ''}
+    const l = [...new Set([...IDS, ...tra])].filter(p => PEOPLE[p]);
+    return `<div class="dv" data-modo="${quote ? 'q' : 'u'}">
+      <div class="ps">${backBtn('data-dvfatto="1"')}<span class="ps-ic">${icon('utenti')}</span><div class="ps-t"><h2>Chi divide?</h2><small class="dv-tot"></small></div></div>
       <div class="px-r dv-m">${[['u', 'Parti uguali'], ['q', 'Cifre diverse']].map(([k, t]) => `<button class="mk-c ${(quote ? 'q' : 'u') === k ? 'on' : ''}" data-dvm="${k}" type="button">${t}</button>`).join('')}</div>
-      <div class="dv-q" ${quote ? '' : 'hidden'}>${l.map(p => dvRiga(p, av(p), io(p), quote && quote[p])).join('')}${(amici || []).map((o, i) => dvRiga(`@${i + 1}`, amAv(o.n), esc(o.n), quote && o.c)).join('')}
-        <p class="dv-n" aria-live="polite"></p></div>
+      ${amici ? shKick('Di casa') : ''}
+      <div class="dv-q">${l.map(p => dvRiga(p, av(p), p === me() ? 'Io' : esc(nick(p)), tra.includes(p), quote && quote[p])).join('')}</div>
+      ${amici ? `${shKick('Amici')}<div class="lv-step mk-bar dv-am"><input class="mk-in" name="amico" maxlength="20" placeholder="Chi altro c'era?" autocomplete="off" enterkeyhint="done" aria-label="Nome di un amico che non abita qui"><button class="lv-go" data-dvamico="1" type="button">${icon('plus')}Aggiungi</button></div>
+      <div class="dv-q dv-am-l">${amici.map((o, i) => dvRiga(`@${i + 1}`, amAv(o.n), esc(o.n), true, quote && o.c, esc(o.n))).join('')}</div>` : ''}
+      <p class="dv-n" role="status"></p>
+      <button class="mk-go" data-dvfatto="1" type="button">${icon('check')}<span>Fatto</span></button>
     </div>`;
   }
   // quello che c'è scritto nel foglio: chi divide, quanto a testa, e cosa non torna
@@ -2385,29 +2425,47 @@
     const c = gia.find(x => x.dataset.n.toLowerCase() === n.toLowerCase());
     inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); // sparisce anche la x
     if (c) c.checked = true;
-    else if (gia.length >= 12) { $('#payErr').textContent = 'Al massimo 12 amici'; return; }
-    else {
-      const k = `@${gia.length + 1}`;
-      f.querySelector('.dv .px-chi').insertAdjacentHTML('beforeend', amChip(k, n));
-      f.querySelector('.dv-n').insertAdjacentHTML('beforebegin', dvRiga(k, amAv(n), esc(n), 0));
-    }
+    else if (gia.length >= 12) return dvErr(f, 'Al massimo 12 amici');
+    else f.querySelector('.dv-am-l').insertAdjacentHTML('beforeend', dvRiga(`@${gia.length + 1}`, amAv(n), esc(n), true, 0, esc(n)));
     dvMostra(f);
   }
-  function dvApri(f) {
-    const box = f && f.querySelector('.dv'), b = f && f.querySelector('[data-dvapri]');
-    if (!box || !box.hidden) return;
-    box.hidden = false; b.setAttribute('aria-expanded', 'true');
-    if (moto()) box.animate([{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: MOTO });
+  function dvPasso(f, on) {
+    if (!f || f.classList.contains('is-dv') === on) return;
+    const t = moto() ? sheetTop() : null;
+    f.classList.toggle('is-dv', on); $('#sheet').classList.toggle('su-dv', on); $('#sheet').scrollTop = 0;
+    dvMostra(f);
+    if (t === null) return;
+    scivola(t);
+    [...(on ? f.querySelector('.dv') : f).children].filter(x => x.offsetParent).forEach((x, i) => x.animate([{ opacity: 0, transform: `translateX(${on ? 26 : -26}px)` }, { opacity: 1, transform: 'none' }], { duration: 300, delay: Math.min(i, 8) * 22, easing: MOTO, fill: 'backwards' }));
+  }
+  const dvApri = f => dvPasso(f, true);
+  function dvErr(f, t) {
+    dvPasso(f, true);
+    const no = f.querySelector('.dv-n'); no.textContent = t; no.classList.add('is-no'); no.scrollIntoView({ block: 'center' });
+  }
+  function dvFatto(f) {
+    if (f.amico && f.amico.value.trim()) dvAmico(f); // nome scritto ma non aggiunto
+    const d = dvLeggi(f);
+    if (d.err) return dvErr(f, d.err);
+    dvPasso(f, false);
   }
   function dvMostra(f) {
     if (!f || !f.querySelector('.dv')) return;
-    const c = parseCents((f.amount || f.importo).value), d = dvLeggi(f), n = d.ids.length, q = f.querySelector('.dv').dataset.modo === 'q', scelti = [...f.querySelectorAll('[name="tra"]:checked')].map(x => x.value);
-    f.querySelector('.dv-each').innerHTML = !scelti.length ? 'Scegli chi divide' : d.quote ? (d.err ? esc(d.err) : `Si divide in ${n}, cifre diverse`) : c > 0 ? (n === 1 ? (d.tra[0] ? `Tutto a <b>${esc(nick(d.tra[0]))}</b>` : 'Scegli almeno uno di casa') : `<b>${euro(c / n)}</b> a testa, in ${n}`) : n === 1 ? 'Paga una persona sola' : `Si divide per ${n}`;
-    f.querySelector('.dv-each').classList.toggle('is-no', !!d.err && c > 0);
-    if (!q) return;
-    f.querySelectorAll('.dv-r').forEach(x => { x.hidden = !scelti.includes(x.dataset.p); x.querySelector('input').placeholder = eurIn(d.per[x.dataset.p] || 0); });
+    const c = parseCents((f.amount || f.importo).value), d = dvLeggi(f), n = d.ids.length, q = f.querySelector('.dv').dataset.modo === 'q', box = [...f.querySelectorAll('[name="tra"]:checked')], am = box.filter(x => x.dataset.n).length;
+    const sum = f.querySelector('.dv-sum'), each = f.querySelector('.dv-each');
+    sum.classList.toggle('is-no', !!d.err && c > 0);
+    each.textContent = !box.length ? 'Scegli chi divide' : d.err && c > 0 ? d.err : d.quote ? 'Cifre diverse' : n === 1 ? `Tutto a ${d.tra[0] === me() ? 'te' : nick(d.tra[0])}` : c > 0 ? `${euro(c / n)} a testa` : 'Parti uguali';
+    f.querySelector('.dv-chi').textContent = !box.length ? 'Ancora nessuno' : `Si divide in ${box.length}${am ? `, con ${am === 1 ? box.find(x => x.dataset.n).dataset.n : `${am} amici`}` : f.amico ? ', più amici?' : ''}`;
+    f.querySelector('.dv-avs').innerHTML = box.slice(0, box.length > 4 ? 3 : 4).map(x => x.dataset.n ? amAv(x.dataset.n) : av(x.value, 'av-xs')).join('') + (box.length > 4 ? `<span class="av av-xs av-piu">+${box.length - 3}</span>` : '');
+    f.querySelector('.dv-tot').textContent = c > 0 ? `Totale ${euro(c)}` : 'Tocca chi c\'era';
+    f.querySelectorAll('.dv-r').forEach(x => {
+      const si = x.querySelector('[name="tra"]').checked, v = d.per[x.dataset.p] || 0;
+      x.classList.toggle('is-off', !si); x.querySelector('.dv-i').hidden = !si || !q;
+      x.querySelector('.dv-c').hidden = si && q; x.querySelector('.dv-c').textContent = si ? (c > 0 ? euro(v) : '') : 'Non c\'era';
+      x.querySelector('.dv-i input').placeholder = eurIn(v);
+    });
     const no = f.querySelector('.dv-n'); no.classList.toggle('is-no', !!d.err);
-    no.textContent = d.err || (d.liberi && d.liberi < scelti.length ? (d.liberi === 1 ? 'Chi è vuoto mette il resto' : 'Chi è vuoto divide il resto') : d.liberi ? 'Scrivi solo chi mette di più o di meno' : 'I conti tornano');
+    no.textContent = d.err || (!q ? '' : d.liberi && d.liberi < box.length ? (d.liberi === 1 ? 'Chi è vuoto mette il resto' : 'Chi è vuoto divide il resto') : d.quote ? 'I conti tornano' : 'Scrivi solo chi mette di più o di meno');
   }
   document.addEventListener('input', e => {
     const f = e.target.closest?.('#sheet form');
@@ -4062,7 +4120,7 @@
     if (!$('#sheet').classList.contains('open')) lastFocus = document.activeElement;
     const sh = $('#sheet'), wasOpen = sh.classList.contains('open') && !sh.hidden, prima = sh.dataset.kind || '';
     const kind = (html.match(/class="ps" data-kind="(\w+)"/) || [])[1] || (html.includes('class="new-head"') ? 'menu' : '');
-    const metti = () => { sh.innerHTML = `<div class="sheet-grip"></div>${html}`; sh.dataset.kind = kind; if (FOGLI[kind]) sh.dataset.f = FOGLI[kind][1]; else delete sh.dataset.f; };
+    const metti = () => { sh.innerHTML = `<div class="sheet-grip"></div>${html}`; sh.classList.remove('su-dv'); sh.dataset.kind = kind; if (FOGLI[kind]) sh.dataset.f = FOGLI[kind][1]; else delete sh.dataset.f; };
     if (wasOpen && kind && prima && !(kind === prima && FOGLI[kind])) {
       // il disegno del tasto toccato vola in cima al foglio nuovo, e tornando indietro torna al suo posto
       const da = prima === 'menu' ? `[data-pk="${kind}"] .pl-ic` : '.ps-ic', a = kind === 'menu' ? `[data-pk="${prima}"] .pl-ic` : '.ps-ic';
@@ -4422,7 +4480,7 @@
   // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 11;
+  const NEWS_VER = 12;
   // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
   const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
   let newsOra = false; // una volta sola per ogni apertura dell'app
@@ -4440,6 +4498,9 @@
     { k: 'Conti', ic: 'grafico', c: '#6e2fb8', d: '#4f1f88', t: 'Non sempre a metà',
       s: () => 'Se uno ha preso di più metti cifre diverse, il resto si divide da solo. E se tocchi una persona vedi da quali spese arriva il debito, così non dobbiamo ricostruirlo a memoria.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), nvN(0), 'Ha preso la birra', nvB('18,00 €', '', 'nx-hit'))}${nvR(av(me()), 'Io', '', nvB('10,00 €', ''))}</div><div class="nx-c">${nvR(nvI('euro', '#d93a3a'), `Devi 7,20 € a ${nvN(0)}`, 'Da dove viene', icon('right'))}</div>` },
+    { k: 'Conti', ic: 'swap', c: '#a8447c', d: '#7a2c58', t: 'Pareggiamo?',
+      s: () => 'Tu hai comprato i detersivi, io la pizza. Invece di darci i soldi due volte ti chiedo di pareggiare. Se per te va bene resta solo la differenza.',
+      m: () => `<div class="nx-c">${nvR(av(me()), 'Pizza', 'Hai pagato tu', nvB('10,00 €', ''))}${nvR(av(nvP(0)), 'Detersivi', `Ha pagato ${nvN(0)}`, nvB('7,20 €', ''))}</div><div class="nx-c">${nvR(nvI('swap', '#a8447c'), `${nvN(0)} ti deve 2,80 €`, 'E basta', nvB('Va bene', 'check', 'is-ok nx-hit'))}</div>` },
     { k: 'Conti', ic: 'calendario', c: '#0c7a6d', d: '#07544b', t: 'Affitto e fibra da soli',
       s: () => 'Le spese di ogni mese si segnano da sole, già divise, e ti arriva la notifica con la tua parte. Se uno si dimentica di darti i soldi puoi mandargli un promemoria, al massimo uno ogni tre giorni.',
       m: () => `<div class="nx-c"><p class="nx-k">Ogni mese</p>${nvR(nvI('calendario', '#0c7a6d'), 'Fibra', `Il 5, paga ${nvN(1)}`, nvB('29,90 €', '', 'nx-hit'))}</div>` },
@@ -4522,7 +4583,7 @@
   // back: dove porta la freccia, es. 'data-new="back"'
   const backBtn = b => b ? `<button class="x-btn" ${b} type="button" aria-label="Indietro">${icon('left')}</button>` : '';
   // gli altri fogli: [disegno, colore]. Prendono lo stesso aspetto di quelli di "Che si fa?"
-  const FOGLI = { mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], spesa: ['cart', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
+  const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], spesa: ['cart', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
     pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
     sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
@@ -4846,7 +4907,24 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.hno) return void setPath(`prefs/${me()}/home/no/${d.hno}`, mio(d.hno) ? true : null).then(() => { render(); refreshSheet(); updateSirio(); }).catch(() => {});
     if (d.storico) return openStorico(d.storico);
     if (d.contocon) return openContoCon(d.contocon);
+    if (d.pareggia) return openPareggia([d.pareggia]);
+    if (d.parichiedi) {
+      const l = d.parichiedi.split(',').filter(p => contoCon(p).si && !contoCon(p).rich);
+      closeSheet();
+      if (!l.length) return toast('Il conto è appena cambiato, riguardalo', 'alert');
+      // tra: solo io, così anche chi ha l'app vecchia non lo conta come una spesa
+      return void Promise.all(l.map(p => { const v = Math.round(contoCon(p).v), pid = uid(); return setPath(`pays/${pid}`, { type: 'pari', by: me(), from: me(), to: p, tra: [me()], amount: Math.min(500000, Math.abs(v)), netto: v, at: Date.now(), attesa: true }).then(() => pid); }))
+        .then(ids => { render(); toast(`Chiesto a ${listNames(l)}`, 'send', 'ok', () => Promise.all(ids.map(pid => setPath(`pays/${pid}`, null))).then(() => toast('Richiesta tolta', 'trash')).catch(() => {})); }).catch(() => {});
+    }
+    if (d.pariok || d.parino) {
+      const pid = d.pariok || d.parino, x = (state.pays || {})[pid];
+      if (!x || x.type !== 'pari' || x.ok) { refreshSheet(); return toast('Questa richiesta non c\'è più', 'alert'); }
+      const p = x.from === me() ? x.to : x.from;
+      if (d.parino) return void setPath(`pays/${pid}`, null).then(() => { refreshSheet(); toast(x.from === me() ? 'Richiesta tolta' : 'Ok, resta tutto com\'era', 'x'); }).catch(() => {});
+      return void setPath(`pays/${pid}/ok`, Date.now()).then(() => { refreshSheet(); toast(resta(contoCon(p).v, nick(p)), 'swap', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => refreshSheet()).catch(() => {})); }).catch(() => {});
+    }
     if (d.fissa) return openFissaSheet(d.fissa);
+    if (d.fissan !== undefined) return openFissaSheet('new', d.fissan);
     if (d.fissadel) {
       if (!isManager(me())) return;
       const path = `config/fisse/${d.fissadel}`, old = copyOf(((state.config || {}).fisse || {})[d.fissadel] || null);
@@ -4993,6 +5071,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.payper) { const w = b.closest('form').what; w.value = w.value === d.payper ? '' : d.payper; w.dispatchEvent(new Event('input', { bubbles: true })); return; }
     if (d.pay === 'new') return openPaySheet();
     if (d.dvapri) return dvApri(b.closest('form'));
+    if (d.dvfatto) return dvFatto(b.closest('form'));
     if (d.dvamico) { const f = b.closest('form'); dvAmico(f); return f.amico.focus({ preventScroll: true }); }
     if (d.conto) return openConto(d.conto, `data-payedit="${d.conto}"`);
     if (d.contomanda) {
@@ -5003,11 +5082,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return toast('Foto scaricata', 'check', 'ok');
     }
     if (d.dvm) {
-      const f = b.closest('form'), q = d.dvm === 'q', box = f.querySelector('.dv-q');
-      f.querySelector('.dv').dataset.modo = d.dvm; box.hidden = !q;
+      const f = b.closest('form');
+      f.querySelector('.dv').dataset.modo = d.dvm;
       b.parentElement.querySelectorAll('.mk-c').forEach(x => x.classList.toggle('on', x === b));
-      if (q && moto()) box.animate([{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: MOTO });
-      f.querySelector('.login-err').textContent = '';
       return dvMostra(f);
     }
     if (d.payedit) { const x = (state.pays || {})[d.payedit]; return x && openPaySheet(Object.values(x.cose || {}).filter(id => (state.posts || {})[id]), d.payedit, b.closest('#sheet') ? 'data-storico="1"' : ''); }
@@ -5443,6 +5520,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     const f = e.target;
     e.preventDefault();
     if (f.dataset.form !== 'login' && (!ready || lim)) return waitToast(); // senza rete quello che hai scritto resta lì
+    if (f.classList.contains('is-dv')) return dvFatto(f); // Invio dalla schermata "Chi divide?"
     if (f.classList.contains('wz')) {
       const n = f.querySelectorAll('.wz-step').length, cur = Number(f.dataset.step || 0);
       if (cur < n - 1) return wzGo(f, cur + 1);
@@ -5523,7 +5601,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (!b) return closeSheet();
       if (!(cents > 0)) { err.textContent = 'Scrivi una cifra, es. 84,20'; return; }
       if (cents > 500000) { err.textContent = 'Nei Conti entrano al massimo 5.000 € per volta'; return; }
-      if (dv.err || !who) { dvApri(f); err.textContent = dv.err || 'Scegli chi l\'ha pagata'; return; }
+      if (dv.err) return dvErr(f, dv.err);
+      if (!who) { err.textContent = 'Scegli chi l\'ha pagata'; return; }
       const oldImp = b.importo || 0;
       closeSheet();
       // prima la spesa: se qualcuno l'ha appena segnata, il database rifiuta e la bolletta non cambia
@@ -5537,8 +5616,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const err = $('#gfisErr'), cents = parseCents(f.amount.value), dv = dvLeggi(f), nome = f.what.value.trim().slice(0, 40), by = (f.querySelector('[name="chi"]:checked') || {}).value, da = f.da.value;
       const id = f.dataset.id === 'new' ? uid() : f.dataset.id, old = ((state.config || {}).fisse || {})[id];
       if (!(cents > 0) || cents > 500000) { err.textContent = cents > 500000 ? 'Al massimo 5.000 € per volta' : 'Scrivi una cifra, es. 29,90'; return; }
-      if (dv.err) { dvApri(f); err.textContent = dv.err; return; }
-      if (!dv.tra.some(p => p !== by)) { dvApri(f); err.textContent = 'Scegli chi altro divide'; return; }
+      if (dv.err) return dvErr(f, dv.err);
+      if (!dv.tra.some(p => p !== by)) return dvErr(f, 'Scegli chi altro divide');
       if (!nome) { err.textContent = 'Scrivi per cosa è'; return; }
       if (!da || da < keyOf(todayUtc())) { err.textContent = 'Scegli un giorno da oggi in poi'; return; }
       closeSheet();
@@ -5618,9 +5697,10 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const cents = parseCents(f.amount.value), typed = f.amount.value.trim(), who = (f.querySelector('[name="chi"]:checked') || {}).value || me();
       const ids = (f.dataset.ids || '').split(',').filter(id => id && (state.posts[id] || {}).solvedBy === me());
       const move = ids.length && who !== me(); // le ha prese un altro: passano a lui
+      const prima = balances(); // per capire dopo con chi si può pareggiare
       if (typed || !move || vx ? !(cents > 0) || cents > 500000 : false) { $('#payErr').textContent = cents > 500000 ? 'Al massimo 5.000 € per volta' : 'Scrivi una cifra, es. 4,50'; f.amount.focus(); return; }
-      if (cents > 0 && dv.err) { dvApri(f); $('#payErr').textContent = dv.err; return; }
-      if (cents > 0 && !amici.length && !tra.some(p => p !== who)) { dvApri(f); $('#payErr').textContent = tra.length ? `${who === me() ? 'Hai' : `${nick(who)} ha`} pagato solo per sé: scegli chi altro divide` : 'Scegli chi divide la spesa'; return; }
+      if (cents > 0 && dv.err) return dvErr(f, dv.err);
+      if (cents > 0 && !amici.length && !tra.some(p => p !== who)) return dvErr(f, `${who === me() ? 'Hai' : `${nick(who)} ha`} pagato solo per sé: scegli chi altro divide`);
       const what = f.what.value.trim().slice(0, 40) || 'Spesa', foto = payFoto, tieni = vx && !foto ? payVecchia : '', pid = /^fis_/.test(vecchio || '') ? vecchio + 'c' : uid(), at = vx ? vx.at : Date.now(), cose = vx ? Object.values(vx.cose || {}) : ids;
       payFoto = null;
       justTook = justTook.filter(x => !ids.includes(x));
@@ -5643,8 +5723,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
           toast(`${ko ? 'Foto non salvata, il resto sì' : 'Corretta'}: ${euro(cents)} in ${inN}`, 'check', 'ok', () => { clearTimeout(drop); setPath(`pays/${vecchio}`, vx).then(() => setPath(`pays/${pid}`, null)).then(() => toast('Rimessa com\'era', 'check')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
           return;
         }
-        toast(`${ko ? 'Foto non salvata, cifra sì' : 'Segnato'}: ${euro(cents)}, ${dv.quote ? `diviso in ${inN}` : inN > 1 ? `${euro(cents / inN)} a testa` : `tutto a ${nick(tra[0])}`}`, 'cart', 'ok', () => { if ($('#sheet').dataset.kind === 'mandaconto') closeSheet(); setPath(`pays/${pid}`, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
+        toast(`${ko ? 'Foto non salvata, cifra sì' : 'Segnato'}: ${euro(cents)}, ${dv.quote ? `diviso in ${inN}` : inN > 1 ? `${euro(cents / inN)} a testa` : `tutto a ${nick(tra[0])}`}`, 'cart', 'ok', () => { if (/^(mandaconto|pareggia)$/.test($('#sheet').dataset.kind)) closeSheet(); setPath(`pays/${pid}`, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
         if (amici.length && !$('#sheet').classList.contains('open')) openConto(pid); // c'è qualcuno fuori casa: il conto è pronto da mandare
+        else if (who === me() && !$('#sheet').classList.contains('open')) openPareggia(daPareggiare(prima), true);
       })).catch(() => {});
       return;
     }
@@ -5761,7 +5842,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     document.addEventListener('click', () => setTimeout(segna, 60));
     window.addEventListener('popstate', () => {
       if ((history.state || {}).demk) return;
-      if (foto()) foto().remove(); else if (foglioSu()) closeSheet(); else if (document.body.classList.contains('has-back')) indietro(); else if (screen !== 'oggi') go('oggi');
+      if (foto()) foto().remove(); else if (foglioSu() && $('#sheet').classList.contains('su-dv')) dvPasso($('#sheet form'), false); else if (foglioSu()) closeSheet(); else if (document.body.classList.contains('has-back')) indietro(); else if (screen !== 'oggi') go('oggi');
       segna();
     });
   }

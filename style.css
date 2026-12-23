@@ -5962,3 +5962,45 @@ body:has(.rf.on) #fab { display: none; }
 .mk-go:disabled { opacity: .5; }
 .nx-cu { display: grid; place-items: center; width: 36px; height: 36px; color: #ff4b4b; } .nx-cu .ic { width: 20px; height: 20px; fill: currentColor; }
 #sheet .dv-am + .dv-m { margin-top: 16px; }
+
+/* ---------- chi divide: riassunto nel foglio, poi una schermata sua con una riga a persona ---------- */
+.dv-sum { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin: 16px 0 0; padding: 10px 14px; border: 0; border-radius: 20px; background: rgba(var(--tr), .13); box-shadow: 0 4px 0 rgba(var(--tr), .32); color: var(--text); text-align: left; }
+.dv-sum:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(var(--tr), .32); }
+.dv-sum .now-t { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.dv-sum .now-t b { font: 600 16px/1.15 var(--fd); } .dv-sum .now-t small { font: 700 12px/1.2 var(--f); color: var(--muted); }
+.dv-sum > .ic { flex: none; width: 18px; height: 18px; color: var(--muted); }
+.dv-sum.is-no .dv-each { color: #d93a3a; } :root[data-theme="night"] .dv-sum.is-no .dv-each { color: #ff8a8a; }
+.dv-avs { flex: none; display: flex; } .dv-avs .av { width: 32px; height: 32px; border-radius: 10px; font-size: 14px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); }
+.dv-avs .av + .av { margin-left: -9px; } .av-piu { background: #3b4560; color: #fff; }
+.px-big { padding-block: 20px; }
+#sheet .px:not(.is-dv) > .dv, #sheet .px.is-dv > :not(.dv), #sheet.su-dv > .ps { display: none; }
+#sheet .dv .ps { margin-top: 0; }
+#sheet .dv .dv-m { margin-top: 18px; } .dv-m .mk-c { min-height: 48px; }
+#sheet .dv > .lv-kick { margin: 24px 2px 10px; }
+.dv > .dv-m + .dv-q { margin-top: 18px; }
+.dv-q { margin-top: 0; padding: 4px 14px; border-radius: 20px; } .dv-q:empty { display: none; }
+.dv-r { gap: 10px; min-height: 60px; }
+.dv-si { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 60px; cursor: pointer; }
+.dv-si input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.dv-t { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px; background: rgba(127, 127, 127, .28); color: transparent; }
+.dv-t .ic { width: 16px; height: 16px; } .dv-si input:checked + .dv-t { background: var(--t); color: #fff; }
+.dv-si input:focus-visible + .dv-t { outline: 3px solid var(--text); outline-offset: 2px; }
+.dv-r .av-am { border-radius: 30%; }
+.dv-no { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 16px/1.25 var(--fd); }
+.dv-r .dv-c { color: var(--text); font-variant-numeric: tabular-nums; } .dv-i { flex: none; display: flex; align-items: center; gap: 8px; } .dv-r [hidden] { display: none; }
+.dv-r.is-off .av, .dv-r.is-off .dv-no { opacity: .5; } .dv-r.is-off .dv-c { font: 700 12px/1 var(--f); color: var(--muted); }
+#sheet .dv-am { margin-top: 10px; } .dv-am-l:empty + .dv-am { margin-top: 0; }
+.dv-n { min-height: 18px; margin-top: 14px; } #sheet .dv .mk-go { margin-top: 12px; }
+/* ---------- spesa fissa: più aria ---------- */
+#sheet .sheet-form.px > .sp-kick.lv-kick { margin: 24px 2px 10px; }
+#sheet .sheet-form.px.px-l > .sp-kick.lv-kick { margin: 28px 2px 12px; } #sheet .px-l > .input { min-height: 54px; } #sheet .px-l > .mk-go { margin-top: 30px; }
+/* ---------- pareggiamo ---------- */
+.pr-p { margin: 16px 2px 0; font: 700 16px/1.4 var(--f); color: var(--text); }
+.pr { margin-top: 14px; padding: 4px 14px; border-radius: 20px; background: rgba(127, 127, 127, .1); }
+.pr-r { display: flex; align-items: center; gap: 12px; min-height: 62px; } .pr-r + .pr-r { border-top: 2px solid rgba(127, 127, 127, .14); }
+.pr-r .av { flex: none; } .pr-r .now-t { flex: 1; min-width: 0; } .pr-r > .st-eur { flex: none; }
+.pr-t .now-t b { font: 600 20px/1.2 var(--fd); }
+.pr-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: #8a4be0; color: #fff; } .pr-ic .ic { width: 18px; height: 18px; }
+.dv-avs { gap: 4px; } .dv-avs .av { width: 28px; height: 28px; border-radius: 9px; font-size: 14px; } .dv-avs .av + .av { margin-left: 0; }
+#sheet .dv-am { margin-top: 0; } .dv-am + .dv-q { margin-top: 12px; }
+.dv-sum .now-t :is(b, small) { white-space: normal; overflow: visible; }
