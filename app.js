@@ -1269,8 +1269,8 @@
   // le cose che tutta la casa deve sapere subito: avvisi importanti e guasti
   function sapereHtml() {
     const r = (p, ic, apri, b, s, act) => `<div class="now-row"><span class="pr-ic">${icon(ic)}</span><button class="now-t now-open" ${apri} type="button"><b>${b}</b><small>${s}</small></button>${act}</div>`;
-    const rows = avvList().map(p => r(p, Object.values(AVK).find(x => x[2] && (p.text || '').startsWith(x[2]))?.[1] || 'alert', `data-go="bacheca" data-post="${p.id}"`, esc(p.text || 'Una foto da vedere'), `${p.author === me() ? 'Tu' : esc(nick(p.author))} · ${ago(p.at)}`, `<button class="now-act now-x" data-passato="${p.id}" type="button">È passato</button>`))
-      .concat(guaList().filter(guaSu).map(p => r(p, guaIc(p), `data-evopen="${p.id}"`, esc(p.titolo), guaChi(p), !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '')));
+    const rows = avvList().map(p => [p.at, r(p, Object.values(AVK).find(x => x[2] && (p.text || '').startsWith(x[2]))?.[1] || 'alert', `data-go="bacheca" data-post="${p.id}"`, esc(p.text || 'Una foto da vedere'), `${p.author === me() ? 'Tu' : esc(nick(p.author))} · ${ago(p.at)}`, `<button class="now-act now-x" data-passato="${p.id}" type="button">È passato</button>`)])
+      .concat(guaList().filter(guaSu).map(p => [p.at, r(p, guaIc(p), `data-evopen="${p.id}"`, esc(p.titolo), guaChi(p), !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '')])).sort((a, b) => b[0] - a[0]).map(x => x[1]);
     return rows.length ? `<h2 class="section-title">Da sapere</h2><div class="now-card is-sap">${rows.join('')}</div>` : '';
   }
   function nowHtml() {
@@ -4791,16 +4791,18 @@
     const myLav = lavatrici().find(p => p.author === me()), atShop = liveSuper().some(p => p.author === me());
     viaPlus = true;
     const lav = myLav || lavatrici()[0], end = lav && Date.now() >= lav.fine;
-    const rotti = guaList().length;
-    const tile = (k, attr, t, sub, live) => `<button class="pl ${k === 'guasto' || k === 'avviso' ? 'pl-w' : ''}" data-pk="${k}" ${attr} type="button"><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const rotti = guaList().length, sapere = avvList().length;
+    const tile = (k, attr, t, sub, live) => `<button class="pl ${k === 'guasto' || k === 'avviso' ? 'pl-2' : ''}" data-pk="${k}" ${attr} type="button"><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
     const grp = (col, t, tiles) => `<section class="pl-g pg-${col}"><h3>${t}</h3><div>${tiles.join('')}</div></section>`;
     openSheet(`<div class="new-head"><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
       ${todo[0] ? `<button class="pl-done" data-done="${todo[0].id}" type="button"><span class="pl-ic">${icon(KINDS[todo[0].kind].icon)}</span><span><small>Oggi tocca a te</small><b>${KINDS[todo[0].kind].label}</b></span><em>${icon('check')}Fatto</em></button>` : ''}
       ${grp('purple', 'In casa', [
         tile('manca', 'data-new="manca"', 'Manca qualcosa', n ? `${n} in lista` : ''),
         tile('super', 'data-super="1"', 'Sono al super', atShop ? 'lo sanno già' : '', atShop),
-        tile('lav', 'data-lav="open"', 'Lavatrice', !lav ? 'libera' : end ? 'da stendere' : `fino alle ${hm(lav.fine)}`, lav),
-        tile('guasto', 'data-guasto="1"', 'Si è rotto qualcosa', rotti ? `${rotti} da aggiustare` : '', rotti)])}
+        tile('lav', 'data-lav="open"', 'Lavatrice', !lav ? 'libera' : end ? 'da stendere' : `fino alle ${hm(lav.fine)}`, lav)])}
+      ${grp('teal', 'Da sapere subito', [
+        tile('guasto', 'data-guasto="1"', 'Si è rotto qualcosa', rotti ? `${rotti} da aggiustare` : '', rotti),
+        tile('avviso', 'data-avviso="1"', 'Avviso importante', sapere ? `${sapere} in Home` : '', sapere)])}
       ${grp('orange', 'Proponi', [
         tile('evento', 'data-new="evento"', 'Cena o evento'),
         tile('voto', 'data-poll="1"', 'Sondaggio'),
@@ -4808,8 +4810,7 @@
       ${grp('blue', 'Avvisa', [
         tile('post', 'data-new="post"', 'Scrivi a tutti'),
         tile('ospiti', 'data-ospiti="1"', 'Ho ospiti'),
-        tile('fuori', 'data-menu="away"', 'Fuori casa'),
-        tile('avviso', 'data-avviso="1"', 'Avviso importante', 'in cima alla Home')])}`);
+        tile('fuori', 'data-menu="away"', 'Fuori casa')])}`);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   // "Pizza o sushi?" → domanda + opzioni
