@@ -594,7 +594,7 @@
       const tok = `tokens/${me()}/${token.replace(/[^A-Za-z0-9_-]/g, '_').slice(-120)}`;
       await db.ref(tok).set({ token, at: Date.now() });
       try { localStorage.setItem(LS_TOK, tok); } catch (e) {}
-      if (!msg._demkOn) { msg._demkOn = true; msg.onMessage(m => m.notification && toast(m.notification.title, 'stella')); }
+      if (!msg._demkOn) { msg._demkOn = true; msg.onMessage(m => m.notification && avviso(m.notification.title, m.notification.body, (m.data || {}).page)); }
       if (!silent) toast('Notifiche attive su questo telefono', 'check');
     } catch (e) {
       if (!silent) toast('Non riesco ad attivare le notifiche, riprova', 'alert');
@@ -618,20 +618,65 @@
     return d === 1 ? 'ieri' : `${d} giorni fa`;
   }
 
+  // Messaggi dell'app: un foglietto bianco in alto. Verde: fatto. Blu: da sapere. Rosso: solo quando qualcosa non è riuscito.
   let toastTimer;
   let undoFn = null; // "Annulla" nel messaggio: resta 5 secondi
-  function toast(msg, ic = 'check', kind, undo) {
+  function toast(msg, ic = 'check', kind, undo, tasto = 'Annulla') {
     const el = $('#toast');
     undoFn = undo || null;
-    kind = kind || (/^(alert|x|lock)$/.test(ic) ? 'err' : 'ok');
+    kind = kind || (ic === 'alert' ? 'err' : /^(x|lock)$/.test(ic) ? 'info' : 'ok');
     el.className = `toast t-${kind}`;
-    el.innerHTML = `<span class="t-ic">${icon(ic)}</span><span>${esc(msg)}</span>${undo ? '<button class="t-undo" data-undo="1" type="button">Annulla</button>' : ''}`;
-    el.classList.toggle('has-undo', !!undo);
+    el.innerHTML = `<span class="t-ic">${icon(ic)}</span><span class="t-tx">${esc(msg)}</span>${undo ? '<button class="t-undo" data-undo="1" type="button">' + tasto + '</button><i class="t-tempo"></i>' : ''}`;
     void el.offsetWidth;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 5000 : 2400);
+    toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 5000 : Math.max(kind === 'err' ? 3800 : 2600, Math.min(5000, String(msg).length * 65))); // il tempo di leggerlo
   }
+  // Una notifica arrivata mentre l'app è aperta: chi è, cosa dice, e toccandola si va lì
+  let avvTimer, avvDove = null;
+  const avvEl = document.createElement('div');
+  avvEl.id = 'avviso'; avvEl.className = 'avv'; avvEl.setAttribute('role', 'status');
+  document.body.appendChild(avvEl);
+  const avvVia = () => { clearTimeout(avvTimer); avvEl.classList.remove('show'); document.body.classList.remove('ha-avviso'); };
+  // il "postino" dice chi è solo nel testo: da lì si trova la persona, e il suo ultimo messaggio
+  function avvDi(titolo, testo, page) {
+    const c = t => IDS.find(p => p !== me() && new RegExp(`(^|[^\\wà-ù])${nick(p).replace(/[^\wà-ù ]/gi, '\\$&')}($|[^\\wà-ù])`, 'i').test(t || ''));
+    const chi = c(titolo) || c(testo), t = `${titolo} ${testo}`, da = Date.now() - 10 * 6e4, g = new URLSearchParams(page || '').get('go');
+    const cat = g === 'spesa' ? ['cart', 'viola'] : g ? ['euro', 'viola'] : /lavatrice/i.test(t) ? ['bolle', 'cielo'] : /password/i.test(titolo) ? ['lock', 'blu'] : /cambio|un turno|premi Fatto|tocca a te|Ti manca/i.test(t) ? ['scopa', 'verde'] : null;
+    let post = '', risp = false;
+    if (!page && chi && !/^Cambio accettato|un turno/i.test(titolo) && !(cat && cat[0] === 'bolle')) {
+      const l = posts(), cm = /ha risposto|ti ha menzionato/.test(titolo) && l.map(p => [p.id, Math.max(0, ...Object.values(p.comments || {}).filter(x => x && x.author === chi).map(x => x.at || 0))]).sort((a, b) => b[1] - a[1])[0];
+      const p = l.find(x => x.author === chi && x.at > da && !['manca', 'lavatrice', 'super'].includes(x.type));
+      if (cm && cm[1] > da) { post = cm[0]; risp = true; } else if (p) post = p.id;
+    }
+    return { chi, post, risp, ic: (cat || ['chat', 'blu'])[0], col: (cat || ['chat', 'blu'])[1] };
+  }
+  function avviso(titolo, testo = '', page = '') {
+    if (!me() || !titolo) return;
+    const { chi, ic, col } = avvDi(titolo, testo, page);
+    avvDove = { titolo, testo, page };
+    avvEl.className = `avv av-${col}`;
+    avvEl.innerHTML = `<button class="avv-b" data-avvapri="1" type="button">${chi ? `<span class="avv-chi">${av(chi)}<i>${icon(ic)}</i></span>` : `<span class="t-ic">${icon(ic)}</span>`}<span class="avv-t"><b>${esc(titolo)}</b>${testo ? `<small>${esc(testo)}</small>` : ''}</span></button><button class="avv-x" data-avvx="1" type="button" aria-label="Chiudi l'avviso">${icon('x')}</button>`;
+    void avvEl.offsetWidth;
+    avvEl.classList.add('show'); document.body.classList.add('ha-avviso');
+    document.body.style.setProperty('--avv-h', avvEl.offsetHeight + 'px');
+    clearTimeout(avvTimer);
+    avvTimer = setTimeout(avvVia, 7000);
+  }
+  function avvApri() {
+    const a = avvDove; avvVia();
+    if (!a || !ready) return;
+    const x = avvDi(a.titolo, a.testo, a.page); // si cerca adesso: il messaggio può essere arrivato dopo la notifica
+    if (apriDa(a.page)) return;
+    closeSheet();
+    if (x.post) return vaiPost(x.post, x.risp);
+    go(/^Cambio accettato/i.test(a.titolo) ? 'turni' : x.col === 'verde' || x.col === 'cielo' ? 'oggi' : 'bacheca'); // in Oggi ci sono i tasti per rispondere
+  }
+  // si manda via anche spingendola in su
+  let avvY = null;
+  avvEl.addEventListener('pointerdown', e => { avvY = e.clientY; });
+  avvEl.addEventListener('pointermove', e => { if (avvY !== null && avvY - e.clientY > 18) { avvY = null; avvVia(); } });
+  ['pointerup', 'pointercancel'].forEach(ev => avvEl.addEventListener(ev, () => { avvY = null; }));
   const PARTY = { bagno: ['🛁', '🧽', '🫧', '🚿', '✨', '🧼'], scopa: ['🧹', '✨', '💨', '🕺', '🌟', '🏠'], mocio: ['🪣', '🧹', '💦', '🫧', '✨', '🕺'], trash: ['🗑️', '♻️', '💪', '✨', '🙌', '🦝'], altro: ['🥳', '🎉', '✨', '💪', '🙌', '💖'] };
   const partyFor = kind => PARTY[(KINDS[kind] || {}).icon] || PARTY.altro;
   function emojiParty(list) {
@@ -771,12 +816,12 @@
     if (!item) return;
     const existing = openMisses().find(p => p.item.toLowerCase() === item.toLowerCase());
     if (existing) {
-      if (existing.author === me() || (existing.plus || {})[me()]) { toast(`${item}: già segnalato`, 'alert'); return; }
+      if (existing.author === me() || (existing.plus || {})[me()]) { toast(`${item}: già in lista`, 'cart', 'info'); return; }
       setPath(`posts/${existing.id}/plus/${me()}`, true).then(() => toast(`+1 su ${item}`)).catch(() => {});
       return;
     }
     setPath(`posts/${uid()}`, { type: 'manca', item, author: me(), at: Date.now() })
-      .then(() => toast(`Segnalato: manca ${item.toLowerCase()}`, 'alert')).catch(() => {});
+      .then(() => toast(`In lista: ${item.toLowerCase()}`, 'cart')).catch(() => {});
   }
 
   // ---------- Pezzi comuni ----------
@@ -1576,8 +1621,8 @@
       if (!l.length) return shHero('check', 'Tutto a posto', 'Non hai turni in arrivo');
       const altro = { avviso: ['Qualcos\'altro', 'Es. Ascensore fermo'], guasto: ['Qualcos\'altro', 'Es. La tapparella'], evento: ['Qualcos\'altro', 'Es. Aperitivo'], insieme: ['Qualcos\'altro', 'Es. Puliamo il balcone'], voto: ['Un\'altra domanda', 'Es. Mare o montagna?'] }[mk.t];
       return `${shKick({ avviso: 'Cosa succede?', guasto: 'Cosa si è rotto?', ospiti: 'Quanto restano?', evento: 'Cosa facciamo?', insieme: 'Cosa puliamo?', voto: 'Cosa decidiamo?', post: 'Cosa vuoi dire?', cambio: 'Quale turno vuoi cambiare?' }[mk.t])}
-        <div class="mk-grid ${l.length > 4 ? 'is-3' : ''}">${l.map(([k, [t, ic]], i) => shTile(k === 'foto' ? 'data-pickphoto="casa"' : `data-mk="${k}" ${mk.t === 'cambio' && pendingSwap(k) ? 'disabled' : ''}`, ic, t, mkPiu(k), i)).join('')}</div>
-        ${altro ? `${shKick(altro[0])}<div class="lv-step mk-bar"><input class="mk-in" id="mkTxt" maxlength="60" placeholder="${altro[1]}" value="" autocomplete="off" enterkeyhint="next" aria-label="${altro[0]}"><button class="lv-go" data-mkaltro="1" type="button">Avanti${icon('right')}</button></div>`
+        <div class="mk-grid ${l.length > 4 ? 'is-3' : ''}">${l.map(([k, [t, ic]], i) => shTile(k === 'foto' ? 'data-pickphoto="casa"' : `data-mk="${k}" ${mk.t === 'cambio' && pendingSwap(k) ? 'disabled' : ''}`, ic, t, mkPiu(k), i)).join('')}${mk.t === 'evento' ? shTile('data-insieme="1"', 'spugna', 'Pulizia insieme', 'Cucina, bagno, scale…', l.length, 'mk-riga') : ''}</div>
+        ${altro ? `${shKick(altro[0])}<div class="lv-step mk-bar"><input class="mk-in" id="mkTxt" maxlength="60" placeholder="${altro[1]}" value="${esc(mk.txt)}" autocomplete="off" enterkeyhint="next" aria-label="${altro[0]}"><button class="lv-go" data-mkaltro="1" type="button">Avanti${icon('right')}</button></div>`
         : mk.t === 'post' ? `${shKick('Con parole tue')}<button class="lv-step mk-bar mk-scrivi" data-write="menu" type="button"><span>Scrivi un messaggio…</span><i class="lv-go">${icon('matita')}Scrivi</i></button>` : ''}
         ${gia ? shFoot(mk.t === 'guasto' ? 'attrezzi' : 'calendario', mk.t === 'guasto' ? `Già segnato: ${esc(gia.titolo)}` : mk.t === 'ospiti' ? `Ospiti di ${gia.author === me() ? 'te' : esc(nick(gia.author))}: ${ospQuando(gia)}` : `Già in programma: ${esc(gia.titolo)}, ${whenLabel(gia.quando, true)}`)
         : shFoot(mk.t === 'post' ? 'chat' : 'clock', { avviso: 'Resta in Home finché non è passato', guasto: 'Resta in Home finché non è aggiustato', ospiti: 'Resta in Home finché ci sono gli ospiti', evento: 'Arriva l\'invito a tutti', insieme: 'Chi ci sta risponde dalla Home', voto: 'Votano tutti dalla Bacheca', post: 'Lo leggono tutti in Bacheca', cambio: 'Se nessuno può, il turno resta tuo' }[mk.t])}`;
@@ -1648,15 +1693,20 @@
   }
   // la freccia in alto: torna ai tasti, oppure a "Che si fa?" se si arriva da lì
   const mkFreccia = () => { const b = $('#sheet .ps [data-new="back"]'); if (b) b.style.display = mk.k || viaPlus ? '' : 'none'; };
+  // chiuso per sbaglio a metà: chi riapre lo stesso foglio entro mezz'ora ritrova quello che stava scrivendo
+  const mkBozze = {};
   function mkOpen(t, testo = '') {
     $('#sheet').dataset.locked = '0';
-    mk = { t, k: '', da: noon(Date.now()), sett: 0, n: 1, notti: 3, ora: '', txt: '', opz: [], agg: '', fine: '', chi: '', dove: '', foto: '' };
+    if (mk && mk.t !== 'cambio') { if (mk.txt.trim() || mk.agg.trim() || mk.foto) mkBozze[mk.t] = mk; else delete mkBozze[mk.t]; }
+    const boz = !testo && mkBozze[t];
+    mk = { t, k: '', da: noon(Date.now()), sett: 0, n: 1, notti: 3, ora: '', txt: '', opz: [], agg: '', fine: '', chi: '', dove: '', foto: '', nata: Date.now(), io: me() };
+    if (boz && boz.io === me() && Date.now() - boz.nata < 30 * 6e4) mk = boz;
     if (t === 'cambio' && testo && MKL.cambio[testo] && !pendingSwap(testo)) mk.k = testo;
     if (t === 'voto' && testo) { // dal suggerimento mentre si scrive in Bacheca: domanda e risposte già pronte
       const [q, o] = pollFrom(testo);
       Object.assign(mk, { k: 'altro', txt: q, opz: o.map(x => [x, true]), fine: 'domani' });
     }
-    openSheet(`${newHead(t, { avviso: 'Avviso importante', guasto: 'Si è rotto qualcosa', ospiti: 'Ho ospiti', evento: 'Cena o evento', insieme: 'Pulizia insieme', voto: 'Sondaggio', post: 'Scrivi a tutti', cambio: 'Cambio turno' }[t], 'data-new="back"')}<div id="mk">${mkHtml()}</div>`);
+    openSheet(`${newHead(t, { avviso: 'Avviso importante', guasto: 'Si è rotto qualcosa', ospiti: 'Ho ospiti', evento: 'Organizza', insieme: 'Pulizia insieme', voto: 'Sondaggio', post: 'Scrivi a tutti', cambio: 'Cambio turno' }[t], 'data-new="back"')}<div id="mk">${mkHtml()}</div>`);
     mkFreccia();
   }
   const openOspitiSheet = () => mkOpen('ospiti'), openEventSheet = () => mkOpen('evento'), openInsSheet = () => mkOpen('insieme');
@@ -1703,7 +1753,7 @@
       p = { type: mk.t, titolo: mkTitolo().slice(0, 60), quando: conOra(mk.da, mk.ora || (mk.t === 'evento' ? '20:00' : '12:00')), tuttoIlGiorno: !mk.ora, ...(nota ? { nota } : {}), going: { [me()]: true }, ...base };
     }
     const foto = mk.foto, [fatto, tolto] = { avviso: ['Avviso in cima alla Home di tutti', 'Avviso tolto'], guasto: ['Segnato: lo vedono tutti in Home', 'Tolto'], ospiti: ['Ho avvisato la casa', 'Avviso tolto'], evento: ['Invito mandato a tutti', 'Invito tolto'], insieme: ['Chiesto a tutta la casa', 'Richiesta tolta'], voto: ['Sondaggio mandato a tutti', 'Sondaggio tolto'], post: ['Scritto in Bacheca', 'Messaggio tolto'], cambio: [mk.chi ? `Ho chiesto a ${nick(mk.chi)}` : 'Richiesta mandata a tutti', 'Richiesta tolta'] }[mk.t], dove = mk.t === 'voto' || mk.t === 'post' ? 'bacheca' : mk.t === 'cambio' ? screen : 'oggi';
-    mk = null;
+    delete mkBozze[mk.t]; mk = null;
     (foto ? savePhoto(foto, 'casa').then(f => { p.foto = f; }).catch(() => toast('La foto non è partita, il resto sì', 'camera')) : Promise.resolve()).then(() => setPath(`posts/${id}`, p)).then(() => toast(fatto, PLUS[p.type] || 'grafico', 'ok', () => setPath(`posts/${id}`, null).then(() => toast(tolto, 'check')).catch(() => {}))).catch(() => {});
     closeSheet(); if (screen !== dove) go(dove);
   }
@@ -3965,6 +4015,19 @@
       righe[i].slice(0, 24).forEach((y, k) => da(y, 0, 10, t + 60 + Math.min(k, 12) * 18, 380));
     });
   }
+  // i soldi del Profilo salgono fino alla cifra giusta
+  function contaSu(el) {
+    const fine = Number(el.dataset.conta), testo = el.textContent, t0 = performance.now() + 180, D = 750;
+    if (!fine) return;
+    el.setAttribute('aria-label', testo);
+    const passo = ora => {
+      const k = Math.max(0, Math.min(1, (ora - t0) / D));
+      el.textContent = k === 1 ? testo : segno(Math.round(fine * (1 - (1 - k) ** 3)) || Math.sign(fine));
+      if (k < 1 && el.isConnected) requestAnimationFrame(passo);
+    };
+    passo(performance.now());
+    setTimeout(() => { el.textContent = testo; }, D + 400); // se il telefono salta dei fotogrammi, la cifra è comunque quella giusta
+  }
   // Profilo: tocchi la tua lettera e la casetta salta
   document.addEventListener('click', e => {
     const c = e.target.closest?.('.pf-casa');
@@ -3998,7 +4061,7 @@
   let keptDrafts = {};
   let lastSig = '', pendingRender = false, chatCount = 0;
   function render() {
-    if (!me()) { const g = $('#gate'); if (!g || g.hidden) openGate('who'); return; }
+    if (!me()) { keptDrafts = {}; const g = $('#gate'); if (!g || g.hidden) openGate('who'); return; }
     const id = me();
     refreshSheet();
     aggiornaAperto();
@@ -4006,6 +4069,7 @@
     const drafts = { ...keptDrafts };
     document.querySelectorAll('main form [name]').forEach(el => { if (el.value) drafts[`${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`] = el.value; });
     if (lim) keptDrafts = drafts; // senza rete la pagina cambia: quello che stavi scrivendo torna dopo
+    else if (lastScreen !== screen) Object.keys(drafts).forEach(k => { if (k.startsWith('reply|')) keptDrafts[k] = drafts[k]; }); // un commento a metà resta anche se vai in un'altra schermata
     const fEl = document.activeElement?.closest?.('main form');
     const selKey = fEl && document.activeElement.selectionStart !== undefined ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const focusKey = fEl ? `${fEl.dataset.form}|${fEl.dataset.id || ''}|${document.activeElement.name}` : null;
@@ -4026,6 +4090,7 @@
     if (!screenChanged || muovi) sc?.classList.add('no-anim');
     lastVista = v;
     lastScreen = screen;
+    Object.assign(document.documentElement.dataset, { pag: screen, io: me() || '' }); // di giorno lo sfondo prende la tinta della pagina
     document.body.classList.toggle('on-home', screen === 'oggi');
     document.body.classList.add('has-head');
     const sotto = SOTTO.includes(screen), eraSotto = document.body.classList.contains('has-back');
@@ -4043,6 +4108,7 @@
       if (pa && ca && !stessa && window.scrollY < 4) volaLettera(pa, ca.getBoundingClientRect());
       else if (t0 && t0.lett && ca) volaLettera(ca, t0.lett);
       if (sc) entraPagina(sc, verso, dTesta, stessa);
+      if (!stessa) view.querySelectorAll('[data-conta]').forEach(contaSu);
     }
     if (document.body.classList.contains('typing')) riguarda(700); // il campo può essere sparito con la pagina vecchia
     if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
@@ -4066,6 +4132,7 @@
     aggiornaAperto();
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${CSS.escape(poppedReact[1])}"]`)?.classList.add('pop'); document.querySelector(`[data-whoreact="${poppedReact[0]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
+    navBolla(screen === 'chat' ? 'bacheca' : screen);
     document.querySelectorAll('.nav-item[data-go]').forEach(b => {
       const on = b.dataset.go === (screen === 'chat' ? 'bacheca' : screen);
       const was = b.classList.contains('active');
@@ -4309,6 +4376,18 @@
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', onScroll, { passive: true });
 
+  // la bolla colorata della barra in basso: una sola, scivola da una voce all'altra e si allunga mentre corre
+  const VOCI = ['oggi', 'turni', 'spesa', 'bacheca'];
+  function navBolla(s) {
+    const nav = document.querySelector('.nav'), b = nav.querySelector('.nav-b'), da = VOCI.indexOf(nav.dataset.on), a = VOCI.indexOf(s);
+    if (a < 0) { delete nav.dataset.on; return; } // Profilo e altre pagine: nessuna voce accesa
+    if (a === da) return;
+    if (da < 0) { b.style.transition = 'none'; nav.dataset.su = s; void b.offsetWidth; b.style.transition = ''; } // era spenta: si accende al suo posto
+    nav.dataset.on = nav.dataset.su = s;
+    if (da < 0 || calm() || !b.animate) return;
+    const f = Math.min(.1 + Math.abs(a - da) * .07, .3);
+    b.firstElementChild.animate([{ transform: 'none' }, { transform: `scale(${1 + f}, ${1 - f * .55})`, offset: .32 }, { transform: 'scale(.96, 1.03)', offset: .74 }, { transform: 'none' }], { duration: 460, easing: 'ease-out' });
+  }
   function bump(el, n) {
     const before = el.hidden ? 0 : Number(el.textContent);
     el.hidden = !n;
@@ -4451,8 +4530,9 @@
     }
     sheetFields().forEach(el => { const v = sheetDrafts[`${el.form.dataset.form}|${el.name}`]; if (v && !el.value) el.value = v; });
     sh.hidden = false;
-    const seq = ++sheetSeq;
-    requestAnimationFrame(() => { if (seq !== sheetSeq || sh.hidden) return; sh.classList.add('open'); $('#backdrop').classList.add('open'); });
+    sheetSeq++;
+    void sh.offsetWidth; // si apre subito, senza aspettare il fotogramma dopo: anche su un telefono lento il primo tocco conta
+    sh.classList.add('open'); $('#backdrop').classList.add('open');
     document.body.classList.add('sheet-open');
     setTimeout(() => sh.querySelector('button, input')?.focus({ preventScroll: true }), 50);
   }
@@ -4467,6 +4547,13 @@
     sheetTimer = setTimeout(() => { sh.hidden = true; }, 380);
     $('#meChip').setAttribute('aria-expanded', 'false');
     lastFocus?.focus?.({ preventScroll: true });
+    const f = sh.querySelector('[data-form="pay"]'), seq = sheetSeq;
+    if (f && !f.dataset.pid && !f.dataset.ok && f.amount.value.trim()) toast('Spesa non segnata', 'euro', 'info', () => { // chiusa per sbaglio con la cifra già scritta
+      if (seq !== sheetSeq) return;
+      clearTimeout(sheetTimer);
+      sh.hidden = false; void sh.offsetWidth;
+      sh.classList.add('open'); $('#backdrop').classList.add('open'); document.body.classList.add('sheet-open');
+    }, 'Riapri');
   }
 
   // ---------- Entrata: il logo è la casa ----------
@@ -4773,11 +4860,11 @@
   function renderProfilo() {
     const { id, t, st, aw, ps, day } = profCommon(), via = viaNow().filter(p => p !== id), vivo = ready && !lim;
     const nx = vivo ? nextTaskFor(id) : null, saldo = vivo ? Math.round(Object.values(balances()).reduce((a, v) => a + v, 0)) : 0, pari = Math.abs(saldo) < 1;
-    const fatto = [st.turni && `${st.turni} ${st.turni === 1 ? 'turno' : 'turni'}`, st.spesa && `${st.spesa} ${st.spesa === 1 ? 'acquisto' : 'acquisti'}`].filter(Boolean).join(' e ');
-    const box = (attr, ic, l, v, cls = '') => `<button class="pf-b" ${attr} type="button"><small>${icon(ic)}${l}</small><b class="${cls}">${v}</b></button>`;
+    const fatto = [st.turni && ['scopa', st.turni, st.turni === 1 ? 'turno' : 'turni'], st.spesa && ['cart', st.spesa, st.spesa === 1 ? 'acquisto' : 'acquisti']].filter(Boolean).map(([ic, n, l]) => `<span class="pf-f">${icon(ic)}${n} ${l}</span>`).join('');
+    const box = (attr, ic, l, v, cls = '', b = '') => `<button class="pf-b" ${attr} type="button"><small>${icon(ic)}${l}</small><b class="${cls}" ${b}>${v}</b></button>`;
     return `<div class="screen prof p-${id}">
-      ${pageHead('io', '', '', `<div class="pf-top"><div class="pf-casa" aria-hidden="true">${TETTO}${av(id)}</div><div class="pf-chi"><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${vivo && fatto ? `${fatto} a ${MONTHS_LONG[new Date(t).getUTCMonth()]}` : isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
-        ${vivo ? `<div class="pf-n">${box(nx ? `data-go="turni" data-day="${nx.t}"` : 'data-go="turni"', 'calendario', 'Prossimo turno', nx ? `${nx.tasks.map(x => esc(KINDS[x.kind].label)).join(' + ')}, ${nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : nx.inDays < 7 ? DOW_LONG[dowOf(nx.t)] : dnum(nx.t)}` : 'Nessuno')}${box('data-go="conti"', 'euro', pari ? 'I tuoi conti' : saldo > 0 ? 'Ti devono' : 'Devi dare', pari ? 'Sei in pari' : segno(saldo), pari ? '' : saldo > 0 ? 'si' : 'no')}</div>` : ''}`)}
+      ${pageHead('io', '', '', `<div class="pf-top"><div class="pf-casa" aria-hidden="true">${TETTO}${av(id)}</div><div class="pf-chi"><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${vivo && fatto ? `<span class="pf-m">A ${MONTHS_LONG[new Date(t).getUTCMonth()]}</span>${fatto}` : isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
+        ${vivo ? `<div class="pf-n">${box(nx ? `data-go="turni" data-day="${nx.t}"` : 'data-go="turni"', 'calendario', 'Prossimo turno', nx ? `${nx.tasks.map(x => esc(KINDS[x.kind].label)).join(' + ')}, ${nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : nx.inDays < 7 ? DOW_LONG[dowOf(nx.t)] : dnum(nx.t)}` : 'Nessuno')}${box('data-go="conti"', 'euro', pari ? 'I tuoi conti' : saldo > 0 ? 'Ti devono' : 'Devi dare', pari ? 'Sei in pari' : segno(saldo), pari ? '' : saldo > 0 ? 'si' : 'no', pari ? '' : `data-conta="${saldo}"`)}</div>` : ''}`)}
       <div class="mk-grid pf-g ${isManager(id) ? 'is-3' : ''}">${[
         ['data-menu="away"', 'valigia', 'Fuori casa', aw ? (aw.from > t ? `Parti ${giorno(aw.from)}` : `Fino a ${giorno(aw.to)}`) : via.length === 1 ? `${esc(nick(via[0]))} è via` : via.length ? `${via.length} sono via` : ready && !lim ? 'Tutti a casa' : 'Segna i giorni', 't-via'],
         ['data-menu="info"', 'casa', 'Info casa', 'Wifi e numeri', 't-info'],
@@ -4872,7 +4959,7 @@
   // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 15;
+  const NEWS_VER = 16;
   // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
   const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
   let newsOra = false; // una volta sola per ogni apertura dell'app
@@ -4883,22 +4970,38 @@
   const nvLista = l => `<div class="nx-c nx-f">${l.map(x => `<div class="nx-r">${icon('check')}<b>${x}</b></div>`).join('')}</div>`;
   const nvB = (t, ic, cls = '') => `<span class="nx-b ${cls}">${ic ? icon(ic) : ''}${t}</span>`;
   const nvP = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nvN = k => esc(nick(nvP(k)));
+  // la prima è la copertina: un quadratino per ogni novità, toccandolo ci si va. v: dove porta "Vai a vedere"
   const NEWS = [
-    { k: 'Bacheca', ic: 'chat', c: '#2f63d8', d: '#1f47a8', t: 'Tutta nuova',
-      s: () => 'Tocchi Scrivi e racconti qualcosa a tutta la casa. I commenti si aprono dentro il post, e a ognuno puoi rispondere o mettere un cuore.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), nvN(0), 'Il sale chi lo compra?', `<span class="nx-cu nx-hit">${icon('cuore')}</span>`)}${nvR(av(me()), 'Ci penso io', `Rispondi a ${nvN(0)}`)}</div>` },
-    { k: 'Fuori casa', ic: 'valigia', c: '#0c7a6d', d: '#07544b', t: 'Se partiamo tutti',
-      s: () => 'L\'ultimo che esce segna cosa ha fatto prima di chiudere, e gli altri lo leggono in Bacheca. Finché la casa è vuota, turni e faccende sono in pausa.',
+    { k: 'Dal 19 al 24 dicembre', ic: 'fiamma', c: '#27314f', d: '#161d33', t: 'Cosa c\'è di nuovo', copertina: 1,
+      s: () => 'Tocca quella che ti interessa, oppure vai avanti e le vedi tutte.',
+      m: () => `<div class="nv-tt">${NEWS.map((n, k) => k ? `<button data-nvto="${k}" style="--c:${n.c};--cd:${n.d}" type="button">${icon(n.ic)}<b>${n.k}</b></button>` : '').join('')}</div>` },
+    { k: 'Oggi', ic: 'casa', c: '#b8500c', d: '#873806', t: 'Prima le cose urgenti', v: 'data-nvgo="oggi"',
+      s: () => 'Se si rompe qualcosa o c\'è un avviso importante lo vedi in cima, finché non è risolto. In basso il tasto rosso ti dice quanto manca al Sirio.',
+      m: () => `<div class="nx-c">${nvR(nvI('attrezzi', '#b8500c'), 'Perde il rubinetto', 'Ancora nessuno ci pensa', nvB('Ci penso io', '', 'is-main nx-hit'))}</div><div class="nv-pill">${icon('tram')}<span><b>8 min</b><small>Sirio alle 18:42</small></span></div>` },
+    { k: 'Il tasto +', ic: 'plus', c: '#5b3fc4', d: '#3f2a92', t: 'Tutto parte da qui', v: 'data-new="back"',
+      s: () => 'Le quattro cose di tutti i giorni sono grandi, le altre stanno sotto: scrivere a tutti, un guasto, una cena, un sondaggio, gli ospiti.',
+      m: () => `<div class="nv-4">${[['carta', 'Manca qualcosa', '#8a4be0'], ['bolle', 'Lavatrice', '#0b71aa'], ['cart', 'Sono al super', '#8a4be0'], ['valigia', 'Fuori casa', '#2f63d8']].map(([a, b, c]) => `<div class="nx-r">${nvI(a, c)}<b>${b}</b></div>`).join('')}</div>` },
+    { k: 'Bacheca', ic: 'chat', c: '#2f63d8', d: '#1f47a8', t: 'Ora è un social', v: 'data-nvgo="bacheca"',
+      s: () => 'Tocchi Scrivi e racconti qualcosa a tutta la casa. I commenti si aprono dentro il post: puoi rispondere a uno preciso o mettere un cuore.',
+      m: () => `<div class="nx-c">${nvR(av(nvP(0)), nvN(0), 'Stasera pizza?', `<span class="nx-cu nx-hit">${icon('cuore')}</span>`)}</div><div class="nx-c">${nvR(av(me()), 'Io ci sono!', `Rispondi a ${nvN(0)}`)}</div>` },
+    { k: 'Spesa', ic: 'cart', c: '#8a4be0', d: '#6531b0', t: 'Chi l\'ha già preso?', v: 'data-nvgo="lista"',
+      s: () => 'Con Aggiungi scrivi subito cosa manca. Sotto la lista vedi le ultime cose comprate, chi le ha prese e quanto sono costate.',
+      m: () => `<div class="nx-c">${nvR(av(nvP(0)), 'Detersivo piatti', `${nvN(0)}, ieri`, '<span class="nv-eur">2,40 €</span>')}${nvR(av(nvP(1)), 'Olio', `${nvN(1)}, 2 giorni fa`, '<span class="nv-eur">7,90 €</span>')}</div>` },
+    { k: 'Conti', ic: 'euro', c: '#2b7a0b', d: '#1c5605', t: 'Chi deve soldi a chi', v: 'data-nvgo="conti"',
+      s: () => 'In rosso li devi dare, in verde li devono a te. Puoi dividere anche con gli amici o con cifre diverse, e pareggiare i debiti. L\'affitto te lo ricorda l\'app.',
+      m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Devi a ${nvN(0)}`, 'Pizza di sabato', '<b class="mv-no">−9,50 €</b>')}</div><div class="nx-c">${nvR(av(nvP(1)), `${nvN(1)} ti deve`, 'Spesa e detersivi', '<b class="mv-si">+15,00 €</b>')}</div>` },
+    { k: 'Lavatrice', ic: 'bolle', c: '#0b71aa', d: '#084f78', t: 'Ti avviso io', v: 'data-lav="open"',
+      s: () => 'Quando la metti, tutti vedono quanto manca. Se la sta usando un altro tocca Avvisami: ti arriva la notifica appena è libera.',
+      m: () => `<div class="nx-c">${nvR(nvI('bolle', '#0b71aa'), `Lavatrice di ${nvN(0)}`, 'Mancano 12 minuti')}<div class="nv-tempo"><i></i></div><div class="nv-av nx-hit">${icon('alert')}Avvisami quando è libera</div></div>` },
+    { k: 'Fuori casa', ic: 'valigia', c: '#0c7a6d', d: '#07544b', t: 'Se partiamo tutti', v: 'data-menu="away"',
+      s: () => 'L\'ultimo che esce segna cosa ha fatto prima di chiudere, e gli altri lo leggono in Bacheca. A casa vuota turni e faccende sono in pausa.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Ha chiuso ${nvN(0)}`, 'Prima di uscire')}</div>${nvLista(['Piatti lavati', 'Spazzatura buttata', 'Finestre chiuse'])}` },
-    { k: 'Info casa', ic: 'wifi', c: '#8a4be0', d: '#6531b0', t: 'Il wifi per gli ospiti',
+    { k: 'Info casa', ic: 'wifi', c: '#80620a', d: '#5a4405', t: 'Il wifi per gli ospiti', v: 'data-nvgo="info"',
       s: () => 'Arriva qualcuno? Gli fai inquadrare il codice e si collega, senza dettare la password. Lì trovi anche l\'indirizzo e i numeri da chiamare.',
-      m: () => `<div class="nx-c">${nvR(nvI('wifi', '#8a4be0'), 'Wifi di casa', '', nvB('Per gli ospiti', '', 'is-main nx-hit'))}${nvR(nvI('telefono', '#2b8000'), 'Chi chiamare', 'Idraulico, padrone di casa')}</div>` },
-    { k: 'Profilo', ic: 'utenti', c: '#a8447c', d: '#7a2c58', t: 'Le tue cose subito',
-      s: () => `Tocca la tua lettera in alto: vedi il tuo prossimo turno e quanto devi o ti devono. In Home e animazioni scegli cosa mostrare nella tua Home.${iconaVecchia() ? ' Se la parte alta ti sembra sfocata, lì trovi come sistemarla.' : ''}`,
-      m: () => `<div class="nx-c">${nvR(nvI('calendario', '#2b8000'), 'Prossimo turno', 'Bagno, sabato')}${nvR(nvI('euro', '#8a4be0'), 'Ti devono', '', '<b class="mv-si">+12,50 €</b>')}${nvR(nvI('casa', '#a8447c'), 'Home e animazioni', 'Vale solo per te')}</div>` },
-    { k: 'Spesa', ic: 'cart', c: '#6e2fb8', d: '#4f1f88', t: 'Un tocco in meno',
-      s: () => 'Con Aggiungi scrivi subito cosa manca. Se invece hai già comprato, tocca Ho comprato lì sotto: metti il prezzo e si divide.',
-      m: () => `<div class="nx-c">${nvR(nvI('plus', '#6e2fb8'), 'Manca qualcosa', '', nvB('Aggiungi', 'plus', 'is-main nx-hit'))}${nvR(nvI('check', '#2b8000'), 'L\'hai già preso', '', nvB('Ho comprato', 'plus'))}</div>` }
+      m: () => `<div class="nx-c">${nvR(nvI('wifi', '#80620a'), 'Wifi di casa', '', nvB('Per gli ospiti', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('telefono', '#2b8000'), 'Chi chiamare', 'Idraulico, padrone di casa')}</div>` },
+    { k: 'Profilo', ic: 'utenti', c: '#a8447c', d: '#7a2c58', t: 'Casa tua, come vuoi tu', v: 'data-nvgo="profilo"',
+      s: () => `Tocca la tua lettera in alto: vedi il prossimo turno e i tuoi conti, e scegli cosa mostrare in Home. La modalità chiara ha colori nuovi.${iconaVecchia() ? ' Se la parte alta ti sembra sfocata, lì trovi come sistemarla.' : ''}`,
+      m: () => `<div class="nx-c">${nvR(nvI('calendario', '#2b8000'), 'Prossimo turno', 'Bagno, sabato')}</div><div class="nx-c">${nvR(nvI('sole', '#a8447c'), 'Tema', '', `<span class="nv-gn"><i>${icon('sole')}</i>${icon('luna')}</span>`)}</div>` }
   ];
   let nvAt = -1, nvTo = null;
   function nvMove(i) {
@@ -4908,9 +5011,10 @@
     sh.style.setProperty('--nc', n.c); sh.style.setProperty('--nd', n.d);
     top.querySelectorAll('.nv-bar i').forEach((d, k) => d.classList.toggle('on', k <= i));
     top.querySelector('.nv-ti').innerHTML = `<span class="nv-ic">${icon(n.ic)}</span><span><small>${n.k}</small><b>${n.t}</b></span>`;
-    b.innerHTML = i === NEWS.length - 1 ? 'Ok, capito' : `Avanti${icon('right')}`;
+    b.innerHTML = i === NEWS.length - 1 ? 'Ok, capito' : `${i ? 'Avanti' : 'Fammele vedere'}${icon('right')}`;
     $('#nvPrev').disabled = !i;
-    $('#nvN').textContent = `Novità ${i + 1} di ${NEWS.length}`;
+    $('#nvN').textContent = i ? `${i} di ${NEWS.length - 1}` : 'Novità';
+    sh.classList.toggle('nv-cop', !i);
     const l = [...sh.querySelectorAll('.nv-s')];
     l.forEach((x, k) => { x.inert = k !== i; });
     if (!moto() || prima < 0) return;
@@ -4919,6 +5023,9 @@
   }
   // i pezzi salgono uno dopo l'altro, poi si muove quello di cui si parla
   function nvScena(x) {
+    x.querySelectorAll('.nv-tt button').forEach((y, k) => y.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 460, delay: 120 + k * 45, easing: 'ease-out', fill: 'backwards' }));
+    x.querySelectorAll('.nv-pill').forEach(y => y.animate([{ opacity: 0, transform: 'translateX(60px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 320, easing: MOTO, fill: 'backwards' }));
+    x.querySelectorAll('.nv-tempo i').forEach(y => y.animate([{ transform: 'scaleX(.1)' }, { transform: 'none' }], { duration: 1100, delay: 250, easing: 'ease-out', fill: 'backwards' }));
     x.querySelectorAll('.nx-r').forEach((y, k) => y.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 60 + k * 35, easing: MOTO, fill: 'backwards' }));
     x.querySelectorAll('.nx-hit').forEach(y => y.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: .4 }, { transform: 'scale(1)' }], { duration: 480, delay: 750, easing: 'ease-in-out' }));
   }
@@ -4933,7 +5040,7 @@
     $('#sheet').dataset.locked = '0';
     openSheet(`<div class="nv-top"><div class="nv-bar" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
         <div class="nv-h"><h2 id="sheetTitle"><span id="nvN" aria-live="polite"></span></h2>${daSola ? '<button class="nv-no" data-nvno="1" type="button">Non mostrare più</button>' : ''}<button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div><div class="nv-ti"></div></div>
-      <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m" aria-hidden="true">${n.m()}</div><p>${n.s()}</p></section>`).join('')}</div>
+      <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m"${n.copertina ? '' : ' aria-hidden="true"'}>${n.m()}</div><p>${n.s()}</p>${n.v ? `<button class="nv-vai" ${n.v} type="button">Vai a vedere</button>` : ''}</section>`).join('')}</div>
       <div class="nv-go"><button class="nv-pr" id="nvPrev" data-nvprev="1" type="button" aria-label="Quella prima">${icon('left')}</button><button class="btn" id="nvNext" data-nvnext="1" type="button"></button></div>`);
     const tr = $('#sheet .nv-track');
     nvAt = -1; nvTo = null;
@@ -4982,25 +5089,23 @@
     viaPlus = true;
     const lav = myLav || lavatrici()[0], end = lav && Date.now() >= lav.fine;
     const rotti = guaList().length, sapere = avvList().length;
-    const tile = (k, attr, t, sub, live) => `<button class="pl ${k === 'guasto' || k === 'avviso' ? 'pl-2' : ''}" data-pk="${k}" ${attr} type="button"><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</button>`;
-    const grp = (col, t, tiles) => `<section class="pl-g pg-${col}"><h3>${t}</h3><div>${tiles.join('')}</div></section>`;
+    const fuori = IDS.filter(p => isAway(p, todayUtc()));
+    const tile = (k, col, attr, t, sub, live, cls = '') => `<button class="pl pg-${col} ${cls}" data-pk="${k}" ${attr} type="button" ${sub ? `aria-label="${t}, ${sub}"` : ''}><span class="pl-ic">${icon(PLUS[k])}${live ? '<i></i>' : ''}</span><b>${t}</b>${sub && cls ? `<small>${sub}</small>` : ''}</button>`;
+    const big = (...a) => tile(...a, 'pl-big');
     openSheet(`<div class="new-head"><h2 id="sheetTitle">Che si fa, ${nick(me())}?</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
       ${todo[0] ? `<button class="pl-done" data-done="${todo[0].id}" type="button"><span class="pl-ic">${icon(KINDS[todo[0].kind].icon)}</span><span><small>Oggi tocca a te</small><b>${KINDS[todo[0].kind].label}</b></span><em>${icon('check')}Fatto</em></button>` : ''}
-      ${grp('purple', 'In casa', [
-        tile('manca', 'data-new="manca"', 'Manca qualcosa', n ? `${n} in lista` : ''),
-        tile('super', 'data-super="1"', 'Sono al super', atShop ? 'lo sanno già' : '', atShop),
-        tile('lav', 'data-lav="open"', 'Lavatrice', !lav ? 'libera' : end ? 'da stendere' : `fino alle ${hm(lav.fine)}`, lav)])}
-      ${grp('teal', 'Da sapere subito', [
-        tile('guasto', 'data-guasto="1"', 'Si è rotto qualcosa', rotti ? `${rotti} da aggiustare` : '', rotti),
-        tile('avviso', 'data-avviso="1"', 'Avviso importante', sapere ? `${sapere} in Home` : '', sapere)])}
-      ${grp('orange', 'Proponi', [
-        tile('evento', 'data-new="evento"', 'Cena o evento'),
-        tile('voto', 'data-poll="1"', 'Sondaggio'),
-        tile('insieme', 'data-insieme="1"', 'Pulizia insieme')])}
-      ${grp('blue', 'Avvisa', [
-        tile('post', 'data-new="post"', 'Scrivi a tutti'),
-        tile('ospiti', 'data-ospiti="1"', 'Ho ospiti'),
-        tile('fuori', 'data-menu="away"', 'Fuori casa')])}`);
+      <section class="pl-g pl-top"><div>${[
+        big('manca', 'purple', 'data-new="manca"', 'Manca qualcosa', n ? `${n} in lista` : 'La lista è vuota', 0),
+        big('lav', 'purple', 'data-lav="open"', 'Lavatrice', !lav ? 'Libera' : end ? 'Da stendere' : `Fino alle ${hm(lav.fine)}`, lav),
+        big('super', 'purple', 'data-super="1"', 'Sono al super', atShop ? 'Lo sanno già' : 'Avvisa gli altri', atShop),
+        big('fuori', 'blue', 'data-menu="away"', 'Fuori casa', !fuori.length ? 'Tutti a casa' : fuori.length === 1 ? `${fuori[0] === me() ? 'Sei' : `${esc(nick(fuori[0]))} è`} fuori` : `${fuori.length} sono fuori`, 0)].join('')}</div></section>
+      <section class="pl-g"><h3>Dillo a tutti</h3><div>${[
+        tile('post', 'blue', 'data-new="post"', 'Scrivi'),
+        tile('guasto', 'teal', 'data-guasto="1"', 'Si è rotto', rotti ? `${rotti} da aggiustare` : '', rotti),
+        tile('avviso', 'teal', 'data-avviso="1"', 'Avviso', sapere ? `${sapere} in Home` : '', sapere),
+        tile('evento', 'orange', 'data-new="evento"', 'Organizza'),
+        tile('voto', 'orange', 'data-poll="1"', 'Sondaggio'),
+        tile('ospiti', 'blue', 'data-ospiti="1"', 'Ho ospiti')].join('')}</div></section>`);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   // "Pizza o sushi?" → domanda + opzioni
@@ -5091,11 +5196,10 @@
   function openMissSheet(back) {
     $('#sheet').dataset.locked = '0';
     openSheet(`${newHead('manca', 'Manca qualcosa', back)}
-      ${shKick('Cosa manca?')}
       ${quickGrid()}
       ${shKick('Un\'altra cosa')}
       <form class="lv-step mk-bar" data-form="miss"><input class="mk-in" name="item" maxlength="40" placeholder="Es. Aceto" aria-label="Cosa manca" autocomplete="off"><button class="lv-go" type="submit">${icon('plus')}Aggiungi</button></form>
-      ${shFoot('carta', 'Finisce nella lista della spesa di tutti')}`);
+      <button class="lv-step mk-bar mk-scrivi" data-spadd="preso" type="button"><span>L'hai già comprato?</span><i class="lv-go">${icon('euro')}Metti il prezzo</i></button>`);
   }
 
   // nella chat: toccando un proprio messaggio recente compare la X per cancellarlo
@@ -5250,6 +5354,11 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   }
 
   // ---------- Azioni ----------
+  // doppio tocco: mentre un foglio si sta chiudendo il secondo tocco non conta (se no la spesa si segna due volte)
+  ['click', 'submit'].forEach(ev => window.addEventListener(ev, e => {
+    const sh = $('#sheet');
+    if (!sh.hidden && !sh.classList.contains('open') && sh.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true));
   // finché non ci sono i dati: quello che si scrive resta nel campo e niente si salva a metà
   const hold = e => { e.preventDefault(); e.stopImmediatePropagation(); waitToast(); };
   document.addEventListener('submit', e => { if ((!ready || lim) && !['login', 'pass'].includes(e.target.dataset.form)) hold(e); }, true);
@@ -5262,6 +5371,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (!b) { if (e.target.id === 'backdrop') closeSheet(); return; }
     const d = b.dataset;
 
+    if (d.avvx) return avvVia();
+    if (d.avvapri) return avvApri();
     if (d.undo) { const fn = undoFn; undoFn = null; $('#toast').classList.remove('show'); if (fn) fn(); return; }
     if (d.netretry) return retryNet(b);
     if (lim && (d.done || d.nudge || d.rsvp)) return waitToast();
@@ -5288,7 +5399,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.parichiedi) {
       const l = d.parichiedi.split(',').filter(p => contoCon(p).si && !contoCon(p).rich);
       closeSheet();
-      if (!l.length) return toast('Il conto è appena cambiato, riguardalo', 'alert');
+      if (!l.length) return toast('Il conto è appena cambiato, riguardalo', 'euro', 'info');
       // tra: solo io, così anche chi ha l'app vecchia non lo conta come una spesa
       return void Promise.all(l.map(p => { const v = Math.round(contoCon(p).v), pid = uid(); return setPath(`pays/${pid}`, { type: 'pari', by: me(), from: me(), to: p, tra: [me()], amount: Math.min(500000, Math.abs(v)), netto: v, at: Date.now(), attesa: true }).then(() => pid); }))
         .then(ids => { render(); toast(`Chiesto a ${listNames(l)}`, 'send', 'ok', () => Promise.all(ids.map(pid => setPath(`pays/${pid}`, null))).then(() => toast('Richiesta tolta', 'trash')).catch(() => {})); }).catch(() => {});
@@ -5383,6 +5494,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.nvnext) return nvVai(nvAt + 1);
     if (d.nvno) { localStorage.setItem(LS_NEWSNO, String(NEWS_VER)); closeSheet(); return toast('Ok. Le ritrovi nel tuo profilo', 'check'); }
     if (d.nvprev) return nvVai(nvAt - 1);
+    if (d.nvto) return nvVai(Number(d.nvto));
+    if (d.nvgo) { closeSheet(); return go(d.nvgo); }
     if (d.gtab === 'info') return go('info');
     if ('gtab' in d) { gTab = d.gtab || null; vaiY = 0; render(); return fermaY(); }
     if (b.id === 'indietro') return indietro();
@@ -5451,7 +5564,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const task = findTask(d.nudge);
       if (!task || state.done[d.nudge] || (state.nudges || {})[nudgeKey(task)]) return;
       setPath(`nudges/${nudgeKey(task)}`, { by: me(), to: task.who, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), at: Date.now() });
-      toast(`Ho ricordato a ${nick(task.who)}`, 'alert');
+      toast(`Ho ricordato a ${nick(task.who)}`, 'send');
       return;
     }
     if (d.payper) { const w = b.closest('form').what; w.value = w.value === d.payper ? '' : d.payper; w.dispatchEvent(new Event('input', { bubbles: true })); return; }
@@ -5609,7 +5722,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const n = nick(x.from);
       if (d.payok) return void setPath(`pays/${pid}/ok`, Date.now()).then(() => toast(`${euro(x.amount)} arrivati da ${n}`, 'check', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => toast('Di nuovo da confermare', 'clock')).catch(() => {}))).catch(() => {});
       conferma({ ic: 'euro', t: 'Non ti sono arrivati?', s: `${esc(n)} dice di averti dato ${euro(x.amount)}. Se non li hai, il debito resta aperto.`, si: 'Non arrivati', no: 'Ricontrollo' })
-        .then(ok => { const y = (state.pays || {})[pid]; if (ok && y && inAttesa(y)) return setPath(`pays/${pid}`, null).then(() => toast(`${n} ti deve ancora ${euro(y.amount)}`, 'alert')); }).catch(() => {});
+        .then(ok => { const y = (state.pays || {})[pid]; if (ok && y && inAttesa(y)) return setPath(`pays/${pid}`, null).then(() => toast(`${n} ti deve ancora ${euro(y.amount)}`, 'euro', 'info')); }).catch(() => {});
       return;
     }
     if (d.settle) {
@@ -5620,7 +5733,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const conf = v < 0 && IDS.includes(d.settle); // chi non abita più qui non può confermare
       conferma({ ic: 'euro', f: 'verde', t: v > 0 ? `${esc(n)} ti ha dato ${euro(amount)}?` : `Hai dato ${euro(amount)} a ${esc(n)}?`, s: conf ? `Quando ${esc(n)} conferma siete pari.` : 'Il conto torna a zero.', si: v > 0 ? 'Sì, ricevuti' : 'Sì, dati', no: 'Non ancora' }).then(ok => {
         if (!ok) return;
-        if (Math.round(balances()[d.settle] || 0) !== Math.round(v) || attese().some(x => x.from === d.settle || x.to === d.settle)) return toast('Il conto è appena cambiato, riguardalo', 'alert'); // intanto è arrivata un'altra spesa
+        if (Math.round(balances()[d.settle] || 0) !== Math.round(v) || attese().some(x => x.from === d.settle || x.to === d.settle)) return toast('Il conto è appena cambiato, riguardalo', 'euro', 'info'); // intanto è arrivata un'altra spesa
         setPath(`pays/${pid}`, { type: 'saldo', by: me(), from: v > 0 ? d.settle : me(), to: v > 0 ? me() : d.settle, amount, at: Date.now(), ...(conf ? { attesa: true } : {}) })
           .then(() => toast(conf ? `Chiesto a ${n} di confermare` : `Pari con ${n}`, conf ? 'clock' : 'check', 'ok', () => setPath(`pays/${pid}`, null).then(() => toast('Pagamento annullato', 'check')).catch(() => {}))).catch(() => {});
       });
@@ -5665,10 +5778,10 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const want = d.v === 'si';
       const cur = (p.going || {})[me()];
       setPath(`posts/${d.rsvp}/going/${me()}`, cur === want ? null : want);
-      if (cur !== want) toast(want ? `Ci sei: ${p.titolo}` : 'Ok, segnato che non ci sei', want ? 'check' : 'x');
+      if (cur !== want) toast(want ? `Ci sei: ${p.titolo}` : 'Ok, segnato che non ci sei', want ? 'check' : 'calendario', want ? 'ok' : 'info');
       return;
     }
-    if (d.new === 'back') return openNewSheet();
+    if (d.new === 'back') return mk && mk.t === 'insieme' && $('#mk') ? openEventSheet() : openNewSheet(); // la pulizia sta dentro Organizza
     if (d.new === 'post') return mkOpen('post');
 
     if (d.poll) {
@@ -5781,13 +5894,18 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (state.done[p.taskId] || (state.swaps || {})[p.taskId]) { toast(state.done[p.taskId] ? 'Questo turno è già fatto' : 'L\'ha già preso qualcuno', 'check', 'info'); return render(); }
       if (p.to && p.to !== me()) { toast(`L'ha chiesto a ${nick(p.to)}`, 'swap', 'info'); return; }
       if (((findTask(p.taskId) || {}).t || 0) < todayUtc()) { toast('Questo turno è già passato', 'clock', 'info'); return; }
-      // prima il turno: se due toccano insieme, il secondo si ferma qui
-      setPath(`swaps/${p.taskId}`, { from: p.author, to: me(), at: Date.now() })
+      // si chiede prima: chi l'ha chiesto riceve subito la notifica, un "Annulla" dopo arriverebbe tardi
+      // poi prima il turno: se due toccano insieme, il secondo si ferma qui
+      conferma({ ic: 'swap', f: 'verde', t: 'Lo fai tu?', s: `${esc(p.kindLabel)} di ${esc(p.dayLabel)}, al posto di ${esc(nick(p.author))}.`, si: 'Sì, lo faccio io', no: 'No' }).then(ok => {
+        if (!ok) return;
+        if ((state.swaps || {})[p.taskId] || !state.posts[d.accept]) { toast('L\'ha già preso qualcuno', 'check', 'info'); return render(); }
+        return setPath(`swaps/${p.taskId}`, { from: p.author, to: me(), at: Date.now() })
         .then(() => setPath(`posts/${d.accept}/acceptedAt`, Date.now()))
         .then(() => setPath(`posts/${d.accept}/acceptedBy`, me()))
         // ripreso dopo un "non posso più": il postino avvisa una volta sola per l'accettazione, quindi lo dice una risposta
         .then(() => Object.values(p.comments || {}).some(c => c && c.back) ? setPath(`posts/${d.accept}/comments/${uid()}`, { author: me(), text: 'Lo faccio io', at: Date.now() }) : null)
-        .then(() => toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap')).catch(() => {});
+        .then(() => toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap'));
+      }).catch(() => {});
       return;
     }
     if (d.miss) {
@@ -6077,7 +6195,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const what = f.what.value.trim().slice(0, 40) || 'Spesa', foto = payFoto, tieni = vx && !foto ? payVecchia : '', pid = /^fis_/.test(vecchio || '') ? vecchio + 'c' : uid(), at = vx ? vx.at : Date.now(), cose = vx ? Object.values(vx.cose || {}) : ids;
       payFoto = null;
       justTook = justTook.filter(x => !ids.includes(x));
-      closeSheet();
+      f.dataset.ok = '1'; closeSheet();
       if (move) ids.forEach(id => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => setPath(`posts/${id}/markedBy`, me())).then(() => setPath(`posts/${id}/solvedBy`, who)).then(() => setPath(`posts/${id}/solvedAt`, at)).catch(() => {}));
       if (!(cents > 0)) { render(); toast(`Segnato: le ha prese ${nick(who)}`, 'check'); return; }
       if (foto) toast('Salvo lo scontrino…', 'camera', 'info');
@@ -6225,8 +6343,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     const lu = e.target.form?.querySelector('[data-lung]'); if (lu) lu.hidden = e.target.value.length < 400; // il conto si vede solo quando serve
     if (c && e.target.name === 'text') c.textContent = e.target.value.length;
   });
-  // Android, app installata: il tasto Indietro del telefono chiude il foglio o torna alla pagina prima, invece di uscire dall'app
-  if (isAndroid && isInstalled()) {
+  // Android, app installata o browser: il tasto Indietro del telefono chiude il foglio o torna alla pagina prima, invece di uscire
+  if (isAndroid) {
     const foto = () => document.querySelector('.lightbox'), foglioSu = () => $('#sheet').classList.contains('open') && $('#sheet').dataset.locked !== '1';
     const segna = () => { if ((foto() || foglioSu() || aperto || (state.config && screen !== 'oggi')) && !(history.state || {}).demk) history.pushState({ demk: 1 }, ''); };
     document.addEventListener('click', () => setTimeout(segna, 60));
@@ -6333,14 +6451,18 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   boot();
   startFirebase();
   planCheck(navigator.onLine === false ? 300 : 3500);
+  // "?post=…", "?go=conti", "?chat=davide": apre quella cosa
+  function apriDa(page) {
+    if (!me()) return false;
+    const [pid, risp] = postDi(page), g = goPage(page), c = new URLSearchParams(page || '').get('chat');
+    if (pid) { closeSheet(); vaiPost(pid, risp); return true; }
+    if (g) { closeSheet(); go(g); return true; }
+    if (c && chatsOn() && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); return true; }
+    return false;
+  }
   navigator.serviceWorker?.addEventListener('message', e => {
     if (!ready) { const q = new URLSearchParams((e.data && e.data.page) || ''); startPage = goPage(e.data && e.data.page); [startPost, startRisp] = postDi(e.data && e.data.page); startChat = q.get('chat'); return; }
-    const [pid, risp] = postDi(e.data && e.data.page);
-    if (pid && me()) { closeSheet(); vaiPost(pid, risp); return; }
-    const g = goPage(e.data && e.data.page);
-    if (g && me()) { closeSheet(); go(g); return; }
-    const c = new URLSearchParams((e.data && e.data.page) || '').get('chat');
-    if (c && chatsOn() && PEOPLE[c] && c !== me()) { closeSheet(); chatWith = c; go('chat'); }
+    apriDa(e.data && e.data.page);
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('firebase-messaging-sw.js').catch(() => {}));
