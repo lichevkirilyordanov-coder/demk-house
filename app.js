@@ -5340,6 +5340,8 @@
   const velo = document.createElement('div');
   velo.id = 'velo'; document.body.append(velo);
   velo.addEventListener('click', () => { if ($('#backdrop').classList.contains('open')) closeSheet(); });
+  // l'iPhone rilegge il colore solo quando cambia una misura: la striscia si allunga e si accorcia di un punto
+  const veloRileggi = () => velo.style.setProperty('--velo', velo.style.getPropertyValue('--velo') === '15px' ? '14px' : '15px');
   function tintaAlto() {
     const meta = $('meta[name="theme-color"]'), g = $('#gate'), b = document.body.classList, su = g && !g.hidden && g.dataset.stage !== 'via', bg = su && g._chi && [...g.querySelectorAll('.gk-bg')].pop();
     const st = getComputedStyle(document.documentElement), c = su ? getComputedStyle(bg || g).backgroundColor : b.contains('has-head') && !b.contains('scrolled') ? st.getPropertyValue('--top-col') : st.getPropertyValue('--bg');
@@ -5350,6 +5352,7 @@
     if (velo._k === (velo._k = c + veli.join('|'))) return; // scorrendo non si rifà il conto
     velo.style.backgroundColor = c;
     const scuro = `rgb(${veli.reduce((p, v) => p.map((x, i) => x + (v[i] - x) * v[3]), num(getComputedStyle(velo).backgroundColor).slice(0, 3)).map(Math.round).join(', ')})`;
+    veloRileggi();
     velo.style.backgroundColor = scuro; velo.classList.toggle('on', !!veli.length);
     document.documentElement.style.backgroundColor = veli.length ? scuro : '';
     if (meta) meta.content = scuro;
@@ -5365,7 +5368,7 @@
       tintaAlto();
       if (performance.now() < veloFino || [...document.querySelectorAll('#backdrop, .cf-bg')].some(x => x.getAnimations?.().length)) return requestAnimationFrame(passo); // su un telefono lento la sfumatura può durare di più
       veloVa = false;
-      velo.style.paddingBottom = velo.style.paddingBottom ? '' : '1px'; // un ultimo ritocco, così l'iPhone riguarda il colore arrivato
+      veloRileggi(); // un ultimo ritocco, così l'iPhone riguarda il colore arrivato
     };
     passo();
   }

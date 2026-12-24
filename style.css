@@ -4902,8 +4902,9 @@ body.top-swap .top, body.top-swap .top::after, body.top-swap .top .logo, body.to
 #sheet .sr-t { min-width: 60px; font-size: 16px; }
 @media (max-width: 360px) { #sheet .sr-t { min-width: 0; padding: 6px 7px !important; font-size: 14.5px; } .sr-row { gap: 5px; padding: 7px 5px; } .sr-h { width: 24px; } .sr-h1 b { font-size: 40px; } }
 
-/* striscia in cima, sopra lo sfondo scuro e dello stesso colore: è lei che le fasce di Safari copiano */
-#velo { position: fixed; z-index: 351; top: 0; left: 0; right: 0; height: calc(env(safe-area-inset-top) + 10px); visibility: hidden; }
+/* striscia in cima, sopra lo sfondo scuro e dello stesso colore: è lei che le fasce di Safari copiano.
+   Deve essere alta più di 10px: sotto, Safari non legge il suo colore, le fa una foto appena si apre il menù e si tiene quella, ancora chiara */
+#velo { position: fixed; z-index: 351; top: 0; left: 0; right: 0; height: calc(env(safe-area-inset-top) + var(--velo, 14px)); visibility: hidden; }
 #velo.on { visibility: visible; }
 
 /* Sirio: la scelta scivola, il tram arriva dal lato giusto, il numero gira */
