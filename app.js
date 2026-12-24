@@ -415,6 +415,7 @@
     return `<button class="photo ${src ? 'ok' : ''}" data-photo="${id}" type="button" aria-label="Apri la foto"><img data-fid="${id}" alt="Foto" ${src && src !== 'x' ? `src="${src}"` : ''}></button>`;
   }
   function fillPhotos() {
+    adRiempi();
     document.querySelectorAll('img[data-fid]:not([src])').forEach(img => {
       const id = img.dataset.fid;
       if (photoCache[id] === 'x') { img.closest('.photo')?.classList.add('gone'); return; }
@@ -700,6 +701,110 @@
       ], { duration: 1700, delay: Math.random() * 260, fill: 'both' }).onfinish = () => s.remove();
     }
   }
+  // turno finito: la tua lettera esulta in mezzo allo schermo, mai due volte di fila allo stesso modo
+  const ESULTA = {
+    salto: [[0, 'translateY(60vh) scale(.6)'], [.24, 'translateY(-12vh) scale(1, 1.08) rotate(-6deg)'], [.38, 'translateY(0) scale(1.22, .78)'], [.52, 'translateY(-9vh) scale(.96, 1.08) rotate(8deg)'], [.66, 'translateY(0) scale(1.14, .86)'], [.76, 'none'], [.88, 'none'], [1, 'translateY(70vh) scale(.7)']],
+    giro: [[0, 'scale(0) rotate(-540deg)'], [.36, 'scale(1.15) rotate(0deg)'], [.5, 'scale(1)'], [.6, 'rotate(-14deg)'], [.84, 'rotate(720deg) scale(1.05)'], [1, 'rotate(1080deg) scale(0)']],
+    corona: [[0, 'scale(0)'], [.18, 'scale(1.1)'], [.26, 'none'], [.42, 'none'], [.48, 'scale(1.14, .84) translateY(8px)'], [.58, 'none'], [.68, 'rotate(-7deg)'], [.78, 'rotate(7deg)'], [.86, 'none'], [1, 'scale(0)']],
+    ballo: [[0, 'translateX(-90vw) rotate(-90deg)'], [.26, 'translateX(0) rotate(12deg)'], [.38, 'translateX(-26px) rotate(-16deg) scale(1, 1.08)'], [.5, 'translateX(26px) rotate(16deg) scale(1.08, 1)'], [.62, 'translateX(-26px) rotate(-16deg) scale(1, 1.08)'], [.74, 'translateX(26px) rotate(16deg) scale(1.08, 1)'], [.82, 'none'], [1, 'translateX(90vw) rotate(180deg)']],
+    razzo: [[0, 'scale(0)'], [.2, 'scale(1)'], [.32, 'translateY(16px) scale(1.18, .8)'], [.4, 'translateY(18px) scale(1.2, .78) rotate(-3deg)'], [.48, 'translateY(18px) scale(1.2, .78) rotate(3deg)'], [.56, 'translateY(18px) scale(1.22, .76) rotate(-3deg)'], [.86, 'translateY(-110vh) scale(.8, 1.3)'], [1, 'translateY(-110vh) scale(.8, 1.3)']],
+    gonfia: [[0, 'scale(0)'], [.2, 'scale(.8)'], [.3, 'scale(1.1)'], [.38, 'scale(1)'], [.48, 'scale(1.5)'], [.56, 'scale(1.36)'], [.68, 'scale(2.1) rotate(-4deg)'], [.76, 'scale(2) rotate(4deg)'], [.84, 'scale(2.3)'], [1, 'scale(0) rotate(90deg)']]
+  };
+  let esuUlt = '';
+  function esulta(id) {
+    if (!moto()) return;
+    document.querySelector('.esu')?.remove();
+    const l = Object.keys(ESULTA).filter(k => k !== esuUlt), k = esuUlt = l[Math.floor(Math.random() * l.length)], el = document.createElement('div');
+    el.className = 'esu'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = `<div>${av(id)}${k === 'corona' ? icon('corona') : ''}</div>`;
+    document.body.append(el);
+    const D = 1900, a = el.firstChild.animate(ESULTA[k].map(([offset, transform]) => ({ offset, transform, easing: 'cubic-bezier(.35, 0, .3, 1)' })), { duration: D, fill: 'both' });
+    el.querySelector('.ic')?.animate([{ transform: 'translateY(-60vh) rotate(-40deg)', opacity: 1, offset: 0 }, { transform: 'translateY(-60vh) rotate(-40deg)', offset: .3, easing: 'cubic-bezier(.5, 0, .8, .6)' }, { transform: 'translateY(6px) rotate(-10deg)', offset: .47 }, { transform: 'rotate(-10deg)', offset: .56 }, { transform: 'rotate(-10deg)', offset: 1 }], { duration: D, fill: 'both' });
+    a.onfinish = () => el.remove();
+  }
+  // ---------- Risposte ai tasti: ogni cosa che si preme lascia un segno ----------
+  const SOLDI = ['#2b8000', '#6fd63a', '#ffd21f'];
+  const VIVI = ['#ffd21f', '#d6247a', '#2f63d8', '#b4ec51', '#e8441f', '#8a4be0'];
+  const riqDi = x => !x ? { left: innerWidth / 2, top: innerHeight * .42, width: 0, height: 0 } : x.getBoundingClientRect ? x.getBoundingClientRect() : x;
+  // coriandoli di carta che saltano fuori dal punto toccato
+  function coriandoli(da, n = 16, col = VIVI) {
+    if (!moto()) return;
+    const q = riqDi(da), x = q.left + q.width / 2, y = q.top + q.height / 2;
+    for (let i = 0; i < n; i++) {
+      const s = document.createElement('i'), a = -Math.PI / 2 + (i / (n - 1 || 1) - .5) * 2.9, v = 70 + Math.random() * 110, g = Math.random() * 720 - 360, l = 7 + Math.random() * 7;
+      s.className = 'cori'; s.setAttribute('aria-hidden', 'true');
+      s.style.cssText = `left:${x + Math.cos(a) * q.width * .3}px;top:${y}px;width:${l}px;height:${i % 3 ? l * .55 : l}px;background:${col[i % col.length]};border-radius:${i % 3 ? 2 : 50}${i % 3 ? 'px' : '%'}`;
+      document.body.append(s);
+      s.animate([{ transform: 'scale(.3)', opacity: 1, easing: 'cubic-bezier(.1, .7, .4, 1)' }, { transform: `translate(${Math.cos(a) * v}px, ${Math.sin(a) * v}px) rotate(${g * .5}deg)`, opacity: 1, offset: .38, easing: 'cubic-bezier(.5, 0, .9, .6)' }, { transform: `translate(${Math.cos(a) * v * 1.35}px, ${Math.sin(a) * v + 190}px) rotate(${g}deg)`, opacity: 0 }], { duration: 850 + Math.random() * 350, fill: 'both' }).onfinish = () => s.remove();
+    }
+  }
+  // un adesivo che si stampa dove hai premuto e poi cade. tipo: si, no, giallo, viola
+  function timbra(da, testo, tipo = 'si', ic = 'check') {
+    if (!moto()) return;
+    document.querySelectorAll('.tim').forEach(x => x.remove());
+    const q = riqDi(da), el = document.createElement('div'), g = (Math.random() < .5 ? -1 : 1) * (4 + Math.random() * 5);
+    el.className = `tim tim-${tipo} ${da ? '' : 'tim-g'}`; el.setAttribute('aria-hidden', 'true'); el.innerHTML = `${ic ? icon(ic) : ''}<b>${esc(testo)}</b>`;
+    document.body.append(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = Math.max(12, Math.min(innerWidth - w - 12, q.left + q.width / 2 - w / 2)) + 'px';
+    el.style.top = Math.max(90, q.top + q.height / 2 - h / 2 - (da ? 10 : 0)) + 'px';
+    el.animate([{ transform: `scale(2.3) rotate(${g * 3}deg)`, opacity: 0, easing: 'cubic-bezier(.5, 0, .9, .5)' }, { transform: `scale(.88) rotate(${g}deg)`, opacity: 1, offset: .13 }, { transform: `scale(1.07) rotate(${g}deg)`, offset: .22 }, { transform: `scale(1) rotate(${g}deg)`, offset: .3 }, { transform: `rotate(${g}deg)`, opacity: 1, offset: .74, easing: 'cubic-bezier(.5, 0, .9, .6)' }, { transform: `translateY(70px) rotate(${g * 3}deg)`, opacity: 0 }], { duration: da ? 1250 : 1700, fill: 'both' }).onfinish = () => el.remove();
+    navigator.vibrate?.(tipo === 'no' ? 8 : 16);
+  }
+  const colpo = (da, testo, ic, n = 14, col) => { const q = riqDi(da); timbra(da && q, testo, 'si', ic); coriandoli(q, n, col); };
+  // la mia lettera parte dal tasto e va a mettersi tra le facce di chi c'è
+  function facciaVola(da, id) {
+    if (!moto()) return;
+    const q = riqDi(da);
+    setTimeout(() => {
+      const t = [...document.querySelectorAll(`#aperto .lo-f .si .av, #post-${CSS.escape(id)} .lo-f .si .av, .imp[data-imp="${CSS.escape(id)}"] .imp-n .av`)].find(x => x.classList.contains('p-' + me()) && x.offsetWidth);
+      if (!t) return;
+      const z = t.getBoundingClientRect(), v = t.cloneNode(true), dx = q.left + q.width / 2 - z.left - z.width / 2, dy = q.top + q.height / 2 - z.top - z.height / 2;
+      v.style.cssText = `position:fixed;z-index:9999;margin:0;left:${z.left}px;top:${z.top}px;width:${z.width}px;height:${z.height}px;pointer-events:none`;
+      document.body.append(v); t.style.visibility = 'hidden';
+      v.animate([{ transform: `translate(${dx}px, ${dy}px) scale(.4)`, opacity: .4 }, { transform: `translate(${dx * .5}px, ${dy * .5 - 46}px) scale(1.7) rotate(-14deg)`, opacity: 1, offset: .5 }, { transform: 'scale(.86)', offset: .82 }, { transform: 'none' }], { duration: 620, easing: 'ease-in-out' }).onfinish = () => { v.remove(); t.style.visibility = ''; };
+    }, 420);
+  }
+  // il disegno della cosa salta dentro il carrello in basso
+  function nelCarrello(da, ic) {
+    const n = document.querySelector('.nav-item[data-go="spesa"]');
+    if (!moto() || !n || !da) return;
+    const q = riqDi(da), z = n.getBoundingClientRect(), s = document.createElement('i'), x = q.left + Math.min(q.width / 2, 40), y = q.top + q.height / 2, dx = z.left + z.width / 2 - x, dy = z.top + z.height / 2 - 8 - y;
+    s.className = 'nelc'; s.innerHTML = icon(ic); s.style.left = x + 'px'; s.style.top = y + 'px'; s.setAttribute('aria-hidden', 'true');
+    document.body.append(s);
+    s.animate([{ transform: 'translate(-50%, -50%) scale(.6)' }, { transform: `translate(calc(-50% + ${dx * .35}px), calc(-50% + ${Math.min(dy * .3, 0) - 90}px)) scale(1.35) rotate(-20deg)`, offset: .42 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.35) rotate(30deg)` }], { duration: 640, easing: 'cubic-bezier(.45, 0, .55, 1)' }).onfinish = () => {
+      s.remove();
+      n.querySelector('svg')?.animate([{ transform: 'none' }, { transform: 'translateY(4px) scale(1.25, .8)', offset: .3 }, { transform: 'translateY(-6px) scale(.95, 1.1)', offset: .6 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    };
+  }
+  // una scheda di Oggi che non serve più vola via, e quelle sotto salgono al suo posto
+  function butta(b) {
+    const el = b.closest('.imp'), box = el && el.parentElement;
+    if (!el || !moto()) return;
+    const q = el.getBoundingClientRect(), v = el.cloneNode(true), lato = Math.random() < .5 ? -1 : 1;
+    const sotto = () => [...document.querySelectorAll('.imps > .imp')], era = Object.fromEntries(sotto().map(x => [x.dataset.imp, x.getBoundingClientRect().top + scrollY])), dopo = box.nextElementSibling, y0 = dopo && dopo.getBoundingClientRect().top + scrollY;
+    v.inert = true; v.setAttribute('aria-hidden', 'true');
+    v.style.cssText += `;position:fixed;z-index:60;margin:0;left:${el.offsetLeft}px;width:${el.offsetWidth}px;pointer-events:none`;
+    v.style.left = q.left + (q.width - el.offsetWidth) / 2 + 'px'; v.style.top = q.top + (q.height - el.offsetHeight) / 2 + 'px';
+    document.body.append(v);
+    v.animate([{ transform: 'none' }, { transform: `translate(${-lato * 14}px, -10px) rotate(${-lato * 3}deg) scale(1.03)`, offset: .25, easing: 'cubic-bezier(.5, 0, .9, .5)' }, { transform: `translate(${lato * 120}vw, 60px) rotate(${lato * 28}deg)` }], { duration: 560, fill: 'both' }).onfinish = () => v.remove();
+    setTimeout(() => {
+      sotto().forEach(x => { const a = era[x.dataset.imp], d = a === undefined ? 0 : a - x.getBoundingClientRect().top - scrollY; if (d) x.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 420, delay: 120, easing: MOTO, fill: 'backwards' }); });
+      const b2 = document.querySelector('.imps'), d = b2 && y0 != null && b2.nextElementSibling ? y0 - b2.nextElementSibling.getBoundingClientRect().top - scrollY : 0;
+      if (d > 0) for (let x = b2.nextElementSibling; x; x = x.nextElementSibling) x.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 420, delay: 120, easing: MOTO, fill: 'backwards' });
+    }, 60);
+  }
+  // le barre del sondaggio crescono da dov'erano
+  function barreVoto(id) {
+    if (!moto()) return;
+    const l = () => [...document.querySelectorAll(`[data-vote="${CSS.escape(id)}"]`)].filter(x => x.offsetWidth), era = l().map(x => x.querySelector('i').style.width || '0%');
+    setTimeout(() => l().forEach((x, k) => {
+      const i = x.querySelector('i');
+      if (era[k] !== i.style.width) i.animate([{ width: era[k] || '0%' }, { width: i.style.width }], { duration: 560, easing: MOTO });
+      if (x.classList.contains('is-mine')) { x.animate([{ scale: 1 }, { scale: .96, offset: .3 }, { scale: 1.03, offset: .65 }, { scale: 1 }], { duration: 380 }); x.querySelector('.ic')?.animate([{ transform: 'scale(0) rotate(-60deg)' }, { transform: 'scale(1.5)', offset: .6 }, { transform: 'none' }], { duration: 420 }); }
+    }), 60);
+  }
+  // ho finito tutti i turni della settimana?
+  const settimanaFatta = ora => { const m = mondayOf(weekOf(todayUtc())), l = Array.from({ length: 7 }, (_, i) => tasksOn(m + i * DAY)).flat().filter(x => x.who === me()); return l.length > 1 && l.some(x => x.id === ora) && l.every(x => x.id === ora || state.done[x.id]); };
   const CHEERS = ['Casa splendente', 'Che profumino', 'Leggenda del mocio', 'Il bagno ti ringrazia', 'Pulito come mai', 'Grazie capo'];
 
   // ---------- Cose che mancano ----------
@@ -711,7 +816,8 @@
   ];
   const iconFor = name => (ITEMS.find(([n]) => n.toLowerCase() === String(name).toLowerCase()) || [0, 'pacco'])[1];
 
-  const posts = () => Object.entries(state.posts || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => b.at - a.at);
+  const nascosti = () => ((state.config && state.config.bacheca) || {}).via || {}; // quelli che il gestore ha nascosto a tutti
+  const posts = () => Object.entries(state.posts || {}).filter(([id]) => !nascosti()[id]).map(([id, p]) => ({ id, ...p })).sort((a, b) => b.at - a.at);
   const openMisses = () => posts().filter(p => p.type === 'manca' && !p.solvedBy);
   // fuori casa: { from, to, by, daOra?, aOra? } in giorni (UTC); lo può segnare chiunque per chiunque
   const awayOf = p => (state.away || {})[p];
@@ -811,7 +917,7 @@
   const cambioVivo = p => { const x = findTask(p.taskId); return !p.acceptedBy && !!x && x.t >= todayUtc() && !state.done[x.id] && !(state.swaps || {})[x.id]; };
   const pendingSwap = taskId => posts().find(p => p.type === 'cambio' && p.taskId === taskId && !p.acceptedBy);
 
-  function reportMissing(item) {
+  function reportMissing(item, da) {
     item = item.trim();
     if (!item) return;
     const existing = openMisses().find(p => p.item.toLowerCase() === item.toLowerCase());
@@ -820,6 +926,7 @@
       setPath(`posts/${existing.id}/plus/${me()}`, true).then(() => toast(`+1 su ${item}`)).catch(() => {});
       return;
     }
+    if (ready && !lim) nelCarrello(da, iconFor(item));
     setPath(`posts/${uid()}`, { type: 'manca', item, author: me(), at: Date.now() })
       .then(() => toast(`In lista: ${item.toLowerCase()}`, 'cart')).catch(() => {});
   }
@@ -865,7 +972,8 @@
     } catch (e) { return myPrefs().home || {}; }
   }
   const homeTop = () => { const t = homePrefs().top; return HOME_TOP.some(([k]) => k === t) ? t : 'turni'; };
-  const mio = k => !(homePrefs().no || {})[k];
+  const mioNo = k => !!((state.config && state.config.homeNo) || {})[k]; // tolto a tutti dal gestore
+  const mio = k => !mioNo(k) && !(homePrefs().no || {})[k];
   const HOME_TILES = [['spesa', 'Spesa'], ['conti', 'Conti'], ['lav', 'Lavatrice'], ['bacheca', 'Bacheca']];
   // la settimana: solo i miei turni, con il disegno (chi pulisce oggi sta sotto, gli altri giorni in Turni); un tocco apre quel giorno in Turni
   function myStrip(t) {
@@ -1024,9 +1132,9 @@
         ${f.due && !f.pausa ? facBtn(f, f.who === me() ? 'act-primary' : 'act-ghost') : av(f.who, 'av-sm')}</div>`).join('')}
     </section>`;
   }
-  function openFacSheet(id) {
+  function openFacSheet(id, idea = '') {
     if (!isManager(me())) return;
-    const f = faccende().find(x => x.id === id), c = f ? f.c : { nome: '', ogni: 1, unita: 's', chi: [...IDS] };
+    const f = faccende().find(x => x.id === id), c = f ? f.c : { nome: idea, ogni: 1, unita: 's', chi: [...IDS] };
     const chi = c.chi.filter(p => IDS.includes(p));
     $('#sheet').dataset.locked = '0';
     openSheet(`${foglio('faccenda', f ? 'Modifica faccenda' : 'Nuova faccenda')}
@@ -1175,13 +1283,14 @@
       ${awayCard || presi || instCard() ? `<div class="alerts al-away">${instCard()}${awayCard}${presi}</div>` : ''}
       ${vuotaHtml()}
       ${sapereHtml()}
+      ${riqHome(true)}
       ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${(alAll ? alerts : alerts.slice(0, alN)).join('')}${alerts.length > alN ? `<button class="al-more" data-alall type="button" aria-expanded="${alAll}">${alAll ? 'Mostra meno' : `Vedi le altre ${alerts.length - alN}`}</button>` : ''}</div>` : ''}
 
       ${lavatrici().filter(p => p.author === me() && Date.now() >= p.fine).map(lavHomeHtml).join('')}
       ${mio('adesso') ? nowHtml() : ''}
       ${mio('breve') && homeTiles() ? `<h2 class="section-title">La casa in breve</h2>${homeTiles()}` : ''}
 
-      ${mio('conto') ? countdownRow() : ''}
+      ${riqHome(false)}
 
       ${eventsHtml()}
 
@@ -1190,31 +1299,52 @@
   }
 
   // "Stasera ci sono / No": uno per riga, si azzera ogni giorno
-  // il conto alla rovescia della Home: lo decide il gestore (config/countdown), altrimenti quello di config.js
-  const CD_COLS = [['notte', 'Notte'], ['blu', 'Blu'], ['viola', 'Viola'], ['arancio', 'Arancio'], ['verde', 'Verde'], ['rosso', 'Rosso']];
-  function cdBase() {
-    const c = state.config && state.config.countdown;
-    if (c) return { on: c.on !== false, tema: 'stelle', titolo: c.titolo || 'Conto alla rovescia', sottotitolo: c.sub || '', countdownTo: c.to, fineTesto: c.fine || 'Ci siamo!', col: c.col || 'notte', nascondiDopoGiorni: 1 };
-    const e = (window.CASA_EVENTS || []).find(x => x && x.tema === 'stelle');
-    return e ? { ...e, on: e.active !== false, sottotitolo: '', col: 'notte' } : null;
+  // ---------- I riquadri della Home: li fa il gestore, li vedono tutti ----------
+  // config/riquadri/{id} = { on, tipo: 'conto' | 'passati' | 'cartello', titolo, sub, to, da, rec, fine, col, ad, dritto, su, at }.
+  // Il primo conto alla rovescia sta in config/countdown (id 'cd'): se non c'è vale quello di config.js. ad è l'adesivo: 't:parola' oppure 'f:foto'
+  const CD_COLS = [['notte', 'Notte'], ['blu', 'Blu'], ['viola', 'Viola'], ['rosa', 'Rosa'], ['rosso', 'Rosso'], ['arancio', 'Arancio'], ['giallo', 'Giallo'], ['verde', 'Verde']];
+  const RIQ_TIPI = { conto: ['clock', 'Conto alla rovescia', 'Quanto manca a una festa, un viaggio, un esame'], passati: ['calendario', 'Da quanto tempo', 'Es. giorni senza rompere un bicchiere, col record'], cartello: ['matita', 'Cartello', 'Una scritta per tutti, grande e colorata'] };
+  function riquadri() {
+    const c = state.config || {}, e = !c.countdown && (window.CASA_EVENTS || []).find(x => x && x.tema === 'stelle');
+    const cd = c.countdown ? { ...c.countdown } : e ? { on: e.active !== false, titolo: e.titolo, to: e.countdownTo, fine: e.fineTesto } : null;
+    return [...(cd && cd.to ? [{ ...cd, id: 'cd', tipo: 'conto', at: 0 }] : []), ...Object.entries(c.riquadri || {}).filter(([, x]) => x && RIQ_TIPI[x.tipo]).map(([id, x]) => ({ ...x, id }))].sort((a, z) => (a.ord ?? a.at ?? 0) - (z.ord ?? z.at ?? 0));
   }
-  function cdEvent() {
-    const ev = cdBase();
-    if (!ev || !ev.on || !ev.countdownTo || isNaN(Date.parse(ev.countdownTo))) return null;
-    if (Date.now() > Date.parse(ev.countdownTo) + (ev.nascondiDopoGiorni ?? 3) * 864e5) return null;
-    return ev;
+  const riqPath = id => id === 'cd' ? 'config/countdown' : `config/riquadri/${id}`;
+  const riqFine = x => x.tipo === 'conto' ? Date.parse(x.to) + DAY : x.tipo === 'cartello' && x.to ? Date.parse(x.to + 'T23:59:59') : Infinity;
+  const riqVivo = x => x.on !== false && !(x.tipo === 'conto' && isNaN(Date.parse(x.to))) && Date.now() < riqFine(x);
+  const giorniDa = ymd => Math.max(0, Math.round((todayUtc() - ymdToUtc(ymd)) / DAY));
+  const riqHome = su => { const l = riquadri().filter(x => riqVivo(x) && !!x.su === su && (x.tipo === 'cartello' || mio('conto'))); return l.length ? `<div class="rqs">${l.map(x => riqHtml(x)).join('')}</div>` : ''; };
+  function riqAdesivo(ad, dentro) {
+    const v = String(ad || '').slice(2), foto = /^f:\w+$/.test(ad || '');
+    if (!v || (!foto && !/^t:/.test(ad))) return '';
+    return `<span class="ad ${adTipo(v, foto ? v : '')} ${dentro || ''}">${foto ? adImg(v) : esc(v)}</span>`;
   }
-  function countdownRow() {
-    const ev = cdEvent();
-    if (!ev) return '';
-    const end = Date.parse(ev.countdownTo);
-    const d = new Date(end - 1);
-    const near = end - Date.now() < 7 * DAY;
-    return `<article class="cdy cdy-${esc(ev.col || 'notte')} ${near ? 'is-near' : ''}" aria-label="${esc(ev.titolo)}">
-      <div class="cdy-head"><span class="cdy-t"><small>Conto alla rovescia</small><b>${esc(ev.titolo)}</b></span><span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span></div>
-      ${ev.sottotitolo ? `<p class="cdy-sub">${esc(ev.sottotitolo)}</p>` : ''}
-      ${cdTimerHtml(ev)}
+  function riqHtml(x, prova) {
+    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'notte', ad = riqAdesivo(x.ad), g = x.dritto ? 0 : (seme(x.id + x.titolo) % 2 ? 1 : -1) * 1.1;
+    const end = x.tipo === 'conto' ? Date.parse(x.to) : 0, manca = end - Date.now(), d = new Date(end - 1), n = x.tipo === 'passati' ? giorniDa(x.da || ymdOf(new Date())) : 0, rec = Math.max(Number(x.rec) || 0, n);
+    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+      <div class="cdy-head"><span class="cdy-t"><b>${esc(x.titolo || 'Senza titolo')}</b></span>${x.tipo === 'conto' ? `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>` : ''}</div>
+      ${x.sub ? `<p class="cdy-sub">${richText(x.sub)}</p>` : ''}
+      ${x.tipo === 'conto' ? cdTimerHtml({ countdownTo: x.to, fineTesto: x.fine }) : x.tipo === 'passati' ? `<div class="rq-n"><b>${n}</b><span>${n === 1 ? 'giorno' : 'giorni'}<small>${n >= rec && n > 0 ? 'È il record!' : `Record: ${rec}`}</small></span></div>` : ''}
+      ${ad ? `<button class="rq-ad" data-riqad="${esc(x.id)}" type="button" aria-label="Fai festa">${ad}</button>` : ''}
+      ${isManager(me()) && !prova ? `<button class="rq-m" data-griq="${esc(x.id)}" type="button" aria-label="Modifica ${esc(x.titolo)}">${icon('matita')}</button>` : ''}
     </article>`;
+  }
+  // toccando l'adesivo del riquadro: fa una capriola e riempie la pagina
+  function riqTocca(b) {
+    const t = b.textContent.trim(), e = firstEmoji(t);
+    navigator.vibrate?.(12);
+    if (moto()) b.firstElementChild.animate([{ transform: 'none' }, { transform: 'rotate(200deg) scale(1.5)', offset: .45 }, { transform: 'rotate(360deg)' }], { duration: 700, easing: MOTO });
+    emoBurst(b, e || '🎉');
+  }
+  // quando un conto arriva a zero si festeggia, una volta sola per telefono
+  function riqFesta() {
+    if (screen !== 'oggi' || !ready || lim || document.hidden) return;
+    const x = riquadri().find(y => y.tipo === 'conto' && riqVivo(y) && Date.now() > Date.parse(y.to) && localStorage.getItem('casaDemk.festa.' + y.id) !== y.to);
+    if (!x) return;
+    localStorage.setItem('casaDemk.festa.' + x.id, x.to);
+    const e = /^t:/.test(x.ad || '') && firstEmoji(x.ad.slice(2));
+    setTimeout(() => { if (screen === 'oggi') emojiParty(e ? [e, ...PARTY.altro] : PARTY.altro); }, 900);
   }
 
   // ---------- I miei numeri del mese (niente punti, niente classifica) ----------
@@ -1229,6 +1359,75 @@
     buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && b.who === id && keyOf(utcOf(new Date(b.at))).startsWith(month)).forEach(b => { st.spesa += b.items.length; }); // come nei Conti
     return st;
   }
+
+  // ---------- I premi del mese ----------
+  // Il primo del mese chi apre l'app per primo li scrive in Bacheca, da soli: posts/premi-2026-12 = { type:'premi', mese, lista:[{ n, ic, chi, v }] }.
+  // Quali premi ci sono lo decide il gestore: config/premi/{id} = { n: nome, ic, dato, verso: 'piu' | 'meno', off }
+  const PREMI_IC = ['corona', 'bagno', 'scopa', 'fantasma', 'valigia', 'euro', 'cart', 'chat', 'cuore', 'stella', 'fiamma', 'divano', 'film', 'festa', 'palla', 'luna', 'attrezzi', 'adesivo'];
+  const PREMI_BASE = {
+    bagno: { n: 'Re del bagno', ic: 'corona', dato: 'k:B', verso: 'piu' },
+    fantasma: { n: 'Fantasma della spesa', ic: 'fantasma', dato: 'spesa', verso: 'meno' },
+    fuori: { n: 'Sempre fuori', ic: 'valigia', dato: 'fuori', verso: 'piu' },
+    banca: { n: 'Bancomat di casa', ic: 'euro', dato: 'soldi', verso: 'piu' },
+    radio: { n: 'Radio DEMK', ic: 'chat', dato: 'parole', verso: 'piu' }
+  };
+  const premi = () => Object.entries({ ...PREMI_BASE, ...((state.config || {}).premi || {}) }).filter(([, x]) => x && x.n && x.dato).map(([id, x]) => ({ id, ...x }));
+  const inMese = (ms, mese) => !!ms && keyOf(utcOf(new Date(ms))).startsWith(mese);
+  // i dati che un premio può guardare: [nome per il gestore, una, tante, conto(persona, mese)]
+  function premiDati() {
+    const L = () => bachecaPosts().filter(p => p.type !== 'premi'), giorni = m => { const [a, b] = m.split('-').map(Number), n = new Date(Date.UTC(a, b, 0)).getUTCDate(); return Array.from({ length: n }, (_, i) => Date.UTC(a, b - 1, i + 1)); };
+    const turni = (p, m, k) => Object.entries(state.done || {}).filter(([id, v]) => id.startsWith(m) && v && v.who === p && (!k || (findTask(id) || {}).kind === k)).length;
+    return {
+      turni: ['Turni fatti', 'turno', 'turni', (p, m) => turni(p, m)],
+      ...Object.fromEntries(Object.entries(KINDS).filter(([, v]) => !v.off).map(([k, v]) => ['k:' + k, [`Turni di ${v.label}`, 'volta', 'volte', (p, m) => turni(p, m, k)]])),
+      saltati: ['Turni saltati', 'turno saltato', 'turni saltati', (p, m) => { const da = Object.keys(state.done || {}).sort()[0]; return da ? giorni(m).filter(t => t < todayUtc() && keyOf(t) >= da.slice(0, 10)).flatMap(tasksOn).filter(x => x.who === p && !(state.done || {})[x.id] && !isAway(p, x.t)).length : 0; }],
+      cambi: ['Turni fatti al posto di altri', 'turno', 'turni', (p, m) => myStats(p, m).cambi],
+      spesa: ['Cose comprate', 'cosa comprata', 'cose comprate', (p, m) => myStats(p, m).spesa],
+      lista: ['Cose messe in lista', 'cosa in lista', 'cose in lista', (p, m) => posts().filter(x => x.type === 'manca' && x.author === p && inMese(x.at, m)).length],
+      soldi: ['Soldi anticipati', '€', '€', (p, m) => Math.round(Object.values(state.pays || {}).filter(x => x && x.type === 'spesa' && x.by === p && inMese(x.at, m)).reduce((a, x) => a + (x.amount || 0), 0) / 100)],
+      fuori: ['Giorni fuori casa', 'giorno fuori', 'giorni fuori', (p, m) => { const l = new Set(viaDi(p, m)), a = awayOf(p); if (a) giorni(m).forEach(t => { if (t >= a.from && t <= a.to && t <= todayUtc()) l.add(String(dnum(t))); }); return l.size; }],
+      parole: ['Post e commenti scritti', 'messaggio', 'messaggi', (p, m) => L().reduce((n, x) => n + (x.author === p && inMese(x.at, m) ? 1 : 0) + Object.values(x.comments || {}).filter(c => c && c.author === p && inMese(c.at, m)).length, 0)],
+      foto: ['Foto in Bacheca', 'foto', 'foto', (p, m) => L().filter(x => x.author === p && x.foto && inMese(x.at, m)).length],
+      reaz: ['Reazioni ricevute', 'reazione', 'reazioni', (p, m) => L().filter(x => x.author === p && inMese(x.at, m)).reduce((n, x) => n + Object.keys(x.reacts || {}).filter(u => u !== p && PEOPLE[u]).length, 0)],
+      adesivi: ['Adesivi attaccati', 'adesivo', 'adesivi', (p, m) => bachecaPosts().reduce((n, x) => n + adDi(x).filter(a => a.u === p && inMese(a.at, m)).length, 0)],
+      riparati: ['Cose aggiustate', 'cosa aggiustata', 'cose aggiustate', (p, m) => posts().filter(x => x.type === 'guasto' && x.solvedBy === p && inMese(x.solvedAt, m)).length],
+      eventi: ['Cene e serate organizzate', 'serata', 'serate', (p, m) => posts().filter(x => x.type === 'evento' && x.author === p && inMese(x.at, m)).length]
+    };
+  }
+  const premioVal = (d, v) => d[1] === '€' ? `${v} €` : `${v} ${v === 1 ? d[1] : d[2]}`;
+  // chi vince: con il "più" serve almeno uno, con il "meno" qualcuno deve aver fatto di più. In più di due a pari merito non vince nessuno
+  function premioChi(x, mese, dati = premiDati()) {
+    const d = dati[x.dato];
+    if (!d || IDS.length < 2) return null;
+    const v = Object.fromEntries(IDS.map(p => [p, d[3](p, mese)])), n = Object.values(v), top = x.verso === 'meno' ? Math.min(...n) : Math.max(...n), chi = IDS.filter(p => v[p] === top);
+    return Math.max(...n) === Math.min(...n) || chi.length > 2 ? null : { chi, v: premioVal(d, top) };
+  }
+  // i giorni fuori: il viaggio vecchio sparisce quando ne segni un altro, quindi ognuno tiene i suoi (casa/prefs/{persona}/via/{mese} = "3,4,5")
+  const viaDi = (p, m) => String((((state.prefs || {})[p] || {}).via || {})[m] || '').split(',').filter(Boolean);
+  let ogniTanto = '';
+  function contiDelMese() {
+    if (!ready || lim || !me() || !IDS.includes(me())) return;
+    const t = todayUtc(), a = awayOf(me());
+    if (a) { // questo mese e quello prima
+      const per = {};
+      for (let g = Math.max(a.from, t - 45 * DAY); g <= Math.min(a.to, t); g += DAY) (per[keyOf(g).slice(0, 7)] = per[keyOf(g).slice(0, 7)] || []).push(String(dnum(g)));
+      Object.entries(per).forEach(([m, l]) => {
+        const era = viaDi(me(), m), ora = [...new Set([...era, ...l])].sort((x, y) => x - y).join(','), k = `${m}:${ora}`;
+        if (ora !== era.join(',') && ogniTanto !== k) { ogniTanto = k; setPath(`prefs/${me()}/via/${m}`, ora, false, true).catch(() => {}); }
+      });
+    }
+    if (dnum(t) > 7 || !premiOn()) return;
+    const mese = keyOf(t - dnum(t) * DAY).slice(0, 7), id = `premi-${mese}`;
+    if (state.posts[id] || premiFatti === id) return;
+    premiFatti = id;
+    const dati = premiDati(), lista = premi().filter(x => !x.off).map(x => { const w = premioChi(x, mese, dati); return w && { n: x.n, ic: x.ic || 'stella', chi: w.chi, v: w.v }; }).filter(Boolean);
+    if (!lista.length) return;
+    const p = { type: 'premi', author: me(), at: Date.now(), mese, text: `I premi di ${MONTHS_LONG[Number(mese.slice(5)) - 1]}`, lista };
+    if (db) db.ref(`casa/posts/${id}`).set(p).catch(() => {}); // se due aprono insieme vale il primo, senza dire niente
+    else setPath(`posts/${id}`, p, false, true);
+  }
+  let premiFatti = '';
+  const premiHtml = p => `<h2 class="pr-t">${icon('corona')}${esc(p.text || 'I premi del mese')}</h2><ol class="pr-l">${Object.values(p.lista || {}).filter(x => x && x.n).map(x => { const chi = Object.values(x.chi || {}).filter(u => PEOPLE[u]); return `<li class="${chi.includes(me()) ? 'mio' : ''}"><span class="pr-ic">${icon(ICONS[x.ic] ? x.ic : 'stella')}</span><span class="pr-n"><b>${esc(x.n)}</b><small>${chi.map(u => u === me() ? 'Tu' : esc(nick(u))).join(' e ')}, ${esc(x.v)}</small></span><span class="pr-a">${chi.map(u => av(u)).join('')}</span></li>`; }).join('')}</ol>`;
 
   // ---------- Eventi della casa (li crea chiunque dal "+") ----------
   const EVT_DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -1355,11 +1554,24 @@
         <button class="mk-go" type="submit">${icon('check')}<span>Casa chiusa</span></button>
       </form>`);
   }
+  // Da sapere: avvisi, guasti e le serate di oggi e domani. Riquadri grandi, storti, con l'adesivo che esce dal bordo
+  let sapTutti = false;
+  const presto = p => p.quando < endOfDay(Date.now() + DAY);
+  const impHtml = o => `<article class="imp ${o.cls}" data-imp="${o.id}" style="--g:${((seme(o.id) % 2 ? 1 : -1) * (.7 + seme(o.id) % 3 * .25)).toFixed(2)}deg"><i class="imp-f" aria-hidden="true">${icon(o.ic)}</i><span class="imp-s" aria-hidden="true">${icon(o.ic)}</span>
+      <button class="imp-t" ${o.apri} type="button"><b class="${o.t.length > 46 ? 'lunga' : ''}">${esc(o.t)}</b><span class="imp-c">${o.chi}</span></button>
+      ${o.act || o.tag ? `<div class="imp-b">${o.act || ''}${o.tag || ''}</div>` : ''}</article>`;
+  const serateVicine = () => mio('eventi') ? upcomingEvents().filter(p => !waitsForMe(p) && presto(p)) : [];
+  const eAnn = p => p.avviso && /^v\d+$/.test(p.id); // l'annuncio di una versione nuova
   function sapereHtml() {
-    const r = (p, ic, apri, b, s, act) => `<div class="now-row"><span class="pr-ic">${icon(ic)}</span><button class="now-t now-open" ${apri} type="button"><b>${b}</b><small>${s}</small></button>${act}</div>`;
-    const rows = avvList().map(p => [p.at, r(p, Object.values(AVK).find(x => x[2] && (p.text || '').startsWith(x[2]))?.[1] || 'alert', `data-go="bacheca" data-post="${p.id}"`, esc(p.text || 'Una foto da vedere'), `${p.author === me() ? 'Tu' : esc(nick(p.author))} · ${ago(p.at)}`, `<button class="now-act now-x" data-passato="${p.id}" type="button">È passato</button>`)])
-      .concat(guaList().filter(guaSu).map(p => [p.at, r(p, guaIc(p), `data-evopen="${p.id}"`, esc(p.titolo), guaChi(p), !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '')])).sort((a, b) => b[0] - a[0]).map(x => x[1]);
-    return rows.length ? `<h2 class="section-title">Da sapere</h2><div class="now-card is-sap">${rows.join('')}</div>` : '';
+    const da = p => `${av(p.author)}<span>${p.author === me() ? 'Tu' : esc(nick(p.author))}, ${ago(p.at)}</span>`;
+    const rows = avvList().map(p => [p.at, { id: p.id, cls: p.avviso ? 'imp-avv' : `imp-dice p-${p.author}`, ic: Object.values(AVK).find(x => x[2] && (p.text || '').startsWith(x[2]))?.[1] || (eAnn(p) ? 'festa' : p.avviso ? 'alert' : 'pin'), t: p.text || 'Una foto da vedere', chi: da(p), apri: `data-go="bacheca" data-post="${p.id}"`, act: `${eAnn(p) ? '<button class="imp-a" data-menu="news" type="button">Fammi vedere</button>' : ''}${!eAnn(p) || p.author === me() ? `<button class="imp-a" data-passato="${p.id}" type="button">${eAnn(p) ? 'Togli' : `${icon('check')}È passato`}</button>` : ''}` }])
+      .concat(guaList().filter(guaSu).map(p => { const g = Math.floor((Date.now() - p.at) / DAY), io = p.markedBy === me(); return [p.at + (p.markedBy ? 0 : 1e13), { id: p.id, cls: p.markedBy ? 'imp-preso' : 'imp-gua', ic: guaIc(p), t: p.titolo, chi: da(p), apri: `data-evopen="${p.id}"`,
+        act: !p.markedBy ? `<button class="imp-a" data-guachi="${p.id}" type="button">Ci penso io</button>` : io ? `<button class="imp-a" data-guafatto="${p.id}" type="button">${icon('check')}Aggiustato</button>` : '',
+        tag: p.markedBy ? `<span class="imp-n">${av(p.markedBy)}${io ? 'Ci pensi tu' : `Ci pensa ${esc(nick(p.markedBy))}`}</span>` : `<span class="imp-g">${g ? `rotto da ${g === 1 ? 'ieri' : `${g} giorni`}` : 'chi ci pensa?'}</span>` }]; }))
+      .concat(serateVicine().map(p => { const y = IDS.filter(u => (p.going || {})[u] === true); return [2e13 - p.quando, { id: p.id, cls: `imp-ev lo-${evtTheme(p.titolo)[0]}`, ic: evtTheme(p.titolo)[1], t: p.titolo, chi: `<span>${cap(whenLabel(p.quando, p.tuttoIlGiorno))}</span>`, apri: `data-evopen="${p.id}"`, tag: y.length ? `<span class="imp-n is-v">${y.map(u => av(u)).join('')}${y.length === IDS.length ? 'Ci siete tutti' : y.length === 1 ? (y[0] === me() ? 'Per ora solo tu' : `C'è ${esc(nick(y[0]))}`) : `${y.length} ci sono`}</span>` : '' }]; }))
+      .sort((a, b) => b[0] - a[0]).map(x => impHtml(x[1]));
+    const n = rows.length > 4 && !sapTutti ? 3 : rows.length;
+    return rows.length ? `<h2 class="section-title">Da sapere</h2><div class="imps">${rows.slice(0, n).join('')}</div>${n < rows.length ? `<button class="btn-text st-all" data-saptutti="1" type="button">Vedi gli altri ${rows.length - n}</button>` : ''}` : '';
   }
   function nowHtml() {
     const lavs = lavatrici(), rows = [];
@@ -1386,7 +1598,7 @@
     };
     guaList().filter(p => !guaSu(p)).forEach(p => rows.push(row({ open: p.id, col: 'teal', ic: guaIc(p), b: esc(p.titolo), s: guaChi(p), act: !p.markedBy ? `<button class="now-act now-gu" data-guachi="${p.id}" type="button">Ci penso io</button>` : p.markedBy === me() ? `<button class="now-act now-ok" data-guafatto="${p.id}" type="button">Fatto</button>` : '' })));
     insList().filter(p => !waitsForMe(p)).forEach(p => rows.push(row({ open: p.id, col: 'green', ic: 'spugna', b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['ci sta', 'ci stanno', 'ci stai'])}`, act: (p.going || {})[me()] === true ? `<button class="now-act now-ok" data-insdone="${p.id}" type="button">Fatto</button>` : '' })));
-    if (mio('eventi')) upcomingEvents().filter(p => !waitsForMe(p)).slice(0, 3).forEach(p => rows.push(row({ go: `data-evopen="${p.id}"`, col: 'orange', ic: evtTheme(p.titolo)[1], b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['c\'è', 'ci sono', 'ci sei'])}` })));
+    if (mio('eventi')) upcomingEvents().filter(p => !waitsForMe(p) && !presto(p)).slice(0, 3).forEach(p => rows.push(row({ go: `data-evopen="${p.id}"`, col: 'orange', ic: evtTheme(p.titolo)[1], b: esc(p.titolo), s: `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${ci(p, ['c\'è', 'ci sono', 'ci sei'])}` })));
     // voti chiusi da meno di un giorno: chi ha vinto
     posts().filter(p => p.type === 'sondaggio' && votoChiuso(p) && Date.now() - p.fine < DAY && votoEsito(p)[1]).slice(0, 2).forEach(p => rows.push(row({ go: `data-go="bacheca" data-post="${p.id}"`, col: 'blue', ic: 'grafico', b: esc(p.domanda), s: `<span class="os-wrap">${esc(votoEsito(p)[0])}</span>` })));
     ospitiList().forEach(p => {
@@ -1498,10 +1710,17 @@
   // Avviso importante: post { type:'post', avviso:true, pinned:true }; solvedBy = chi ha segnato che è passato
   const AVK = { acqua: ['Manca l\'acqua', 'goccia', 'Manca l\'acqua', 'in casa o nel palazzo'], luce: ['Manca la luce', 'lampadina', 'Manca la luce', 'in casa o nel palazzo'],
     gas: ['Manca il gas', 'fiamma', 'Manca il gas', 'niente fornelli'], tecnico: ['Viene qualcuno', 'attrezzi', 'Viene il tecnico', 'tecnico, amministratore'], altro: ['Altro', 'alert', '', ''] };
-  const fissato = p => !!p.pinned && !p.solvedBy;
+  // il gestore può fissare o togliere i messaggi di chiunque: config/bacheca/fissi/{id} = { at, fino } (fino 0: finché non lo toglie) oppure { no: true }
+  const cfg = () => state.config || {};
+  const premiOn = () => cfg().premiNo === false; // nascosti finché un gestore non li accende
+  const cfgBa = () => (state.config && state.config.bacheca) || {};
+  const cfgAd = () => (state.config && state.config.ades) || {};
+  const fissoG = id => (cfgBa().fissi || {})[id];
+  const fissato = p => { const g = fissoG(p.id); return !p.solvedBy && (g ? !g.no && (!g.fino || Date.now() < g.fino) : !!p.pinned); };
+  const nomePost = p => String(p.text || p.titolo || p.domanda || p.cosa || (p.foto ? 'Foto' : p.type === 'premi' ? 'I premi del mese' : 'Un messaggio')).slice(0, 80);
   // in Home: gli avvisi finché non passano (al massimo due settimane), i messaggi fissati per tre giorni
-  const avvList = () => posts().filter(p => p.type === 'post' && fissato(p) && Date.now() - p.at < (p.avviso ? 14 : 3) * DAY).sort((a, b) => b.at - a.at);
-  const guaSu = p => !p.markedBy || Date.now() - p.at < DAY; // un guasto sta in cima finché nessuno ci pensa, e comunque il primo giorno
+  const avvList = () => posts().filter(p => p.type === 'post' && fissato(p) && (fissoG(p.id) || Date.now() - p.at < (p.avviso ? Number(cfgBa().avvG) || 14 : 3) * DAY)).sort((a, b) => b.at - a.at);
+  const guaSu = p => !p.markedBy || p.markedBy === me() || Date.now() - p.at < DAY; // un guasto sta in cima finché nessuno ci pensa, a chi ci pensa finché non è aggiustato, e a tutti il primo giorno
   const PERSI = ['le chiavi', 'le forbici', 'il caricatore'];
   // Cambio turno: i tasti sono i miei prossimi turni
   function cambioK() {
@@ -2149,12 +2368,13 @@
     const l = tookList();
     return l.length ? `<section class="took"><span class="now-t"><b>${l.length === 1 ? 'Preso!' : `Prese ${l.length} cose!`} Dividi la spesa?</b><small>${l.map(p => esc(p.item)).join(', ')}</small></span><button class="now-act" data-pay="took" type="button">Metti il prezzo</button><button class="x-btn live-x" data-tookx="1" type="button" aria-label="No, grazie">${icon('x')}</button></section>` : '';
   }
-  function takeItems(ids) {
+  function takeItems(ids, da) {
     ids = ids.filter(id => (state.posts || {})[id] && !state.posts[id].solvedBy);
     if (!ids.length) return render();
-    const names = ids.map(id => state.posts[id].item);
+    const names = ids.map(id => state.posts[id].item), finita = openMisses().every(p => ids.includes(p.id)), q = da && riqDi(da);
     justTook = [...new Set([...justTook, ...ids])];
     if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    if (q && ready && !lim) { coriandoli(q, finita ? 0 : 8); if (finita) setTimeout(() => colpo(null, 'Lista finita!', 'cart', 26), 250); }
     ids.forEach(id => setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now())).catch(() => { justTook = justTook.filter(x => x !== id); render(); }));
     toast(names.length === 1 ? `Preso: ${names[0].toLowerCase()}` : `Prese ${names.length} cose`, 'check', 'ok', () => {
       justTook = justTook.filter(x => !ids.includes(x));
@@ -2205,10 +2425,11 @@
   }
   function recentiHtml() {
     const l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length && !(b.items.length === 1 && /^cena$/i.test(b.items[0])));
+    const pag = l.filter(b => b.x), caro = pag.length > 2 ? pag.reduce((a, b) => b.x.amount > a.x.amount ? b : a) : null;
     return `<section class="blk"><div class="blk-h"><h2>Comprato da poco</h2>${lim ? '' : `<button class="bl-add" data-spadd="preso" type="button">${icon('plus')}Ho comprato</button>`}</div><div class="conti rec">
-      ${l.length ? '' : '<p class="blk-no">Qui vedi cosa avete preso nell\'ultimo mese</p>'}${(recAll ? l : l.slice(0, 5)).map(b => {
+      ${l.length ? '' : '<p class="blk-no">Qui vedi cosa avete preso nell\'ultimo mese</p>'}${(recAll ? l : l.slice(0, 5)).map((b, n) => {
         const i = b.items.join(', '), p = b.post, mia = p && (p.solvedBy === me() || p.markedBy === me());
-        return `<div class="rec-r">${av(b.who)}<span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small></span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${b.x ? `<span class="rec-p">${euro(b.x.amount)}</span>` : mia ? '' : '<small class="rec-n">Senza prezzo</small>'}</div>`;
+        return `<div class="rec-r" style="--k:${[-1, 1.3, -.6, 1, -1.4][n % 5]}"><span class="rec-a">${av(b.who)}${iconFor(b.items[0]) === 'pacco' ? '' : `<i>${icon(iconFor(b.items[0]))}</i>`}</span><span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small>${b === caro ? '<em class="rec-s">La più cara</em>' : giorniFa(b.at) === 'oggi' ? '<em class="rec-s is-oggi">Appena presa</em>' : ''}</span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${b.x ? `<span class="rec-p">${euro(b.x.amount)}</span>` : mia ? '' : '<small class="rec-n">Senza prezzo</small>'}</div>`;
       }).join('')}
       ${l.length > 5 ? `<button class="btn-text st-all" data-recall="1" type="button" aria-expanded="${recAll}">${recAll ? 'Mostra meno' : `Vedi tutte (${l.length})`}</button>` : ''}</div></section>`;
   }
@@ -2967,6 +3188,7 @@
   const EMO_OLD = { up: '👍', cuore: '❤️', ride: '😂', bleah: '🤢' };
   const emo = v => EMO_OLD[v] || v;
   const QUICK = ['❤️', '😂', '👍', '😮', '😢', '🔥'];
+  const quick = () => { const l = Object.values(cfgBa().facce || {}).filter(e => typeof e === 'string' && e); return l.length > 3 ? l.slice(0, 6) : QUICK; };
   const EMO_ALL = ['👍', '❤️', '😂', '😮', '😢', '😡', '🙏', '👏', '🔥', '🎉', '💪', '🤢', '😅', '😍', '🥳', '👀', '🧹', '🧽', '🍕', '🍺'];
   // prima emoji di un testo (anche composte, tipo 👍🏽 o 👨‍🍳)
   function firstEmoji(t) {
@@ -3046,6 +3268,8 @@
         ${can ? `<div class="pb-btns"><button class="pb-b" data-accept="${p.id}" type="button">Lo faccio io</button></div>` : ''}
         ${p.acceptedBy === me() && canGiveBack(findTask(p.taskId)) ? `<div class="pb-btns"><button class="pb-b pb-no" data-giveback="${p.taskId}" type="button">Non posso più</button></div>` : !p.acceptedBy && mine && p.to ? `<div class="pb-btns"><button class="pb-b pb-no" data-swapall="${p.id}" type="button">Chiedi a tutti</button></div>` : ''}
       </div>`;
+    } else if (p.type === 'premi') {
+      body = premiHtml(p);
     } else {
       body = `${p.foto ? photoHtml(p.foto, p.at) : ''}${p.text ? `<p class="sp-t">${richText(p.text)}</p>` : ''}`;
     }
@@ -3065,12 +3289,12 @@
   function commento(p, cid, c) {
     const mio = c.author === me(), su = c.a && (p.comments || {})[c.a], cu = Object.keys(c.cuori || {}).filter(u => PEOPLE[u]), io = cu.includes(me());
     return `<div class="cm" id="risp-${cid}">${av(c.author)}<div class="cm-b"><b>${mio ? 'Tu' : esc(nick(c.author))}</b><small>${ago(c.at)}</small>${su && PEOPLE[su.author] ? `<span class="cm-su">a ${su.author === me() ? 'te' : esc(nick(su.author))}: ${esc(su.text || '')}</span>` : ''}<p>${richText(c.text)}</p>
-      <div class="cm-f"><button data-rispa="${p.id}" data-c="${cid}" type="button" aria-label="Rispondi a ${mio ? 'te' : esc(nick(c.author))}">Rispondi</button>${mio ? `<button data-delreply="${p.id}" data-c="${cid}" type="button">Elimina</button>` : ''}</div>
+      <div class="cm-f"><button data-rispa="${p.id}" data-c="${cid}" type="button" aria-label="Rispondi a ${mio ? 'te' : esc(nick(c.author))}">Rispondi</button>${mio ? `<button data-delreply="${p.id}" data-c="${cid}" type="button">Elimina</button>` : isManager(me()) ? `<button data-gnasc="${cid}" data-id="${p.id}" type="button">Nascondi</button>` : ''}</div>
       ${mio && !cu.length ? '' : `<button class="cm-h ${io ? 'on' : ''}" ${mio ? 'disabled' : `data-cuore="${p.id}" data-c="${cid}" aria-pressed="${io}"`} type="button" aria-label="${cu.length ? `Cuori: ${cu.map(u => esc(nick(u))).join(', ')}` : 'Metti un cuore'}">${icon('cuore')}${cu.length ? `<b>${cu.length}</b>` : ''}</button>`}</div></div>`;
   }
-  const tipoDi = p => { const n = (p.text || '').length; return p.type === 'post' ? (p.avviso ? 'sp-avviso' : p.foto ? 'sp-foto' : n <= 110 ? `sp-dice ${n <= 45 ? 'urla' : ''}` : 'sp-testo') : !finita(p) && (p.type === 'evento' || p.type === 'insieme') ? `sp-loca lo-${p.type === 'insieme' ? 'casa' : evtTheme(p.titolo)[0]}` : 'sp-cosa'; };
-  const testaDi = (p, fine, nuovo) => { const mio = p.author === me(); return `<header class="sp-h">${av(p.author)}<span><b>${mio ? 'Tu' : esc(nick(p.author))}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></span>
-          ${nuovo ? '<em class="sp-new">Nuovo</em>' : ''}${fissato(p) ? `<em class="sp-pin">${icon(p.avviso ? 'alert' : 'pin')}${p.avviso ? 'Importante' : 'Fissato'}</em>` : ''}
+  const tipoDi = p => { const n = (p.text || '').length; return p.type === 'post' ? (p.avviso ? 'sp-avviso' : p.foto ? 'sp-foto' : n <= 110 ? `sp-dice ${n <= 45 ? 'urla' : ''}` : 'sp-testo') : p.type === 'premi' ? 'sp-premi' : !finita(p) && (p.type === 'evento' || p.type === 'insieme') ? `sp-loca lo-${p.type === 'insieme' ? 'casa' : evtTheme(p.titolo)[0]}` : `sp-cosa co-${p.type}`; };
+  const testaDi = (p, fine, nuovo) => { const mio = p.author === me(); if (p.type === 'premi') return `<header class="sp-h"><span class="av pr-casa" aria-hidden="true">${icon('casa')}</span><span><b>La casa</b><small>${ago(p.at)}</small>${nuovo ? '<i class="sp-new">nuovo</i>' : ''}</span>${fine}</header>`; return `<header class="sp-h">${av(p.author)}<span><b>${mio ? 'Tu' : esc(nick(p.author))}</b><small>${ago(p.at)}${p.editedAt ? ', modificato' : ''}</small>${nuovo ? '<i class="sp-new">nuovo</i>' : ''}</span>
+          ${fissato(p) ? `<em class="sp-pin">${icon(p.avviso ? 'alert' : 'pin')}${p.avviso ? 'Importante' : 'Fissato'}</em>` : ''}
           ${fine}</header>`; };
   function reazioniDi(p, campo = '') {
     const di = {};
@@ -3081,8 +3305,35 @@
           ${campo}
           ${l.length ? `<button class="sp-r" data-whoreact="${p.id}" type="button" aria-label="Reazioni: ${l.map(x => `${esc(x)} ${di[x].map(nick).join(', ')}`).join('; ')}">${l.slice(0, 3).map(x => `<i class="emo">${esc(x)}</i>`).join('')}${l.reduce((k, x) => k + di[x].length, 0) > 1 ? `<b>${l.reduce((k, x) => k + di[x].length, 0)}</b>` : ''}</button>` : ''}`;
   }
+  // Adesivi: posts/{id}/plus/{persona}/{adesivo} = { t, x, y, r, at, f, s }. f è la foto di quelli fatti in casa, s quanto è grande. x è la parte di larghezza (0-1), y i pixel dall'alto del post, r quanto è storto
+  const AD_PAROLE = ['bugia', 'leggenda', 'verissimo', 'no vabbè', 'reato', 'iconico', 'cringe', 'scandalo', 'ti amo', 'chi paga?'];
+  const AD_FACCE = ['😂', '🔥', '💀', '👀', '🫠', '🤡', '👑', '🍕', '💩', '💅', '🧢', '🫶'];
+  const AD_FATTI = 24, adMax = () => Number(cfgAd().max) || 8;
+  // quello che decide il gestore: config/ades = { on, foto, max, no: {persona}, parole, facce, viaF: {foto}, viaP: {adesivo} }
+  const adParole = () => { const l = Object.values(cfgAd().parole || {}).filter(Boolean).map(String); return l.length ? l : AD_PAROLE; };
+  const adFacce = () => { const l = Object.values(cfgAd().facce || {}).filter(Boolean).map(String); return l.length ? l : AD_FACCE; };
+  const adAccesi = () => cfgAd().on !== false, adPosso = () => adAccesi() && !(cfgAd().no || {})[me()];
+  const seme = t => [...String(t)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const adDi = p => p.type === 'manca' || !adAccesi() ? [] : Object.entries(p.plus || {}).flatMap(([u, l]) => !PEOPLE[u] || !l || typeof l !== 'object' ? [] : Object.entries(l).filter(([k, a]) => a && typeof a.t === 'string' && a.t && !(cfgAd().viaP || {})[k] && !(a.f && (cfgAd().viaF || {})[a.f])).map(([k, a]) => ({ k, u, t: a.t.slice(0, 16), x: Math.min(.95, Math.max(.05, Number(a.x) || 0)), y: Math.max(14, Number(a.y) || 0), r: Math.max(-40, Math.min(40, Number(a.r) || 0)), at: Number(a.at) || 0, f: typeof a.f === 'string' && /^\w+$/.test(a.f) ? a.f : '', s: a.s > 1 ? 1.6 : 1, c: a.c, m: a.m }))).sort((a, z) => a.at - z.at);
+  // colore ed effetto: quelli scelti per quell'adesivo, se no quelli decisi dal gestore per quella parola
+  const AD_COL = ['Giallo', 'Rosa', 'Nero', 'Verde', 'Rosso', 'Blu', 'Bianco'], AD_EFF = { '': 'Fermo', balla: 'Balla', batte: 'Batte', salta: 'Salta', neon: 'Neon' };
+  const adKey = a => a.f || 's' + seme(String(a.t).toLowerCase()); // le parole possono avere punti e barre, che nel database non si possono usare
+  const adStile = a => ({ ...((cfgAd().stili || {})[adKey(a)] || {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}) });
+  const adEff = () => Object.entries(AD_EFF).filter(([k]) => !k || k === 'neon' || cfgAd().mossi !== false);
+  const adBase = t => (AD_PAROLE.includes(t) ? AD_PAROLE.indexOf(t) : seme(t.toLowerCase())) % 5; // il colore di una parola se nessuno l'ha scelto
+  function adTipo(t, f = '', a = {}) {
+    const o = adStile({ t, f, ...a }), c = AD_COL[o.c] ? Number(o.c) : -1, w = !f && firstEmoji(t) !== t;
+    return `${f ? 'ad-img' : w ? 'ad-w' : 'ad-e'} ${w || c >= 0 ? `ad-${c >= 0 ? c : adBase(t)}` : ''} ${c >= 0 ? 'ad-tinta' : ''} ${o.m && adEff().some(([k]) => k === o.m) ? 'ef-' + o.m : ''}`;
+  }
+  const adHtml = (p, su = 0) => { const l = adDi(p); return l.length ? `<div class="ads">${l.map(a => `<i class="ad ${adTipo(a.t, a.f, a)} ${a.s > 1 ? 'grande' : ''} ${a.u === me() ? 'mio' : ''}" data-ad="${a.k}" data-u="${a.u}" data-at="${a.at}" role="img" aria-label="Adesivo ${esc(a.t)}, di ${a.u === me() ? 'te' : esc(nick(a.u))}" style="left:${(a.x * 100).toFixed(1)}%;top:min(${Math.max(14, Math.round(a.y - su))}px, calc(100% - 22px));--r:${a.r}deg">${a.f ? adImg(a.f) : esc(a.t)}</i>`).join('')}</div>` : ''; };
+  // il commento più amato esce dal riquadro, come una nuvoletta attaccata sotto
+  const cuoriDi = c => Object.keys(c.cuori || {}).filter(u => PEOPLE[u]).length;
+  const votato = p => { if (cfgBa().top === false) return null; const l = commentiDi(p).filter(([, c]) => cuoriDi(c) > 1).sort((a, z) => cuoriDi(z[1]) - cuoriDi(a[1])); return l[0] || null; };
+  // le parole corte stanno in un riquadro più piccolo e un po' storto, a sinistra o a destra: sempre lo stesso per quel post
+  const caos = () => { const c = cfgBa().caos; return c === 0 || c === 2 ? c : 1; }; // quanto è storta la Bacheca: lo sceglie il gestore
+  const posa = p => { const n = seme(p.id), foto = p.type === 'post' && p.foto && !p.avviso, corta = /urla/.test(tipoDi(p)); return caos() ? [corta ? (n % 2 ? 'st-dx' : 'st-sx') : '', corta || foto || caos() > 1 ? `--tl:${((n % 2 ? 1 : -1) * (foto ? 1.6 + n % 3 * .4 : corta ? .8 + n % 3 * .3 : .7) * (caos() > 1 && (foto || corta) ? 2 : 1)).toFixed(2)}deg` : ''] : ['', '--tl:0deg']; };
   // un post: ognuno con la sua faccia, secondo quello che racconta
-  const commentiDi = p => Object.entries(p.comments || {}).filter(([, c]) => c && PEOPLE[c.author] && c.text).sort((a, z) => a[1].at - z[1].at);
+  const commentiDi = p => Object.entries(p.comments || {}).filter(([k, c]) => c && PEOPLE[c.author] && c.text && !(cfgBa().viaC || {})[k]).sort((a, z) => a[1].at - z[1].at);
   const campoCm = (p, ph) => `<form class="cmf" data-form="reply" data-id="${p.id}"><div class="cmf-b"><div class="cmf-q"></div><div class="cmf-r"><textarea name="reply" rows="1" maxlength="300" placeholder="${ph}" aria-label="Commenta il post di ${p.author === me() ? 'te' : esc(nick(p.author))}" autocomplete="off" enterkeyhint="send"></textarea><button class="cmf-go" type="submit" aria-label="Invia il commento">${icon('send')}</button></div></div></form>`;
   // nella pagina un post mostra gli ultimi due commenti; toccandoli la scheda si allarga fino alla barra in basso e scorrono lì dentro
   const cmsHtml = p => { const cc = commentiDi(p); return `<div class="cms" data-id="${p.id}">${cc.length ? cc.map(([cid, c]) => commento(p, cid, c)).join('') : '<p class="cms-no">Ancora nessun commento.</p>'}</div>`; };
@@ -3130,7 +3381,7 @@
     }
     apEl.querySelector('.ap-x').focus({ preventScroll: true });
   }
-  const apCorpo = p => `${corpo(p).body && (/sp-loca/.test(tipoDi(p)) ? `<span class="sp-orma" aria-hidden="true">${icon(p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1])}</span>` : '')}<div class="sp-b">${corpo(p).body}</div><div class="sp-a">${reazioniDi(p)}</div>`;
+  const apCorpo = p => `${corpo(p).body && (/sp-loca/.test(tipoDi(p)) ? `<span class="sp-orma" aria-hidden="true">${icon(p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1])}</span>` : '')}<div class="sp-b">${corpo(p).body}</div><div class="sp-a">${reazioniDi(p)}</div>${adHtml(p, 72)}`;
   function chiudiAperto(subito) {
     if (!aperto) return;
     const casa = document.getElementById('post-' + aperto), card = casa && casa.querySelector('.sp-card'), t = apEl.querySelector('.cmf textarea'), dentro = card && card.querySelector('.cmf textarea');
@@ -3171,17 +3422,19 @@
     const cc = commentiDi(p);
     const nuoviC = cc.filter(([, c]) => c.at > seenMark && c.author !== me()).length;
     if (chiusa) return `<article class="sp sp-fin" id="post-${p.id}"><button class="sp-card" data-brow="${p.id}" type="button" aria-expanded="false"><span class="br-ic">${icon(riga[0])}</span><span class="now-t"><b>${riga[1]}</b><small>${riga[2]}</small></span>${cc.length ? `<span class="sp-nc">${icon('chat')}${cc.length}</span>` : ''}${icon('right')}</button></article>`;
-    const viva = !finita(p), tipo = tipoDi(p);
-    return `<article class="sp p-${p.author} ${tipo}" id="post-${p.id}">
+    const viva = !finita(p), tipo = tipoDi(p), [lato, storto] = posa(p), top = votato(p), sotto = top ? cc.filter(([k]) => k !== top[0]) : cc;
+    return `<article class="sp p-${p.author} ${tipo} ${lato} ${top ? 'ha-top' : ''}" id="post-${p.id}" ${storto ? `style="${storto}"` : ''}>
       <div class="sp-card">
         ${viva && /sp-loca/.test(tipo) ? `<span class="sp-orma" aria-hidden="true">${icon(p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1])}</span>` : ''}
-        ${testaDi(p, mio ? `<button class="sp-i" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : riga ? `<button class="sp-i" data-brow="${p.id}" type="button" aria-label="Chiudi">${icon('x')}</button>` : '', nuovo)}
+        ${testaDi(p, (mio && p.type !== 'premi') || (isManager(me()) && !riga) ? `<button class="sp-i" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : riga ? `<button class="sp-i" data-brow="${p.id}" type="button" aria-label="Chiudi">${icon('x')}</button>` : '', nuovo)}
         <div class="sp-b">${corpo(p).body}</div>
         <div class="sp-a">
           ${reazioniDi(p, campoCm(p, 'Commenta…'))}
         </div>
-        ${cc.length ? `<button class="cp" data-commenti="${p.id}" type="button">${cc.slice(-2).map(([, c]) => `<span class="cp-r">${av(c.author)}<span class="cp-t"><b>${c.author === me() ? 'Tu' : esc(nick(c.author))}</b> ${esc(c.text)}</span></span>`).join('')}<span class="cp-f"><b>${cc.length > 2 ? `Vedi tutti i ${cc.length} commenti` : 'Rispondi'}</b>${nuoviC ? `<em>${nuoviC === 1 ? '1 nuovo' : `${nuoviC} nuovi`}</em>` : ''}</span></button>` : ''}
+        ${sotto.length ? `<button class="cp" data-commenti="${p.id}" type="button">${sotto.slice(-2).map(([, c]) => `<span class="cp-r">${av(c.author)}<span class="cp-t"><b>${c.author === me() ? 'Tu' : esc(nick(c.author))}</b> ${esc(c.text)}</span></span>`).join('')}${cc.length > 2 || nuoviC ? `<span class="cp-f">${cc.length > 2 ? `<b>Vedi tutti i ${cc.length} commenti</b>` : ''}${nuoviC ? `<em>${nuoviC === 1 ? '1 nuovo' : `${nuoviC} nuovi`}</em>` : ''}</span>` : ''}</button>` : ''}
       </div>
+      ${top ? `<button class="cp-top" data-commenti="${p.id}" data-c="${top[0]}" type="button" aria-label="Il commento più amato, di ${top[1].author === me() ? 'te' : esc(nick(top[1].author))}: ${esc(top[1].text)}">${av(top[1].author)}<span><b>${top[1].author === me() ? 'Tu' : esc(nick(top[1].author))}</b>${esc(top[1].text)}</span><em>${icon('cuore')}${cuoriDi(top[1])}</em></button>` : ''}
+      ${adHtml(p)}
     </article>`;
   }
   // aspetta una mia risposta: cambi aperti di altri, eventi a cui non ho risposto
@@ -3195,7 +3448,7 @@
     return false;
   }
   // richieste con una risposta da dare (sì o no, un voto, un cambio): la striscia in alto ci porta, le più urgenti prima
-  const aspetta = p => p.type !== 'post' && !fissato(p) && waitsForMe(p);
+  const aspetta = p => p.type !== 'post' && waitsForMe(p);
   const entro = p => p.type === 'cambio' ? findTask(p.taskId).t : p.quando || p.fine || p.at + 3 * DAY;
   // due tocchi su un messaggio: ❤️
   let tapId = '', tapAt = 0;
@@ -3203,9 +3456,20 @@
     const a = e.target.closest?.(':is(.bacheca, #aperto) .sp:not(.sp-fin) .sp-card')?.parentElement;
     if (!a || e.target.closest('button, a, input, textarea, form')) { tapId = ''; return; }
     const id = a.id || 'aperto', now = Date.now();
-    if (tapId === id && now - tapAt < 320) { tapId = ''; const b = a.querySelector('.gm-cuore:not(.on)'); if (b) b.click(); }
+    if (tapId === id && now - tapAt < 320) { tapId = ''; const b = a.querySelector('.gm-cuore:not(.on)'); cuorone(e.clientX, e.clientY); if (b) b.click(); }
     else { tapId = id; tapAt = now; }
   });
+  function cuorone(x, y) {
+    if (!moto()) return;
+    const r = (Math.random() - .5) * 50;
+    [[0, 0, 1, r], [-46, -34, .34, -28], [44, -48, .42, 24], [30, 34, .26, 12]].forEach(([dx, dy, s, g], i) => {
+      const h = document.createElement('i');
+      h.className = 'cuorone'; h.innerHTML = icon('cuore'); h.style.left = x + dx + 'px'; h.style.top = y + dy + 'px';
+      document.body.append(h);
+      const t = (z, k = 0, q = g) => `translate(-50%, calc(-50% + ${k}px)) rotate(${q}deg) scale(${z * s})`;
+      h.animate([{ transform: t(0), opacity: 0 }, { transform: t(1.25), opacity: 1, offset: .22 }, { transform: t(.95), opacity: 1, offset: .36 }, { transform: t(1), opacity: 1, offset: .62 }, { transform: t(1.1, -90, g * 1.6), opacity: 0 }], { duration: 950, delay: i * 55, easing: 'ease-out', fill: 'both' }).onfinish = () => h.remove();
+    });
+  }
   function dayGroup(ms) {
     const d = new Date(ms); d.setHours(0, 0, 0, 0);
     const t = new Date(); t.setHours(0, 0, 0, 0);
@@ -3218,16 +3482,22 @@
     return g === 'Oggi' || g === 'Ieri' ? g : cap(d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }));
   }
   const canEdit = p => p && p.author === me() && p.type === 'post' && !!p.text && Date.now() - p.at < 10 * 60000;
+  const pmRow = (attr, ic, t, sub, cls = '') => `<button class="pm-row ${cls}" ${attr} type="button"><span class="pm-ic">${icon(ic)}</span><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   function openPostMenu(id) {
-    const p = state.posts[id];
-    if (!p || p.author !== me()) return;
+    const p = state.posts[id] && { ...state.posts[id], id }, capo = isManager(me());
+    if (!p) return;
+    const mio = p.author === me() && p.type !== 'premi', su = fissato(p);
+    if (!mio && !capo) return;
     $('#sheet').dataset.locked = '0';
-    const row = (attr, ic, t, sub, cls = '') => `<button class="pm-row ${cls}" ${attr} type="button"><span class="pm-ic">${icon(ic)}</span><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
-    openSheet(`${foglio('msg', 'Il tuo messaggio')}
+    const dove = p.type === 'post' ? 'Bacheca e in Oggi' : 'cima alla Bacheca';
+    openSheet(`${foglio('msg', mio ? 'Il tuo messaggio' : p.type === 'premi' ? 'I premi del mese' : `Messaggio di ${esc(nick(p.author))}`)}
       <div class="pm-list">
-        ${canEdit(p) ? row(`data-editpost="${id}"`, 'matita', 'Modifica', 'Si può nei primi 10 minuti') : ''}
-        ${p.type === 'post' && !p.solvedBy ? row(`data-pin="${id}"`, 'pin', p.pinned ? 'Togli dai fissati' : 'Fissa in alto', p.pinned ? '' : 'In cima alla Bacheca, e per 3 giorni anche in Home') : ''}
-        ${row(`data-del="${id}"`, 'trash', 'Elimina', '', 'pm-danger')}
+        ${mio && canEdit(p) ? pmRow(`data-editpost="${id}"`, 'matita', 'Modifica', 'Si può nei primi 10 minuti') : ''}
+        ${capo && !p.solvedBy ? su ? pmRow(`data-gpin="${id}" data-g="no"`, 'pin', 'Togli dai fissati', '') : `<div class="pm-fissa"><b>${icon('pin')}Fissalo in ${dove}</b><div>${[['3', '3 giorni'], ['7', 'Una settimana'], ['0', 'Finché non lo tolgo']].map(([g, t]) => `<button data-gpin="${id}" data-g="${g}" type="button">${t}</button>`).join('')}</div></div>`
+          : p.type === 'post' && !p.solvedBy && !cfgBa().soloG ? pmRow(`data-pin="${id}"`, 'pin', su ? 'Togli dai fissati' : 'Fissa in alto', su ? '' : 'In cima alla Bacheca, e per 3 giorni anche in Home') : ''}
+        ${capo && adDi(p).length ? pmRow(`data-gstacca="${id}"`, 'adesivo', 'Togli tutti gli adesivi', adDi(p).length === 1 ? 'Ce n\'è uno' : `Ce ne sono ${adDi(p).length}`) : ''}
+        ${capo && !mio ? pmRow(`data-gvia="${id}"`, 'eyeoff', 'Nascondi a tutti', 'Lo ritrovi in Gestione, e puoi rimetterlo') : ''}
+        ${mio ? pmRow(`data-del="${id}"`, 'trash', 'Elimina', '', 'pm-danger') : ''}
       </div>`);
   }
   function openEditSheet(id) {
@@ -3275,7 +3545,7 @@
   }
   let ordine = null; // l'ordine dei post resta fermo finché guardi la pagina
   const rispA = {}; // post → commento a cui sto rispondendo
-  let ultimaMia = '', attesaK = 0, pinK = 0;
+  let ultimaMia = '', attesaK = 0;
   let feedN = 30; // quanti messaggi si vedono: i più vecchi a richiesta
   const bachecaPosts = () => posts().filter(p => p.type !== 'manca' && !LIVE_TYPES.includes(p.type));
   // risposte arrivate dopo "seen" che mi riguardano: sotto un mio messaggio, dove ho scritto anch'io, o se mi chiamano con @
@@ -3295,17 +3565,19 @@
     if (lastScreen !== 'bacheca') ordine = null;
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
-    const tutti = inOrdine(), list = tutti.slice(0, feedN), pin = bachecaPosts().filter(fissato), att = attesa().length, f = pin[pinK % (pin.length || 1)];
+    const tutti = inOrdine(), list = tutti.slice(0, feedN), pin = bachecaPosts().filter(fissato), att = attesa().length;
     const fresco = p => (p.at > seenMark && p.author !== me()) || Object.values(p.comments || {}).some(c => c && c.author !== me() && c.at > seenMark), visto = list.map(fresco).lastIndexOf(true) + 1; // dopo l'ultima novità
-    const html = list.map((p, i) => (i && i === visto ? `<p class="sp-pari">${icon('check')}<span>Da qui li hai già visti</span></p>` : '') + post(p)).join('');
+    const cenno = !lim && adPosso() && !localStorage.getItem('casaDemk.adesivi') && list.findIndex(p => !finita(p));
+    const html = list.map((p, i) => (cenno !== false && i === cenno + 1 ? `<p class="sp-cenno">${icon('adesivo')}<span>Tocca il tasto degli adesivi e trascinane uno su un post</span></p>` : '') + (i && i === visto ? `<p class="sp-pari">${icon('check')}<span>Da qui li hai già visti</span></p>` : '') + post(p)).join('');
     const vai = att ? `<button class="gs gs-att" data-vaiatt="1" type="button"><b>${att}</b><span>${att === 1 ? 'aspetta te' : 'aspettano te'}</span></button>` : '', conChat = chatsOn();
-    const striscia = pin.length || (att && conChat) ? `<div class="gm-str">
-      ${pin.length ? `<button class="gs gs-pin" data-pinopen="${f.id}" type="button" aria-label="Messaggio fissato: ${esc(f.text || 'Foto')}">${icon(f.avviso ? 'alert' : 'pin')}<span>${esc(f.text || 'Foto')}</span></button>` : ''}
-      ${conChat ? vai : ''}
-    </div>` : '';
+    const striscia = att && conChat ? `<div class="gm-str">${vai}</div>` : '';
+    // i messaggi fissati: foglietti attaccati in cima, di lato se sono più di uno
+    const fissi = pin.length ? `<div class="fis ${pin.length > 1 ? 'tanti' : ''}">${pin.map((p, i) => `<button class="fis-n p-${p.author} ${p.avviso ? 'is-avv' : ''}" data-pinopen="${p.id}" style="--g:${i % 2 ? .9 : -.9}deg" type="button" aria-label="Messaggio fissato: ${esc(nomePost(p))}"><i>${icon('pin')}</i><b>${esc(nomePost(p))}</b><small>${p.author === me() ? 'Tu' : esc(nick(p.author))}</small></button>`).join('')}</div>` : '';
     return `<div class="screen bacheca">
       ${pageHead('bacheca', 'Bacheca', conChat ? '' : vai, chatRow('tutti') + striscia)}
-      <div class="muro">
+      <div class="muro caos-${caos()}">
+        ${lim || cfgBa().pens === false ? '' : pensieri()}
+        ${fissi}
         ${html || `<div class="sp-vuoto">${icon('chat')}<b>La bacheca è tutta vostra</b><p>Racconta qualcosa, manda una foto o fai un sondaggio.</p></div>`}
         ${tutti.length > feedN ? '<button class="btn-text st-all" data-feedpiu="1" type="button">Mostra i più vecchi</button>' : ''}
       </div>
@@ -3325,6 +3597,7 @@
   const KIND_ICONS = ['scopa', 'mocio', 'bagno', 'piatti', 'sacchi', 'bucato', 'spugna', 'candeggina', 'divano', 'stella', 'cart', 'bolle'];
   const KIND_COLS = ['blue', 'orange', 'purple', 'green', 'red', 'yellow'];
   const DOW1 = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+  let gWk = 0; // la settimana del ciclo che si sta guardando
   let gTab = null; // sezione della Gestione aperta: null = menu
   let gDraft = null; // la bozza del gestore: tipi, persone, settimane, griglia
   const nextMonday = (n = 1) => mondayOf(weekOf(todayUtc()) + n);
@@ -3370,79 +3643,34 @@
     const counts = Object.fromEntries(d.people.map(p => [p, 0]));
     Object.values(d.grid).forEach(c => c.forEach(([, p]) => { if (p in counts) counts[p]++; }));
     const mondays = [1, 2, 3].map(nextMonday);
-    const weeksHtml = Array.from({ length: d.weeks }, (_, w) => {
+    gWk = Math.min(gWk, d.weeks - 1);
+    const weeksHtml = [gWk].map(w => {
       const rows = DOW1.map((l, dd) => {
         const cell = d.grid[`${w}-${dd}`] || [];
         if (!cell.length) return '';
         return `<div class="gr-row"><span class="gr-d">${DOW[dd]}</span><div class="gr-cells">${cell.map(([k, p], i) => `<button class="gr-c k-${k}" ${kStyle(d.kinds[k] || KINDS[k])} data-gcell="${w}-${dd}" data-i="${i}" type="button" aria-label="${(KINDS[k] || d.kinds[k] || KIND_FALLBACK).label}: ${nick(p)}, tocca per cambiare">${icon((d.kinds[k] || KINDS[k] || KIND_FALLBACK).icon)}${av(p, 'av-xs')}<b>${nick(p)}</b></button>`).join('')}</div></div>`;
       }).join('');
-      return `<div class="gr-week"><p class="gr-wh">Settimana ${w + 1}</p>${rows || '<p class="gr-empty">Nessun turno</p>'}</div>`;
+      return `<div class="gr-week">${rows || '<p class="gr-empty">Nessun turno</p>'}</div>`;
     }).join('');
-    const mgrs = IDS.filter(isManager).length;
-    const TABS = [['home', 'orange', 'casa', 'Home', 'Conto alla rovescia, Sirio'], ['turni', 'green', 'scopa', 'Turni', 'Tipi, chi partecipa, rotazione'], ['faccende', 'red', 'swap', 'Faccende', 'Carta, filtro, cose che si ripetono'], ['membri', 'purple', 'utenti', 'Membri', `${IDS.length} coinquilini, gestori`], ['bacheca', 'blue', 'chat', 'Bacheca', chatsOn() ? 'Chat private accese' : 'Solo messaggi a tutti'], ['info', 'yellow', 'doc', 'Info casa', 'Wifi, numeri, contratto, fornitori']];
-    if (!gTab) return `<div class="screen gestione">
-      ${pageHead('gest', 'Gestione casa', 'Solo per i gestori')}
-      <p class="sp-kick g-kick">Cosa vuoi cambiare?</p>
-      <div class="gm-grid">${TABS.map(([k, c, ic, t, sub], i) => `<button class="gm-tile gm-${c}" data-gtab="${k}" type="button" style="--i:${i}"><span class="gm-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>
-    </div>`;
-    if (gTab === 'home') {
-      const cd = cdBase();
-      const cdOn = !!(cd && cd.on);
+    if (!gTab) return gestMenu();
+    if (gTab === 'home') return gestHome();
+    if (gTab === 'ades') return gestAdes();
+    if (gTab === 'bacheca') return gestBacheca();
+    if (gTab === 'faccende') return gestFaccende();
+    if (gTab === 'premi') {
+      const dati = premiDati(), m = keyOf(todayUtc()).slice(0, 7), l = premi();
       return `<div class="screen gestione">
-      ${pageHead('gest', 'Home', 'Gestione casa')}
+      ${pageHead('gest', 'Premi del mese', 'Gestione casa')}
       <section class="g-card">
-        <h2 class="g-h g-h-ic">${icon('clock')}Conto alla rovescia</h2>
-        ${cd && cd.countdownTo ? `<div class="g-cdprev cdy-${esc(cd.col || 'notte')}"><b>${esc(cd.titolo)}</b><small>${new Date(Date.parse(cd.countdownTo)).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>${cd.sottotitolo ? `<span>${esc(cd.sottotitolo)}</span>` : ''}</div>` : '<p class="g-hint">Nessun conto alla rovescia.</p>'}
-        <button class="g-tog ${cdOn ? 'on' : ''}" data-gcd="1" type="button" role="switch" aria-checked="${cdOn}"><span class="gs-txt"><b>Mostralo nella Home</b><small>${cdOn ? 'Lo vedono tutti, sotto gli eventi' : 'Nascosto'}</small></span><span class="gs-knob" aria-hidden="true"><i></i></span></button>
-        <button class="g-add" data-gcdedit="1" type="button">${icon('matita')}${cd && cd.countdownTo ? 'Cambia titolo, data e scritte' : 'Crea un conto alla rovescia'}</button>
+        <h2 class="g-h g-h-ic">${icon('corona')}Chi vince cosa</h2>
+        ${gTog('data-gpremi="1"', premiOn(), 'Premi accesi', premiOn() ? 'Il primo del mese escono da soli in Bacheca' : 'Nascosti: li vedi solo tu qui')}
+        <p class="g-lbl">Se il mese finisse oggi</p>
+        <div class="g-people ${!premiOn() ? 'g-spenta' : ''}">${l.map(x => { const w = !x.off && premioChi(x, m, dati); return `<button class="g-person pr-g ${x.off ? 'is-off' : ''}" data-gpremio="${x.id}" type="button"><span class="pr-ic">${icon(ICONS[x.ic] ? x.ic : 'stella')}</span><span class="gp-txt"><b>${esc(x.n)}</b><small>${x.off ? 'Spento' : w ? `${w.chi.map(p => esc(nick(p))).join(' e ')}, ${w.v}` : dati[x.dato] ? 'Per ora nessuno' : 'Quel dato non c\'è più'}</small></span>${w ? `<span class="g-facce">${w.chi.map(p => av(p)).join('')}</span>` : icon('matita')}</button>`; }).join('')}</div>
+        <button class="g-add" data-gpremio="new" type="button">${icon('plus')}Inventa un premio</button>
       </section>
-      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
-        <section class="g-card">
-          <h2 class="g-h g-h-ic">${icon('tram')}Giorni speciali del Sirio</h2>
-          <p class="g-hint">Domeniche e feste le so già. Qui scrivi scioperi e corse straordinarie.</p>
-          ${Object.entries(sirioSpecials()).filter(([k]) => k >= ymdOf(new Date())).sort().map(([k, x]) => `<button class="g-person gsr-day" data-gsir="${k}" type="button"><span class="gp-txt"><b>${cap(new Date(k + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</b><small>${x.off ? 'Non passa' : `Solo ${x.da}–${x.a}${x.da2 ? ` e ${x.da2}–${x.a2}` : ''}`}${x.nota ? ` · ${esc(x.nota)}` : ''}</small></span>${icon('matita')}</button>`).join('')}
-          <button class="g-add" data-gsir="new" type="button">${icon('plus')}Aggiungi un giorno</button>
-        </section>
-      </details>
     </div>`;
     }
-    if (gTab === 'faccende') { const l = faccende(); return `<div class="screen gestione">
-      ${pageHead('gest', 'Faccende', 'Gestione casa')}
-      <section class="g-card">
-        <h2 class="g-h g-h-ic">${icon('swap')}Cose che si ripetono</h2>
-        <p class="g-hint">Le vedono tutti in Turni. Chi è di turno le trova anche nella Home, con un promemoria la mattina.</p>
-        ${l.length ? `<div class="g-people">${l.map(f => `<button class="g-person" data-gfac="${f.id}" type="button">${av(f.who)}<span class="gp-txt"><b>${esc(f.c.nome)}</b><small>${cap(facEvery(f.c))} · ${facWhen(f)}</small></span>${icon('matita')}</button>`).join('')}</div>` : ''}
-        <button class="g-add" data-gfac="new" type="button">${icon('plus')}Aggiungi una faccenda</button>
-      </section>
-    </div>`; }
-    if (gTab === 'bacheca') return `<div class="screen gestione">
-      ${pageHead('gest', 'Bacheca', 'Gestione casa')}
-      <section class="g-card">
-        <h2 class="g-h g-h-ic">${icon('chat')}Messaggi</h2>
-        <button class="g-tog ${chatsOn() ? 'on' : ''}" data-gchats="1" type="button" role="switch" aria-checked="${chatsOn()}">
-          <span class="gs-txt"><b>Chat private</b><small>${chatsOn() ? 'Ognuno può scrivere da solo a un coinquilino' : 'Spente: si scrive solo in Bacheca, tutti insieme'}</small></span>
-          <span class="gs-knob" aria-hidden="true"><i></i></span>
-        </button>
-      </section>
-      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
-        <section class="g-card"><h2 class="g-h g-h-ic">${icon('camera')}Foto</h2><p class="g-hint g-hint-low">Le foto della Bacheca e delle chat spariscono da sole dopo ${PHOTO_DAYS} giorni, così il database resta leggero. Le foto di contratto e bollette restano.</p></section>
-      </details>
-    </div>`;
-    if (gTab === 'membri') return `<div class="screen gestione">
-      ${pageHead('gest', 'Membri', 'Gestione casa')}
-      <section class="g-card">
-        <h2 class="g-h g-h-ic">${icon('utenti')}Coinquilini <small>${IDS.length}</small></h2>
-        <div class="g-people">${IDS.map(p => `<button class="g-person" data-gperson="${p}" type="button">
-          ${av(p)}<span class="gp-txt"><b>${esc(nick(p))}${p === me() ? ' <em>(tu)</em>' : ''}</b><small>${PEOPLE[p].real ? `${esc(PEOPLE[p].real)} · ` : ''}accesso: ${esc(PEOPLE[p].login || p)}</small></span>
-          ${isManager(p) ? '<span class="gp-badge">gestore</span>' : ''}${icon('matita')}
-        </button>`).join('')}</div>
-        <button class="g-add" data-gperson="new" type="button">${icon('plus')}Aggiungi un coinquilino</button>
-      </section>
-      <details class="g-more"><summary>${icon('right')}Altre impostazioni</summary>
-        <section class="g-card"><h2 class="g-h g-h-ic">${icon('lock')}Gestori</h2><p class="g-hint g-hint-low">${mgrs === 1 ? 'C\'è un solo gestore: puoi aggiungerne altri dalla scheda di ognuno.' : `${mgrs} gestori: possono tutti cambiare persone, turni, Home e Info casa.`}</p>
-        <div class="g-mgrs">${IDS.filter(isManager).map(p => `<span>${av(p, 'av-xs')}${esc(nick(p))}</span>`).join('')}</div></section>
-      </details>
-    </div>`;
+    if (gTab === 'membri') return gestMembri();
     return `<div class="screen gestione">
       ${pageHead('gest', 'Turni', 'Gestione casa')}
       <section class="g-card">
@@ -3473,6 +3701,7 @@
         <h2 class="g-h"><i>4</i>Controlla e ritocca</h2>
         <p class="g-hint">Tocca un nome per passarlo alla persona dopo.</p>
         <div class="g-bal">${d.people.map(p => `<span>${av(p, 'av-xs')}<b>${counts[p]}</b></span>`).join('')}<small>turni a testa per ciclo</small></div>
+        ${d.weeks > 1 ? `<div class="g-wk" role="group" aria-label="Settimana">${Array.from({ length: d.weeks }, (_, w) => `<button class="${w === gWk ? 'on' : ''}" data-gwk="${w}" aria-pressed="${w === gWk}" type="button">Sett. ${w + 1}</button>`).join('')}</div>` : ''}
         ${weeksHtml}
       </section>
       <div class="g-save ${d.dirty ? 'on' : ''}">
@@ -3481,29 +3710,279 @@
       </div>
     </div>`;
   }
-  function openCdSheet() {
-    const cd = cdBase() || {};
-    const dt = cd.countdownTo ? new Date(Date.parse(cd.countdownTo)) : new Date(Date.now() + 7 * DAY);
-    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const tm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  // ---------- Gestione: il menu ----------
+  // quello che un gestore dovrebbe guardare: solo se c'è davvero qualcosa
+  function gDaFare() {
+    const l = [], finiti = riquadri().filter(x => x.on !== false && !riqVivo(x)).length, senza = guaList().filter(p => !p.markedBy && Date.now() - p.at > 2 * DAY);
+    if (gDraft && gDraft.dirty) l.push(['turni', 'calendario', 'Turni cambiati ma non salvati', 'Apri e tocca Salva']);
+    if (finiti) l.push(['home', 'stella', finiti === 1 ? 'Un riquadro è finito' : `${finiti} riquadri sono finiti`, 'Rinnovalo o toglilo']);
+    if (senza.length) l.push(['', 'attrezzi', senza[0].titolo, 'Rotto da giorni, nessuno ci pensa', `data-evopen="${senza[0].id}"`]);
+    return l;
+  }
+  function gestMenu() {
+    const riq = riquadri().filter(riqVivo), fac = faccende(), pin = bachecaPosts().filter(fissato).length, via = gVia().length, d = gDraft, m = keyOf(todayUtc()).slice(0, 7), da = gDaFare();
+    const facce = l => `<span class="gm-facce">${l.map(p => av(p)).join('')}</span>`, primo = !premiOn() ? null : premi().filter(x => !x.off).map(x => premioChi(x, m)).find(Boolean);
+    const T = [
+      ['home', 'orange', 'casa', 'Oggi', riq.length ? `${riq.length} ${riq.length === 1 ? 'riquadro' : 'riquadri'}` : 'Nessun riquadro', riq.map(x => riqAdesivo(x.ad)).find(Boolean) || ''],
+      ['turni', 'green', 'scopa', 'Turni', `${Object.keys(d.kinds).length} tipi, ${d.people.length} persone`, ''],
+      ['bacheca', 'blue', 'chat', 'Bacheca', [pin && `${pin} ${pin === 1 ? 'fissato' : 'fissati'}`, via && `${via} ${via === 1 ? 'nascosto' : 'nascosti'}`].filter(Boolean).join(', ') || 'Fissati, nascosti, caos', ''],
+      ['ades', 'pink', 'adesivo', 'Adesivi', adAccesi() ? `${adParole().length + adFacce().length + adFatti().length} da attaccare` : 'Spenti', adAccesi() ? riqAdesivo('t:' + adParole()[0]) : ''],
+      ['faccende', 'red', 'swap', 'Faccende', fac.length ? `${esc(fac[0].c.nome)}, ${facWhen(fac[0])}` : 'Ancora nessuna', fac.length ? facce([fac[0].who]) : ''],
+      ['membri', 'purple', 'utenti', 'Coinquilini', `${IDS.length} in casa`, facce(IDS.slice(0, 4))],
+      ['premi', 'gold', 'corona', 'Premi', !premiOn() ? 'Spenti' : `${premi().filter(x => !x.off).length} ogni mese`, primo ? facce(primo.chi) : ''],
+      ['info', 'ink', 'doc', 'Info casa', 'Wifi, numeri, contratto', '']];
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Gestione casa', 'Solo per i gestori')}
+      <div class="gq">${[['data-avviso="1"', 'alert', 'Avviso'], ['data-griq="new-cartello"', 'matita', 'Cartello'], ['data-griq="new-conto"', 'clock', 'Conto'], ['data-gfac="new"', 'swap', 'Faccenda']].map(([a, ic, t]) => `<button ${a} type="button"><i>${icon(ic)}</i><b>${t}</b></button>`).join('')}</div>
+      ${da.length ? `<h2 class="section-title">Da guardare</h2><div class="g-people gda">${da.map(([k, ic, t, s, a]) => `<button class="g-person" ${a || `data-gtab="${k}"`} type="button"><span class="gda-ic">${icon(ic)}</span><span class="gp-txt"><b>${esc(t)}</b><small>${s}</small></span>${icon('right')}</button>`).join('')}</div>` : ''}
+      <h2 class="section-title">Cambia</h2>
+      <div class="gm-grid">${T.map(([k, c, ic, t, sub, x], i) => `<button class="gm-tile gm-${c}" data-gtab="${k}" type="button" style="--i:${i};--g:${[-.7, .8, .6, -.8][i % 4]}deg"><i class="gm-orma" aria-hidden="true">${icon(ic)}</i><span class="gm-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small>${x ? `<span class="gm-x" aria-hidden="true">${x}</span>` : ''}</button>`).join('')}</div>
+    </div>`;
+  }
+  const FAC_IDEE = ['Buttare la carta', 'Buttare la plastica', 'Buttare l\'umido', 'Cambiare il filtro', 'Pulire il frigo', 'Pulire il forno', 'Lavare le tende', 'Annaffiare le piante'];
+  function gestFaccende() {
+    const l = faccende(), idee = FAC_IDEE.filter(t => !l.some(f => f.c.nome.toLowerCase() === t.toLowerCase())).slice(0, 6);
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Faccende', 'Gestione casa')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('swap')}Cose che si ripetono</h2>
+        <p class="g-hint">Girano da sole tra di voi. Chi è di turno riceve un promemoria la mattina.</p>
+        ${l.length ? `<div class="g-people">${l.map(f => `<button class="g-person" data-gfac="${f.id}" type="button">${av(f.who)}<span class="gp-txt"><b>${esc(f.c.nome)}</b><small>${cap(facWhen(f))}, ${facEvery(f.c)}</small></span>${icon('matita')}</button>`).join('')}</div>` : '<p class="g-vuoto">Ancora nessuna. Parti da una qui sotto.</p>'}
+        <button class="g-add" data-gfac="new" type="button">${icon('plus')}Aggiungi una faccenda</button>
+      </section>
+      ${idee.length ? `<section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('stella')}Idee</h2>
+        <div class="g-tag g-idee">${idee.map(t => `<button data-gfac="new" data-idea="${esc(t)}" type="button">${icon('plus')}<span>${t}</span></button>`).join('')}</div>
+      </section>` : ''}
+    </div>`;
+  }
+  function gestMembri() {
+    const m = keyOf(todayUtc()).slice(0, 7), quanti = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Coinquilini', 'Gestione casa')}
+      <div class="gp-l">${IDS.map((p, i) => { const s = myStats(p, m), no = (cfgAd().no || {})[p]; return `<button class="gp-c p-${p}" data-gperson="${p}" style="--g:${i % 2 ? .7 : -.7}deg" type="button">
+          ${av(p)}<span class="gp-n"><b>${esc(nick(p))}${p === me() ? ' (tu)' : ''}</b><small>entra come ${esc(PEOPLE[p].login || p)}</small></span><span class="gp-m">${icon('matita')}</span>
+          <span class="gp-s"><i>${quanti(s.turni, 'turno', 'turni')}</i><i>${quanti(s.spesa, 'acquisto', 'acquisti')}</i>${isManager(p) ? '<i class="is-g">gestore</i>' : ''}${isAway(p, todayUtc()) ? '<i>fuori casa</i>' : ''}${no ? '<i>niente adesivi</i>' : ''}</span>
+        </button>`; }).join('')}</div>
+      <button class="g-add" data-gperson="new" type="button">${icon('plus')}Aggiungi un coinquilino</button>
+      <section class="g-card g-cosa">
+        <h2 class="g-h g-h-ic">${icon('corona')}Cosa può fare un gestore</h2>
+        <ul>${['Cambia turni, faccende e coinquilini', 'Fissa e nasconde i messaggi di tutti', 'Fa i riquadri in Oggi', 'Decide su adesivi e premi'].map(t => `<li>${icon('check')}${t}</li>`).join('')}</ul>
+        <p class="g-hint g-hint-low">Per farne un altro, toccalo qui sopra e accendi Gestore.</p>
+      </section>
+    </div>`;
+  }
+  // ---------- Gestione: Home, Bacheca e adesivi ----------
+  const gTog = (attr, on, t, s) => `<button class="g-tog ${on ? 'on' : ''}" ${attr} type="button" role="switch" aria-checked="${on}"><span class="gs-txt"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span><span class="gs-knob" aria-hidden="true"><i></i></span></button>`;
+  const HOME_TUTTI = [['adesso', 'In casa adesso'], ['breve', 'La casa in breve'], ['spesa', 'Spesa'], ['conti', 'Conti'], ['lav', 'Lavatrice'], ['bacheca', 'Bacheca'], ['sirio', 'Tasto del Sirio']];
+  function riqStato(x) {
+    if (x.on === false) return 'Nascosto';
+    if (x.tipo === 'conto') { const g = Math.ceil((Date.parse(x.to) - Date.now()) / DAY); return g > 1 ? `Mancano ${g} giorni` : g === 1 ? 'Manca meno di un giorno' : riqVivo(x) ? 'È arrivato!' : 'Finito, non si vede più'; }
+    if (x.tipo === 'passati') { const n = giorniDa(x.da); return n === 1 ? '1 giorno' : `${n} giorni`; }
+    return riqVivo(x) ? x.to ? `Cartello fino al ${dnum(ymdToUtc(x.to))} ${MONTHS[new Date(ymdToUtc(x.to)).getUTCMonth()]}` : 'Cartello' : 'Scaduto, non si vede più';
+  }
+  function gestHome() {
+    const l = riquadri();
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Oggi', 'Gestione casa')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('stella')}Riquadri</h2>
+        <p class="g-hint">Li vedono tutti in Oggi. Da lì li cambi al volo con la matita.</p>
+        ${l.length ? `<div class="g-people">${l.map((x, i) => `<div class="g-riga"><button class="g-person ${riqVivo(x) ? '' : 'is-off'}" data-griq="${esc(x.id)}" type="button"><span class="gr-ic cdy-${esc(x.col || 'notte')}">${riqAdesivo(x.ad) || icon(RIQ_TIPI[x.tipo][0])}</span><span class="gp-txt"><b>${esc(x.titolo || 'Senza titolo')}</b><small>${riqStato(x)}</small></span></button>${i ? `<button class="g-su" data-griqsu="${esc(x.id)}" type="button" aria-label="Sposta ${esc(x.titolo)} più su">${icon('right')}</button>` : ''}</div>`).join('')}</div>` : ''}
+        <button class="g-add" data-griq="new" type="button">${icon('plus')}Nuovo riquadro</button>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('casa')}Cosa si vede in Oggi</h2>
+        <p class="g-hint">Quello che spegni sparisce a tutti. Il resto ognuno lo sceglie dal suo profilo.</p>
+        <div class="g-ppl">${HOME_TUTTI.map(([k, t]) => `<button class="g-p ${mioNo(k) ? '' : 'on'}" data-ghome="${k}" type="button" aria-pressed="${!mioNo(k)}">${icon(mioNo(k) ? 'x' : 'check')}${t}</button>`).join('')}</div>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('tram')}Giorni speciali del Sirio</h2>
+        <p class="g-hint">Domeniche e feste le so già. Qui scrivi scioperi e corse straordinarie.</p>
+        ${Object.entries(sirioSpecials()).filter(([k]) => k >= ymdOf(new Date())).sort().map(([k, x]) => `<button class="g-person gsr-day" data-gsir="${k}" type="button"><span class="gp-txt"><b>${cap(new Date(k + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</b><small>${x.off ? 'Non passa' : `Solo ${x.da}–${x.a}${x.da2 ? ` e ${x.da2}–${x.a2}` : ''}`}${x.nota ? ` · ${esc(x.nota)}` : ''}</small></span>${icon('matita')}</button>`).join('')}
+        <button class="g-add" data-gsir="new" type="button">${icon('plus')}Aggiungi un giorno</button>
+      </section>
+    </div>`;
+  }
+  const gVia = () => [ // quello che è nascosto: messaggi e commenti
+    ...Object.keys(nascosti()).filter(id => (state.posts || {})[id]).map(id => { const p = state.posts[id]; return ['via', id, p.author, nomePost(p), 'Messaggio']; }),
+    ...Object.entries(cfgBa().viaC || {}).filter(([c, id]) => (((state.posts || {})[id] || {}).comments || {})[c]).map(([c, id]) => { const x = state.posts[id].comments[c]; return ['viaC', c, x.author, x.text, 'Commento']; })
+  ];
+  function gestBacheca() {
+    const f = bachecaPosts().filter(fissato), via = gVia();
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Bacheca', 'Gestione casa')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('pin')}Fissati</h2>
+        <p class="g-hint">In Bacheca tocca i tre puntini di un messaggio, di chiunque, per fissarlo o nasconderlo.</p>
+        ${f.map(p => `<div class="g-person">${av(p.author)}<span class="gp-txt"><b>${esc(nomePost(p))}</b><small>${esc(nick(p.author))}${fissoG(p.id) && fissoG(p.id).fino ? `, ${finoA(fissoG(p.id).fino)}` : ''}</small></span><button class="g-mini" data-gpin="${p.id}" data-g="no" type="button">Togli</button></div>`).join('') || '<p class="g-vuoto">Nessun messaggio fissato</p>'}
+      </section>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('alert')}Avvisi importanti</h2>
+        <button class="g-add" data-avviso="1" type="button">${icon('plus')}Scrivi un avviso per tutti</button>
+        <p class="g-lbl">Quanto restano in Oggi</p>
+        <div class="g-wk" role="group" aria-label="Quanto restano in Oggi">${[[3, '3 giorni'], [7, '7 giorni'], [14, '14 giorni']].map(([g, t]) => { const on = (Number(cfgBa().avvG) || 14) === g; return `<button class="${on ? 'on' : ''}" data-gavv="${g}" aria-pressed="${on}" type="button">${t}</button>`; }).join('')}</div>
+        ${gTog('data-gba="soloG"', !!cfgBa().soloG, 'Fissano solo i gestori', 'Gli altri non possono mettere messaggi in cima')}
+      </section>
+      ${via.length ? `<section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('eyeoff')}Nascosti a tutti</h2>
+        ${via.map(([k, id, a, t, che]) => `<div class="g-person">${av(a)}<span class="gp-txt"><b>${esc(t)}</b><small>${che} di ${esc(nick(a))}</small></span><button class="g-mini" data-grimetti="${esc(id)}" data-g="${k}" type="button">Rimetti</button></div>`).join('')}
+      </section>` : ''}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('ruota')}Quanto caos</h2>
+        <div class="g-tre" role="group" aria-label="Quanto caos">${[[0, 'Ordinata'], [1, 'Un po\' storta'], [2, 'Tutta storta']].map(([k, t]) => `<button class="${caos() === k ? 'on' : ''}" data-gcaos="${k}" aria-pressed="${caos() === k}" type="button"><i class="gc-${k}"><u></u><u></u><u></u></i>${t}</button>`).join('')}</div>
+        ${gTog('data-gba="pens"', cfgBa().pens !== false, 'Pensieri', 'Le frasi di un giorno in cima')}
+        ${gTog('data-gba="top"', cfgBa().top !== false, 'Commento più amato', 'Salta fuori dal messaggio')}
+      </section>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('faccina')}Reazioni veloci</h2>
+        <p class="g-hint">Le sei che escono per prime. Tocca quella da cambiare.</p>
+        <div class="g-fac">${quick().map((e, i) => `<button data-gfaccia="${i}" type="button" aria-label="Cambia ${e}">${e}</button>`).join('')}</div>
+      </section>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('chat')}Chat private</h2>
+        ${gTog('data-gchats="1"', chatsOn(), 'Chat private', chatsOn() ? 'Ognuno può scrivere da solo a un coinquilino' : 'Spente: si scrive solo in Bacheca, tutti insieme')}
+        <p class="g-hint g-hint-low">Le foto della Bacheca spariscono da sole dopo ${PHOTO_DAYS} giorni.</p>
+      </section>
+    </div>`;
+  }
+  function gestAdes() {
+    const fatti = adFatti(true), via = cfgAd().viaF || {}, on = adAccesi();
+    const lista = (k, l, t, ph, n) => `<section class="g-card"><h2 class="g-h g-h-ic">${icon(k === 'parole' ? 'matita' : 'faccina')}${t}</h2>
+        <div class="g-tag">${l.map(v => `<button class="ad ${adTipo(v)}" data-gadst="${esc(v)}" data-k="${k}" type="button" aria-label="Cambia ${esc(v)}">${esc(v)}</button>`).join('')}</div>
+        <form class="ad-f" data-form="gadn" data-k="${k}"><input name="v" maxlength="${n}" autocomplete="off" enterkeyhint="done" placeholder="${ph}" aria-label="${ph}"><button type="submit" aria-label="Aggiungi">${icon('plus')}</button></form>
+        ${cfgAd()[k] ? `<button class="btn-text g-reset" data-gadreset="${k}" type="button">Rimetti quelle di partenza</button>` : ''}</section>`;
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Adesivi', 'Gestione casa')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('adesivo')}Regole</h2>
+        ${gTog('data-gad="on"', on, 'Adesivi', on ? 'Accesi in Bacheca' : 'Spenti: non si vedono neanche quelli già attaccati')}
+        ${on ? `${gTog('data-gad="foto"', cfgAd().foto !== false, 'Farli con le foto', 'Il tasto Crea')}
+        ${gTog('data-gad="mossi"', cfgAd().mossi !== false, 'Effetti che si muovono', 'Balla, Batte e Salta')}
+        <div class="g-row"><span>A testa per ogni messaggio</span><div class="g-step"><button data-gadmax="-1" type="button" aria-label="Di meno">–</button><b>${adMax()}</b><button data-gadmax="1" type="button" aria-label="Di più">+</button></div></div>
+        <p class="g-lbl">Chi li può attaccare</p>
+        <div class="g-ppl">${IDS.map(p => { const si = !(cfgAd().no || {})[p]; return `<button class="g-p ${si ? 'on' : ''}" data-gadno="${p}" type="button" aria-pressed="${si}">${av(p, 'av-xs')}${esc(nick(p))}</button>`; }).join('')}</div>` : ''}
+      </section>
+      ${on ? `<section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('forbici')}Fatti in casa</h2>
+        <p class="g-hint">${fatti.length ? 'Toccane uno per dargli un colore o un effetto, o per toglierlo a tutti.' : 'Quando qualcuno ne fa uno da una foto, lo trovi qui.'}</p>
+        <div class="g-ad">${fatti.map(x => `<button class="${adTipo('', x.f)} ${via[x.f] ? 'via' : ''}" data-gadst="${esc(x.f)}" data-k="foto" type="button" aria-label="Adesivo di ${esc(nick(x.u))}">${adImg(x.f)}${av(x.u, 'av-xs')}${via[x.f] ? `<i>${icon('eyeoff')}</i>` : ''}</button>`).join('')}</div>
+      </section>
+      ${lista('parole', adParole(), 'Parole', 'Aggiungi una parola', 16)}
+      ${lista('facce', adFacce(), 'Faccine', 'Aggiungi una faccina', 8)}` : ''}
+    </div>`;
+  }
+  // scegliere che riquadro fare, poi il foglio con l'anteprima che cambia mentre scrivi
+  function openRiqSheet(id) {
+    if (!isManager(me())) return;
     $('#sheet').dataset.locked = '0';
-    openSheet(`${foglio('conto', 'Conto alla rovescia')}
-      <form class="sheet-form" data-form="gcd">
-        <label class="field"><span>Titolo</span><input class="input" name="titolo" maxlength="30" required value="${esc(cd.titolo || '')}" placeholder="Es. Capodanno 2027" autocomplete="off"></label>
-        <div class="field-row">
-          <label class="field"><span>Giorno</span><input class="input" name="day" type="date" required value="${iso}"></label>
-          <label class="field"><span>Ora</span><input class="input" name="time" type="time" required value="${tm}"></label>
-        </div>
-        <details class="g-more g-more-in"><summary>${icon('right')}Scritte e colore</summary>
-          <label class="field"><span>Scritta sotto <em>se vuoi</em></span><input class="input" name="sub" maxlength="60" value="${esc(cd.sottotitolo || '')}" placeholder="Es. Cenone a casa, porta qualcosa!" autocomplete="off"></label>
-          <label class="field"><span>Quando arriva a zero</span><input class="input" name="fine" maxlength="40" value="${esc(cd.fineTesto || '')}" placeholder="Es. Buon anno, casa DEMK!" autocomplete="off"></label>
-          <p class="g-lbl">Colore</p>
-          <div class="cd-cols">${CD_COLS.map(([k, l]) => `<label class="cd-col cdy-${k}"><input type="radio" name="col" value="${k}" ${k === (cd.col || 'notte') ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-        </details>
-        <p class="login-err" id="gcdErr" role="alert"></p>
-        <button class="btn btn-block" type="submit">${icon('check')}Salva</button>
-        ${cd.countdownTo ? `<button class="btn-text g-kdel" data-gcddel="1" type="button">${icon('trash')}Togli il conto alla rovescia</button>` : ''}
+    if (id === 'new') return openSheet(`${foglio('riquadro', 'Nuovo riquadro')}<div class="pm-list">${Object.entries(RIQ_TIPI).map(([k, [ic, t, s]]) => pmRow(`data-griq="new-${k}"`, ic, t, s)).join('')}</div>`);
+    const nuovo = /^new-/.test(id), x = nuovo ? { tipo: id.slice(4), titolo: '', col: { conto: 'viola', passati: 'verde', cartello: 'giallo' }[id.slice(4)], ad: { conto: 't:🎉', passati: 't:👀', cartello: '' }[id.slice(4)], da: ymdOf(new Date()) } : riquadri().find(y => y.id === id);
+    if (!x) return;
+    const dt = x.tipo === 'conto' && x.to ? new Date(Date.parse(x.to)) : new Date(Date.now() + 7 * DAY), ora = x.to && x.tipo === 'conto' ? hhmm(dt) : '20:00';
+    const scelta = (n, l, v) => `<div class="pr-v">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
+    const ades = ['', ...(x.ad && ![...adFacce(), ...adParole()].includes(x.ad.slice(2)) && !adFatti().some(a => 'f:' + a.f === x.ad) ? [x.ad] : []), ...adFatti().map(a => 'f:' + a.f), ...adFacce().map(t => 't:' + t), ...adParole().map(t => 't:' + t)];
+    openSheet(`${foglio('riquadro', nuovo ? RIQ_TIPI[x.tipo][1] : 'Cambia il riquadro')}
+      <form class="sheet-form" data-form="griq" data-id="${esc(id)}" data-tipo="${x.tipo}">
+        <div id="rqP" class="rq-prova"></div>
+        <label class="field"><span>${x.tipo === 'cartello' ? 'Scritta grande' : 'Titolo'}</span><input class="input" name="titolo" maxlength="${x.tipo === 'cartello' ? 60 : 30}" required value="${esc(x.titolo || '')}" placeholder="${{ conto: 'Es. Capodanno', passati: 'Es. Senza rompere bicchieri', cartello: 'Es. Sabato si pulisce tutti!' }[x.tipo]}" autocomplete="off"></label>
+        ${x.tipo === 'conto' ? `<div class="field-row"><label class="field"><span>Giorno</span><input class="input" name="day" type="date" required value="${ymdOf(dt)}"></label><label class="field"><span>Ora</span><input class="input" name="time" type="time" required value="${ora}"></label></div>` : ''}
+        ${x.tipo === 'passati' ? `<label class="field"><span>Ultima volta</span><input class="input" name="day" type="date" required max="${ymdOf(new Date())}" value="${esc(x.da)}"></label>${nuovo ? '' : `<button class="btn btn-block rq-succ" data-griqzero="${esc(id)}" type="button">${icon('swap')}È successo di nuovo: riparti da zero</button>`}` : ''}
+        <label class="field"><span>Scritta piccola <em>se vuoi</em></span><input class="input" name="sub" maxlength="90" value="${esc(x.sub || '')}" autocomplete="off"></label>
+        ${x.tipo === 'conto' ? `<label class="field"><span>Quando arriva a zero</span><input class="input" name="fine" maxlength="40" value="${esc(x.fine || '')}" placeholder="Ci siamo!" autocomplete="off"></label>` : ''}
+        ${x.tipo === 'cartello' ? `<label class="field"><span>Toglilo da solo dopo il <em>se vuoi</em></span><input class="input" name="day" type="date" min="${ymdOf(new Date())}" value="${esc(x.to || '')}"></label>` : ''}
+        <p class="g-lbl">Colore</p>
+        <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === (x.col || 'notte') ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>
+        <p class="g-lbl">Adesivo</p>
+        <div class="rq-ads">${ades.map(a => `<label><input type="radio" name="ad" value="${esc(a)}" ${a === (x.ad || '') ? 'checked' : ''}><span>${a ? riqAdesivo(a) : 'Senza'}</span></label>`).join('')}</div>
+        ${scelta('storto', [['si', 'Storto'], ['no', 'Dritto']], x.dritto ? 'no' : 'si')}
+        ${scelta('su', [['si', 'In alto'], ['no', 'In fondo']], x.su ? 'si' : 'no')}
+        <button class="btn btn-block" type="submit">${icon('check')}${nuovo ? 'Mettilo in Oggi' : 'Salva'}</button>
+        ${nuovo ? '' : `<div class="ad-az"><button data-griqon="${esc(id)}" type="button">${icon(x.on === false ? 'eye' : 'eyeoff')}${x.on === false ? 'Mostra' : 'Nascondi'}</button><button data-griqdel="${esc(id)}" type="button">${icon('trash')}Elimina</button></div>`}
       </form>`);
+    riqProva(); adRiempi();
+  }
+  function riqDaForm(f) {
+    const tipo = f.dataset.tipo, v = n => f[n] ? f[n].value : '', old = riquadri().find(y => y.id === f.dataset.id) || {};
+    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('ad'), dritto: v('storto') === 'no', su: v('su') === 'si', at: old.at || (old.id ? 0 : Date.now()) };
+    if (tipo === 'conto') { const d = new Date(`${v('day')}T${v('time') || '00:00'}`); o.to = isNaN(d) ? '' : d.toISOString(); o.fine = v('fine').trim(); }
+    if (tipo === 'passati') { o.da = v('day'); o.rec = Number(old.rec) || 0; }
+    if (tipo === 'cartello') o.to = v('day');
+    return o;
+  }
+  function riqProva() {
+    const f = $('#sheet [data-form="griq"]'), box = $('#rqP');
+    if (!f || !box) return;
+    const o = riqDaForm(f);
+    if ((o.tipo === 'conto' && !o.to) || (o.tipo === 'passati' && !o.da)) return;
+    box.innerHTML = riqHtml({ ...o, id: f.dataset.id }, true); adRiempi();
+  }
+  document.addEventListener('input', e => { if (e.target.closest?.('[data-form="griq"]')) riqProva(); });
+  // tutto quello che si tocca nella Gestione di Home, Bacheca e adesivi
+  function gestTocca(d, b) {
+    if (d.riqad) { riqTocca(b); return true; }
+    const k = Object.keys(d).find(x => /^(griq|griqon|griqdel|griqzero|ghome|gpin|gvia|gnasc|grimetti|gstacca|gpzvia|gadvia|gcaos|gba|gfaccia|gad|gadmax|gadno|gadfo|gadn|gadreset|griqsu|gpremi|gavv)$/.test(x));
+    if (!k) return false;
+    if (!isManager(me())) { toast('Lo può fare solo un gestore', 'lock'); return true; }
+    if (!ready || lim) { waitToast(); return true; }
+    const v = d[k], put = (path, val, t, undo) => setPath(path, val).then(() => { render(); if (t) toast(t, 'check', 'ok', undo); }).catch(() => {});
+    const conUndo = (path, val, t) => { const old = path.split('/').reduce((o, x) => o && o[x], state); return put(path, val, t, putBack(path, old === undefined ? null : copyOf(old))); };
+    if (k === 'griq') openRiqSheet(v);
+    if (k === 'griqon') { const x = riquadri().find(y => y.id === v); if (x) { closeSheet(); if (v === 'cd') { const { id, tipo, at, ...o } = x; put(riqPath(v), { ...o, on: x.on === false }, x.on === false ? 'Si vede di nuovo' : 'Nascosto'); } else put(riqPath(v) + '/on', x.on === false, x.on === false ? 'Si vede di nuovo' : 'Nascosto'); } }
+    if (k === 'griqdel') conferma({ ic: 'trash', t: 'Eliminare il riquadro?', s: 'Sparisce per tutti.', si: 'Elimina' }).then(ok => { if (ok) { closeSheet(); conUndo(riqPath(v), v === 'cd' ? { on: false, titolo: '', to: '' } : null, 'Riquadro eliminato'); } });
+    if (k === 'griqzero') { const x = riquadri().find(y => y.id === v); if (x) { closeSheet(); const { id, ...o } = x; conUndo(riqPath(v), { ...o, rec: Math.max(Number(x.rec) || 0, giorniDa(x.da)), da: ymdOf(new Date()) }, 'Si riparte da zero'); } }
+    if (k === 'griqsu') { // si scambia di posto con quello sopra: si riscrive l'ordine di tutti
+      const l = riquadri(), i = l.findIndex(y => y.id === v);
+      if (i > 0) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; const cd = l.find(y => y.id === 'cd');
+        (cd && !(state.config || {}).countdown ? setPath('config/countdown', { on: cd.on !== false, titolo: cd.titolo || '', to: cd.to, fine: cd.fine || '' }, false, true) : Promise.resolve())
+          .then(() => Promise.all(l.map((y, n) => setPath(`${riqPath(y.id)}/ord`, n + 1, false, true)))).then(render).catch(() => {}); }
+    }
+    if (k === 'gpremi') put('config/premiNo', premiOn());
+    if (k === 'gavv') put('config/bacheca/avvG', Number(v));
+    if (k === 'ghome') put(`config/homeNo/${v}`, mioNo(v) ? null : true);
+    if (k === 'gpin') { const p = (state.posts || {})[v]; if (!p) return true; closeSheet(); const no = d.g === 'no'; conUndo(`config/bacheca/fissi/${v}`, no ? (p.pinned ? { no: true } : null) : { at: Date.now(), fino: Number(d.g) ? Date.now() + Number(d.g) * DAY : 0 }, no ? 'Tolto dai fissati' : 'Fissato per tutti'); }
+    if (k === 'gvia') { closeSheet(); conUndo(`config/bacheca/via/${v}`, { by: me(), at: Date.now() }, 'Nascosto a tutti'); }
+    if (k === 'gnasc') conUndo(`config/bacheca/viaC/${v}`, d.id, 'Commento nascosto');
+    if (k === 'grimetti') put(`config/bacheca/${d.g === 'viaC' ? 'viaC' : 'via'}/${v}`, null, 'Rimesso in Bacheca');
+    if (k === 'gstacca') { closeSheet(); const p = state.posts[v]; if (p) { const old = copyOf(cfgAd().viaP || {}), l = adDi({ ...p, id: v }); put('config/ades/viaP', { ...old, ...Object.fromEntries(l.map(a => [a.k, true])) }, 'Adesivi tolti', putBack('config/ades/viaP', Object.keys(old).length ? old : null)); } }
+    if (k === 'gpzvia') { const n = notaDi(v); chiudiRb(); if (n) conUndo(`config/bacheca/viaN/${v}`, n.at, 'Pensiero tolto'); }
+    if (k === 'gadvia') { chiudiRb(); conUndo(`config/ades/viaP/${v}`, true, 'Adesivo tolto'); }
+    if (k === 'gcaos') put('config/bacheca/caos', Number(v));
+    if (k === 'gba') put(`config/bacheca/${v}`, v === 'soloG' ? (cfgBa().soloG ? null : true) : cfgBa()[v] === false ? null : false);
+    if (k === 'gad') put(`config/ades/${v}`, cfgAd()[v] === false ? null : false);
+    if (k === 'gadmax') put('config/ades/max', Math.max(1, Math.min(20, adMax() + Number(v))));
+    if (k === 'gadno') put(`config/ades/no/${v}`, (cfgAd().no || {})[v] ? null : true);
+    if (k === 'gadfo') chiudiRb(), put(`config/ades/viaF/${v}`, (cfgAd().viaF || {})[v] ? null : true, (cfgAd().viaF || {})[v] ? 'Rimesso' : 'Tolto a tutti');
+    if (k === 'gadreset') conUndo(`config/ades/${v}`, null, 'Rimesse quelle di partenza');
+    if (k === 'gadn') { chiudiRb(); const l = (v === 'facce' ? adFacce() : adParole()).filter(x => x !== d.v); if (l.length) conUndo(`config/ades/${v}`, l, 'Tolta'); else toast('Almeno una deve restare', 'info', 'info'); }
+    if (k === 'gfaccia') {
+      apriRb(b, 'Cambia faccina', `<div class="rb-g">${EMO_ALL.filter(e => !quick().includes(e)).slice(0, 14).map(e => `<button class="rb-e" data-gfacmetti="${v}" data-e="${e}" type="button">${e}</button>`).join('')}</div><form class="ad-f" data-form="gfacce" data-i="${v}"><input name="e" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="Oppure scrivila" aria-label="Faccina"><button type="submit" aria-label="Metti">${icon('check')}</button></form>`, 180);
+    }
+    return true;
+  }
+  function gFaccia(i, e) {
+    e = firstEmoji(e); chiudiRb();
+    if (!e) return toast('Scrivi una faccina', 'info', 'info');
+    if (quick().includes(e)) return toast('C\'è già', 'info', 'info');
+    setPath('config/bacheca/facce', quick().map((x, k) => k === Number(i) ? e : x)).then(render).catch(() => {});
+  }
+  function gestForm(f) {
+    if (!isManager(me())) return;
+    if (!ready || lim) return waitToast();
+    const t = f.dataset.form;
+    if (t === 'gfacce') return gFaccia(f.dataset.i, f.e.value);
+    if (t === 'gadn') {
+      const k = f.dataset.k, v = k === 'facce' ? firstEmoji(f.v.value.trim()) : f.v.value.trim().replace(/\s+/g, ' ').slice(0, 16), l = k === 'facce' ? adFacce() : adParole();
+      if (!v) return toast(k === 'facce' ? 'Scrivi una faccina' : 'Scrivi una parola', 'info', 'info');
+      if (l.includes(v)) return toast('C\'è già', 'info', 'info');
+      f.v.value = '';
+      return setPath(`config/ades/${k}`, [v, ...l].slice(0, 30)).then(() => { render(); toast('Aggiunta per tutti', 'check'); }).catch(() => {});
+    }
+    const o = riqDaForm(f), id = /^new-/.test(f.dataset.id) ? uid() : f.dataset.id;
+    if (!o.titolo) return f.titolo.focus();
+    if ((o.tipo === 'conto' && !o.to) || (o.tipo === 'passati' && (!o.da || o.da > ymdOf(new Date())))) return toast('Controlla il giorno', 'alert', 'err');
+    closeSheet();
+    setPath(riqPath(id), o).then(() => { render(); toast(o.on ? 'Lo vedono tutti in Oggi' : 'Salvato', 'check'); }).catch(() => {});
   }
   function openKindSheet(k) {
     const v = k === 'new' ? { label: '', icon: 'piatti', help: '', col: 'green', days: [] } : gDraft.kinds[k];
@@ -3520,6 +3999,31 @@
         ${k === 'new' ? '' : `<button class="btn-text g-kdel" data-gkdel="${k}" type="button">${icon('trash')}Togli questo tipo</button>`}
       </form>`);
   }
+  function openPremioSheet(id) {
+    const x = id === 'new' ? { n: '', ic: 'corona', dato: 'turni', verso: 'piu' } : premi().find(y => y.id === id), dati = premiDati();
+    if (!x || !isManager(me())) return;
+    openSheet(`${foglio('premio', id === 'new' ? 'Nuovo premio' : 'Cambia premio')}
+      <form class="sheet-form" data-form="gpremio" data-id="${id}">
+        <label class="field"><span>Come si chiama</span><input class="input" name="n" maxlength="28" required value="${esc(x.n)}" placeholder="Es. Principe del divano" autocomplete="off"></label>
+        <p class="g-lbl">Lo vince chi ne ha</p>
+        <div class="pr-v">${[['piu', 'di più'], ['meno', 'di meno']].map(([k, t]) => `<label><input type="radio" name="verso" value="${k}" ${(x.verso || 'piu') === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <label class="field"><span>Cosa si conta</span><select class="input" name="dato">${Object.entries(dati).map(([k, d]) => `<option value="${esc(k)}" ${k === x.dato ? 'selected' : ''}>${esc(d[0])}</option>`).join('')}</select></label>
+        <p class="pr-ora" id="prOra" role="status"></p>
+        <p class="g-lbl">Disegno</p>
+        <div class="g-icons">${PREMI_IC.map(ic => `<label class="g-ic"><input type="radio" name="ic" value="${ic}" ${ic === x.ic ? 'checked' : ''}><span>${icon(ic)}</span></label>`).join('')}</div>
+        <button class="btn btn-block" type="submit">${icon('check')}${id === 'new' ? 'Aggiungi' : 'Salva'}</button>
+        ${id === 'new' ? '' : PREMI_BASE[id] ? `<button class="btn-text g-kdel" data-gpremiooff="${id}" type="button">${icon(x.off ? 'check' : 'x')}${x.off ? 'Riaccendi questo premio' : 'Spegni questo premio'}</button>` : `<button class="btn-text g-kdel" data-gpremiodel="${id}" type="button">${icon('trash')}Togli questo premio</button>`}
+      </form>`);
+    premioOra();
+  }
+  // mentre scegli si vede subito chi lo vincerebbe
+  function premioOra() {
+    const f = $('#sheet [data-form="gpremio"]');
+    if (!f) return;
+    const w = premioChi({ dato: f.dato.value, verso: f.verso.value }, keyOf(todayUtc()).slice(0, 7));
+    $('#prOra').innerHTML = w ? `Oggi lo vincerebbe <b>${w.chi.map(p => p === me() ? 'tu' : esc(nick(p))).join(' e ')}</b>, ${w.v}`.replace('vincerebbe <b>tu</b>', 'vinceresti <b>tu</b>') : 'Per ora sono tutti pari, non lo vince nessuno';
+  }
+  document.addEventListener('change', e => { if (e.target.closest?.('[data-form="gpremio"]')) premioOra(); });
   // ---------- coinquilini ----------
   const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
   // la prima volta si scrivono nel database anche le 4 persone di partenza
@@ -3553,7 +4057,8 @@
         : `<p class="g-hint">Accede come <b>${esc(v.login || id)}</b>. Il nome utente non si cambia.</p>`}
         <p class="g-lbl">Colore</p>
         <div class="g-cols">${Object.entries(PCOLS).map(([c, [hex]]) => `<label class="g-col"><input type="radio" name="col" value="${c}" ${c === v.col ? 'checked' : ''}><span style="background:${hex}"></span></label>`).join('')}</div>
-        <label class="g-switch"><input type="checkbox" name="mgr" ${!isNew && isManager(id) ? 'checked' : ''} ${soleMgr ? 'disabled' : ''}><span></span><b>Gestore</b><small>${soleMgr ? 'è l\'unico gestore: non si può togliere' : 'può cambiare persone e turni'}</small></label>
+        <label class="g-switch"><input type="checkbox" name="mgr" ${!isNew && isManager(id) ? 'checked' : ''} ${soleMgr ? 'disabled' : ''}><span></span><b>Gestore</b><small>${soleMgr ? 'è l\'unico gestore: non si può togliere' : 'può cambiare tutto quello che c\'è in Gestione'}</small></label>
+        ${isNew || !adAccesi() ? '' : `<label class="g-switch"><input type="checkbox" name="ades" ${(cfgAd().no || {})[id] ? '' : 'checked'}><span></span><b>Adesivi</b><small>li può attaccare in Bacheca</small></label>`}
         <p class="login-err" id="gpErr" role="alert"></p>
         <button class="btn btn-block" type="submit">${icon('check')}${isNew ? 'Aggiungi alla casa' : 'Salva'}</button>
         ${isNew || id === me() ? '' : `<button class="gp-reset" data-gpreset="${id}" type="button">${icon('lock')}Ha dimenticato la password</button><button class="btn-text g-kdel" data-gpdel="${id}" type="button">${icon('trash')}Togli dalla casa</button>`}
@@ -3618,6 +4123,7 @@
         gDraft.grid = genGrid(gDraft); gDraft.dirty = true; render();
       } else {
         const v = PEOPLE[id0];
+        if (f.ades && f.ades.checked === !!(cfgAd().no || {})[id0]) await setPath(`config/ades/no/${id0}`, f.ades.checked ? null : true, false, true);
         await setPath(`config/people/${id0}`, { ...Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'off')), nick: nick0, ini: nick0.charAt(0).toUpperCase(), col, ...(real ? { real } : { real: null }) });
         const soleMgr = isManager(id0) && IDS.filter(isManager).length === 1;
         if (!soleMgr) await setPath(`config/managers/${id0}`, mgr ? true : null);
@@ -4144,7 +4650,7 @@
       const mia = ultimaMia && document.getElementById('post-' + ultimaMia);
       if (mia) { mia.classList.add('arriva'); window.scrollTo({ top: 0 }); ultimaMia = ''; }
     }
-    aggiornaAperto();
+    aggiornaAperto(); adNuovi(); contiDelMese();
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${CSS.escape(poppedReact[1])}"]`)?.classList.add('pop'); document.querySelector(`[data-whoreact="${poppedReact[0]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
     navBolla(screen === 'chat' ? 'bacheca' : screen);
@@ -4185,6 +4691,472 @@
       ], { duration: 900 + Math.random() * 700, delay: Math.random() * 120, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }).onfinish = () => s.remove();
     }
   }
+  // ---------- Adesivi: si prendono dal vassoio in basso e si trascinano su un post, in un gesto solo ----------
+  let ad = null; // il vassoio aperto: { id, px, py, box, togli, scrivi }: id è il post da cui l'hai aperto
+  const postVivi = () => [...document.querySelectorAll('.muro .sp:not(.sp-fin)')];
+  const adMiei = id => adDi({ ...state.posts[id], id }).filter(a => a.u === me());
+  const adPieno = id => adMiei(id).length >= adMax() && !toast(adMax() === 1 ? 'Ne puoi mettere uno solo per post' : `Su questo post ne hai già messi ${adMax()}`, 'adesivo', 'info');
+  const LS_PAROLE = 'casaDemk.parole';
+  const paroleMie = () => { try { const l = JSON.parse(localStorage.getItem(LS_PAROLE) || '[]'); return Array.isArray(l) ? l.filter(t => typeof t === 'string' && t).slice(0, 8) : []; } catch (e) { return []; } };
+  // quelli fatti con le foto: prefs/{persona}/ades/{foto} = quando. Li usano tutti
+  const adFatti = tutti => IDS.flatMap(u => Object.entries(((state.prefs || {})[u] || {}).ades || {}).map(([f, at]) => ({ f, u, at: Number(at) || 0 }))).filter(x => tutti || !(cfgAd().viaF || {})[x.f]).sort((a, z) => z.at - a.at);
+  // l'immagine sta in foto/{id}: a sinistra i colori, a destra il ritaglio in bianco e nero (il database accetta solo jpeg, che non ha il trasparente)
+  const adFoto = {};
+  const adImg = f => `<img data-adf="${esc(f)}" alt="" draggable="false" ${typeof adFoto[f] === 'string' && adFoto[f] ? `src="${adFoto[f]}"` : ''}>`;
+  const caricaImg = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = src; });
+  const tela = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+  async function adComponi(data) {
+    const i = await caricaImg(data), w = i.naturalWidth / 2, h = i.naturalHeight, c = tela(w, h), m = tela(w, h), g = c.getContext('2d'), n = m.getContext('2d');
+    g.drawImage(i, 0, 0); n.drawImage(i, -w, 0);
+    const a = g.getImageData(0, 0, c.width, h), b = n.getImageData(0, 0, c.width, h).data;
+    for (let k = 0; k < b.length; k += 4) a.data[k + 3] = Math.max(0, Math.min(255, (b[k] - 20) * 1.19));
+    g.putImageData(a, 0, 0);
+    return URL.createObjectURL(await new Promise(ok => c.toBlob(ok, 'image/png')));
+  }
+  const adDoppia = c => { // il contrario: da ritaglio trasparente a jpeg doppio
+    const o = tela(c.width * 2, c.height), g = o.getContext('2d'), m = tela(c.width, c.height), n = m.getContext('2d');
+    n.drawImage(c, 0, 0); n.globalCompositeOperation = 'source-in'; n.fillStyle = '#fff'; n.fillRect(0, 0, m.width, m.height);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.fillRect(c.width, 0, c.width, c.height);
+    g.drawImage(c, 0, 0); g.drawImage(m, c.width, 0);
+    return o.toDataURL('image/jpeg', .86);
+  };
+  function adRiempi() {
+    document.querySelectorAll('img[data-adf]:not([src])').forEach(i => {
+      const f = i.dataset.adf;
+      if (adFoto[f] === '') { const x = i.closest('.ad, .ad-cu'); if (x) x.hidden = true; return; }
+      if (adFoto[f]) return;
+      adFoto[f] = (db ? db.ref(`foto/${f}/data`).once('value').then(s => s.val()) : Promise.resolve(((state.foto || {})[f] || {}).data)).then(d => d ? adComponi(d) : '').then(v => {
+        adFoto[f] = v; document.querySelectorAll('img[data-adf]:not([src])').forEach(x => { if (x.dataset.adf === f && v) x.src = v; });
+        if (!v) adRiempi();
+      }).catch(() => { delete adFoto[f]; });
+    });
+  }
+  function adChiudi() {
+    if (!ad) return;
+    const x = ad; ad = null;
+    document.body.classList.remove('ad-su');
+    x.box.inert = true;
+    if (!moto()) return x.box.remove();
+    x.box.animate([{ transform: 'none' }, { transform: 'translateY(110%)' }], { duration: 240, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }).onfinish = () => x.box.remove();
+  }
+  function adPannello() {
+    const era = ['lc', 'lw', 'le'].map(k => ad.box.querySelector('.ad-' + k)?.scrollLeft || 0), fatti = adFatti(), mie = fatti.filter(x => x.u === me()), pm = paroleMie();
+    if (!mie.length) ad.togli = false;
+    const parola = t => `<button class="ad ${adTipo(t)}" data-adt="${esc(t)}" type="button">${esc(t)}</button>`;
+    ad.box.innerHTML = `<div class="ad-h"><b id="adT">${ad.togli ? 'Quale togli?' : 'Trascinalo su un post'}</b>${mie.length ? `<button class="ad-mod" data-adtogli="1" type="button">${ad.togli ? 'Fatto' : 'Togli'}</button>` : ''}<button class="x-btn" data-adno="1" type="button" aria-label="Chiudi">${icon('x')}</button></div>
+      <div class="ad-l ad-lc" ${!fatti.length && cfgAd().foto === false ? 'hidden' : ''}>${cfgAd().foto === false ? '' : `<button class="ad-crea" data-adcrea="1" type="button">${icon('forbici')}<b>Crea</b></button>`}${fatti.map(x => `<button class="ad-cu ${adTipo('', x.f).replace('ad-img', '')} ${ad.togli ? x.u === me() ? 'via' : 'no' : ''}" data-adfo="${esc(x.f)}" ${ad.togli && x.u !== me() ? 'disabled' : ''} type="button" aria-label="${ad.togli ? 'Togli l\'adesivo' : 'Adesivo'} di ${x.u === me() ? 'te' : esc(nick(x.u))}">${adImg(x.f)}${ad.togli && x.u === me() ? `<span>${icon('x')}</span>` : ''}</button>`).join('') || '<p>Fanne uno tuo da una foto: lo usano tutti.</p>'}</div>
+      ${ad.scrivi ? `<form class="ad-f" data-form="adesivo"><input name="t" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="La tua scritta" aria-label="La tua scritta"><button type="submit" aria-label="Fatto">${icon('check')}</button></form>` : `<div class="ad-l ad-lw"><button class="ad-scr" data-adscrivi="1" type="button">${icon('matita')}Scrivi</button>${[...pm, ...adParole().filter(t => !pm.includes(t))].map(parola).join('')}</div>`}
+      <div class="ad-l ad-le">${adFacce().map(t => `<button data-adt="${t}" type="button" aria-label="${t}">${t}</button>`).join('')}</div>`;
+    ['lc', 'lw', 'le'].forEach((k, i) => { const x = ad.box.querySelector('.ad-' + k); if (x) x.scrollLeft = era[i]; });
+    adRiempi();
+  }
+  function adApri(id, px, py) {
+    if (!ready || lim) return waitToast();
+    if (!adPosso()) return toast(adAccesi() ? 'Il gestore ti ha tolto gli adesivi' : 'Gli adesivi sono spenti', 'adesivo', 'info');
+    chiudiRb(); if (aperto) chiudiAperto(true); adChiudi();
+    const box = document.createElement('section');
+    box.className = 'ad-box'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', 'adT');
+    box.addEventListener('touchmove', e => { if (presa && presa.el && e.cancelable) e.preventDefault(); }, { passive: false });
+    document.body.append(box);
+    ad = { id: id || '', px, py, box };
+    document.body.classList.add('ad-su');
+    localStorage.setItem('casaDemk.adesivi', '1');
+    adPannello();
+    const el = id && document.getElementById('post-' + id);
+    if (el) { const giu = (py ?? el.getBoundingClientRect().top + 90) - (window.innerHeight - box.offsetHeight - 70); if (giu > 0) window.scrollBy({ top: giu, behavior: calm() ? 'auto' : 'smooth' }); }
+    if (moto()) {
+      box.animate([{ transform: 'translateY(110%)' }, { transform: 'none' }], { duration: 380, easing: MOTO });
+      box.querySelectorAll('.ad-l').forEach(l => [...l.children].slice(0, 9).forEach((x, i) => x.animate([{ opacity: 0, transform: 'translateY(26px) rotate(14deg) scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 90 + i * 28, easing: 'cubic-bezier(.3, 1.4, .5, 1)', fill: 'backwards' })));
+    }
+    box.querySelector('.x-btn')?.focus({ preventScroll: true });
+  }
+  const timbro = (el, dopo = 0) => el.animate([{ opacity: 0, transform: 'translate(-50%, -50%) rotate(calc(var(--r) - 18deg)) scale(2.4)' }, { opacity: 1, transform: 'translate(-50%, -50%) rotate(var(--r)) scale(.86)', offset: .6 }, { opacity: 1, transform: 'translate(-50%, -50%) rotate(var(--r)) scale(1)' }], { duration: 380, delay: dopo, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'backwards' });
+  const storto = () => Math.round((Math.random() < .5 ? -1 : 1) * (4 + Math.random() * 13));
+  // l'adesivo in mano: segue il dito e dondola
+  function adMano(a, x, y) {
+    const el = document.createElement('i');
+    el.className = `ad ad-mano ${adTipo(a.t, a.f, a)} ${a.s > 1 ? 'grande' : ''}`;
+    if (a.f) el.innerHTML = adImg(a.f); else el.textContent = a.t;
+    el.style.setProperty('--r', a.r + 'deg'); el.style.left = x + 'px'; el.style.top = y + 'px';
+    document.body.append(el); if (a.f) adRiempi();
+    return el;
+  }
+  // scrive l'adesivo su un post; x e y sono il centro, sullo schermo. da: dov'era prima, se si sposta
+  function adMetti(id, a, x, y, da) {
+    const el = document.getElementById('post-' + id);
+    if (!el) return false;
+    if (!ready || lim) { waitToast(); return false; }
+    const altro = !da || da.id !== id;
+    if (altro && adPieno(id)) return false;
+    const q = el.getBoundingClientRect(), giu = el.querySelector('.sp-a').getBoundingClientRect().top - q.top - 6, k = da ? da.k : uid();
+    const v = { t: a.t, x: Math.round(Math.max(.07, Math.min(.93, (x - q.left) / q.width)) * 1000) / 1000, y: Math.round(Math.max(16, Math.min(giu, y - q.top))), r: a.r, at: Date.now(), ...(a.f ? { f: a.f } : {}), ...(a.s > 1 ? { s: a.s } : {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}) };
+    adVisti.add(k);
+    if (navigator.vibrate && !calm()) navigator.vibrate(18);
+    setPath(`posts/${id}/plus/${me()}/${k}`, v).catch(() => {});
+    if (da && altro) setPath(`posts/${da.id}/plus/${me()}/${da.k}`, null).catch(() => {});
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const n = document.querySelector(`#post-${CSS.escape(id)} [data-ad="${k}"]`);
+      if (n && moto()) n.animate([1.14, .88, 1.04, 1].map(s => ({ transform: `translate(-50%, -50%) rotate(var(--r)) scale(${s})` })), { duration: 340, easing: 'ease-out' });
+    }));
+    return true;
+  }
+  // un tocco senza trascinare: ci vola sopra da solo, sul post che stai guardando
+  function adTocca(a, btn) {
+    const alto = document.querySelector('.top').offsetHeight + 8, basso = ad ? window.innerHeight - ad.box.offsetHeight : window.innerHeight - 90;
+    const visto = p => { const q = p.getBoundingClientRect(); return Math.min(q.bottom, basso) - Math.max(q.top, alto); };
+    let el = ad && ad.id && document.getElementById('post-' + ad.id);
+    if (!el || visto(el) < 50) el = postVivi().sort((p, z) => visto(z) - visto(p))[0];
+    if (!el || visto(el) < 30) return toast('Scorri fino a un post e trascinacelo sopra', 'adesivo', 'info');
+    const id = el.id.slice(5);
+    if (adPieno(id)) return;
+    const q = el.getBoundingClientRect(), giu = el.querySelector('.sp-a').getBoundingClientRect().top - 10, b = btn.getBoundingClientRect();
+    const qui = ad && ad.id === id && ad.px != null, x = qui ? ad.px : q.left + q.width * (.35 + Math.random() * .5), su = Math.max(q.top + 22, alto + 24), y = qui ? ad.py : su + Math.random() * Math.max(0, Math.min(giu, basso - 30) - su);
+    if (ad) ad.px = null;
+    if (!moto()) return adMetti(id, a, x, y);
+    const x0 = b.left + b.width / 2, y0 = b.top + b.height / 2, m = adMano(a, x, y);
+    m.animate([{ transform: `translate(calc(-50% + ${x0 - x}px), calc(-50% + ${y0 - y}px)) rotate(0deg) scale(.8)` }, { transform: `translate(calc(-50% + ${(x0 - x) * .4}px), calc(-50% + ${(y0 - y) * .4 - 50}px)) rotate(${a.r * 3}deg) scale(1.5)`, offset: .5 }, { transform: `translate(-50%, -50%) rotate(${a.r}deg) scale(1)` }], { duration: 430, easing: 'cubic-bezier(.4, 0, .3, 1)' }).onfinish = () => { m.remove(); adMetti(id, a, x, y); };
+  }
+  // ---- prendere e trascinare: dal vassoio, oppure uno mio già attaccato ----
+  let presa = null, adZitto = 0;
+  const cestino = document.createElement('div');
+  cestino.className = 'ad-cest'; cestino.hidden = true; cestino.innerHTML = `${icon('trash')}<span></span>`;
+  document.body.append(cestino);
+  document.addEventListener('pointerdown', e => {
+    if (presa || !e.isPrimary || e.button || !ready || lim) return;
+    const v = !(ad && ad.togli) && e.target.closest?.('.ad-box :is([data-adt], [data-adfo])'), mio = !v && e.target.closest?.('.muro .ad.mio');
+    if (!v && !mio) return;
+    if (e.pointerType === 'mouse') e.preventDefault();
+    const id = mio && mio.closest('.sp').id.slice(5), o = mio && (((state.posts[id] || {}).plus || {})[me()] || {})[mio.dataset.ad];
+    if (mio && !o) return;
+    presa = { src: v || mio, pid: e.pointerId, dito: e.pointerType !== 'mouse', x0: e.clientX, y0: e.clientY, a: mio ? { t: o.t, f: o.f, r: Number(o.r) || 0, s: Number(o.s) || 1, c: o.c, m: o.m } : { t: v.dataset.adt || 'foto', f: v.dataset.adfo, r: storto(), s: 1 }, da: mio ? { id, k: mio.dataset.ad } : null };
+  });
+  // su che post è, o se è sul cestino
+  function adSopra(g) {
+    const cx = g.x + g.dx, cy = g.y + g.dy - g.alza, c = cestino.getBoundingClientRect();
+    g.butta = g.y > c.top - 8 && g.x > c.left - 14 && g.x < c.right + 14;
+    cestino.classList.toggle('su', g.butta);
+    const su = g.butta || g.y >= window.innerHeight - 104 ? null : postVivi().map(p => { const q = p.getBoundingClientRect(); return [p, cx < q.left - 24 || cx > q.right + 24 ? 999 : Math.max(0, q.top - cy, cy - q.bottom)]; }).filter(z => z[1] < 26).sort((p, z) => p[1] - z[1])[0]?.[0] || null;
+    if (su !== g.su) { g.su?.classList.remove('ad-qui'); su?.classList.add('ad-qui'); g.su = su; }
+  }
+  function adInizia(e) {
+    const g = presa, q = g.src.getBoundingClientRect();
+    g.dx = g.da ? q.left + q.width / 2 - g.x0 : 0; g.dy = g.da ? q.top + q.height / 2 - g.y0 : 0;
+    g.x = g.px = e.clientX; g.y = e.clientY; g.alza = 0; g.dond = 0;
+    g.casa = { x: q.left + q.width / 2, y: q.top + q.height / 2 };
+    g.el = adMano(g.a, g.x + g.dx, g.y + g.dy); g.el.classList.add('su');
+    g.src.classList.add('presa');
+    try { g.el.setPointerCapture(e.pointerId); } catch (x) { /* il puntatore può essere già finito */ }
+    document.body.classList.add('ad-porta'); chiudiRb();
+    if (navigator.vibrate && !calm()) navigator.vibrate(10);
+    cestino.lastChild.textContent = g.da ? 'Lascialo qui per staccarlo' : 'Lascialo qui se ci ripensi'; cestino.hidden = false;
+    const giro = () => {
+      if (presa !== g) return;
+      const alto = document.querySelector('.top').offsetHeight, H = window.innerHeight;
+      if (g.dito && !g.da) g.alza += (38 - g.alza) * .18; // un po' sopra il dito, se no non lo vedi
+      const v = g.x - g.px; g.px = g.x; g.dond += (Math.max(-22, Math.min(22, v * 1.6)) - g.dond) * .2;
+      const cx = g.x + g.dx, cy = g.y + g.dy - g.alza;
+      g.el.style.left = cx + 'px'; g.el.style.top = cy + 'px'; g.el.style.setProperty('--r', g.a.r + (calm() ? 0 : g.dond) + 'deg');
+      if (g.y < H - 240) g.libero = true; // partendo dal vassoio la pagina non deve scorrere subito
+      const giu = g.y > H - 210 && g.y < H - 110 && g.libero, passo = cy < alto + 60 ? -Math.min(13, (alto + 60 - cy) / 5) : giu ? Math.min(11, (g.y - H + 210) / 7) : 0;
+      if (passo) window.scrollBy(0, passo);
+      adSopra(g);
+      requestAnimationFrame(giro);
+    };
+    giro();
+  }
+  document.addEventListener('pointermove', e => {
+    const g = presa;
+    if (!g || e.pointerId !== g.pid) return;
+    if (g.el) { g.x = e.clientX; g.y = e.clientY; return; }
+    const dx = Math.abs(e.clientX - g.x0), dy = Math.abs(e.clientY - g.y0);
+    if (Math.hypot(dx, dy) < 7) return;
+    if (g.dito && !g.da && dx > dy) { presa = null; return; } // di lato col dito si scorre la riga
+    adInizia(e);
+  }, { passive: true });
+  function adLascia(e, no) {
+    const g = presa;
+    if (!g || e.pointerId !== g.pid) return;
+    presa = null;
+    if (!g.el) return;
+    adZitto = Date.now() + 300;
+    if (!no) { g.x = e.clientX; g.y = e.clientY; adSopra(g); } // conta il punto dove lo lasci, anche se il movimento è velocissimo
+    document.body.classList.remove('ad-porta'); cestino.hidden = true; cestino.classList.remove('su');
+    g.su?.classList.remove('ad-qui');
+    const x = g.x + g.dx, y = g.y + g.dy - g.alza;
+    g.el.style.left = x + 'px'; g.el.style.top = y + 'px';
+    const torna = () => document.querySelectorAll('.ad.presa, .ad-box .presa').forEach(z => z.classList.remove('presa'));
+    const fine = (k, ms) => { const m = g.el; if (!moto()) { m.remove(); return torna(); } m.animate(k, { duration: ms, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' }).onfinish = () => { m.remove(); torna(); }; };
+    if (!no && g.butta) {
+      if (g.da) adStacca(g.da.id, g.da.k);
+      return fine([{ transform: 'translate(-50%, -50%) rotate(var(--r))', opacity: 1 }, { transform: 'translate(-50%, 20px) rotate(60deg) scale(.1)', opacity: 0 }], 260);
+    }
+    if (!no && g.su && adMetti(g.su.id.slice(5), g.a, x, y, g.da)) { torna(); return requestAnimationFrame(() => g.el.remove()); }
+    fine([{ transform: 'translate(-50%, -50%) rotate(var(--r))' }, { transform: `translate(calc(-50% + ${g.casa.x - x}px), calc(-50% + ${g.casa.y - y}px)) rotate(var(--r)) scale(${g.da ? 1 : .7})` }], 280);
+  }
+  document.addEventListener('pointerup', e => adLascia(e));
+  document.addEventListener('pointercancel', e => adLascia(e, true));
+  document.addEventListener('dragstart', e => { if (e.target.closest?.('.ad, .ad-box')) e.preventDefault(); });
+  // gli adesivi nuovi arrivano come un timbro
+  const adVisti = new Set();
+  function adNuovi() {
+    let i = 0;
+    document.querySelectorAll('.muro .ad').forEach(x => {
+      if (presa && presa.el && presa.da && presa.da.k === x.dataset.ad) x.classList.add('presa');
+      if (adVisti.has(x.dataset.ad)) return;
+      adVisti.add(x.dataset.ad);
+      if (moto() && x.dataset.u !== me() && Number(x.dataset.at) > seenMark && i < 10) timbro(x, 420 + i++ * 130);
+    });
+    if (ad && screen !== 'bacheca') adChiudi();
+    riqFesta();
+  }
+  // tenere premuto un post: mezzo secondo fermi e si apre il vassoio. Il tocco che ne resta non deve aprire la foto o votare
+  let premuto = 0, premAt = null, zittoFino = 0;
+  const lascia = () => { clearTimeout(premuto); premuto = 0; document.querySelector('.sp-card.tieni')?.classList.remove('tieni'); };
+  document.addEventListener('pointerdown', e => {
+    lascia();
+    const c = !ad && !presa && adPosso() && e.isPrimary && !e.button && e.target.closest?.('.bacheca .sp:not(.sp-fin) .sp-card');
+    if (!c || e.target.closest('a, textarea, .sp-a, .cp, .sp-i')) return;
+    premAt = [e.clientX, e.clientY];
+    c.classList.add('tieni');
+    premuto = setTimeout(() => { lascia(); zittoFino = Date.now() + 900; if (navigator.vibrate && !calm()) navigator.vibrate(12); adApri(c.parentElement.id.slice(5), premAt[0], premAt[1]); }, 460);
+  });
+  document.addEventListener('pointermove', e => { if (premuto && Math.hypot(e.clientX - premAt[0], e.clientY - premAt[1]) > 9) lascia(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, () => { if (premuto) lascia(); else if (zittoFino) zittoFino = Date.now() + 350; }));
+  document.addEventListener('contextmenu', e => { if ((premuto || presa || Date.now() < zittoFino || ad) && e.target.closest('.bacheca .sp, .ad-box')) e.preventDefault(); });
+  // le due file di scelte, uguali per chi attacca e per il gestore
+  const adScelte = (o, attr) => `<div class="ad-cc" role="group" aria-label="Colore">${AD_COL.map((n, i) => `<button class="ad-${i} ${o.c != null && Number(o.c) === i ? 'on' : ''}" ${attr('c')} data-v="${i}" type="button" aria-label="${n}" aria-pressed="${o.c != null && Number(o.c) === i}"></button>`).join('')}</div>
+    <div class="ad-ee" role="group" aria-label="Effetto">${adEff().map(([k, n]) => `<button class="${(o.m || '') === k ? 'on' : ''}" ${attr('m')} data-v="${k}" type="button" aria-pressed="${(o.m || '') === k}">${n}</button>`).join('')}</div>`;
+  const adScelto = a => { const o = adStile(a); return o.c == null && !a.f && firstEmoji(a.t) !== a.t ? { ...o, c: adBase(a.t) } : o; };
+  const adSegna = b => b.parentElement.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+  const rbAdesivo = (a, id) => {
+    const u = a.dataset.u, k = a.dataset.ad, mio = u === me(), o = mio && (((state.posts[id] || {}).plus || {})[u] || {})[k];
+    apriRb(a, 'Adesivo', `${o ? '' : `<div class="ad-chi">${av(u)}<b>${mio ? 'L\'hai messo tu' : esc(nick(u))}</b></div>`}${o ? `${adScelte(adScelto(o), w => `data-adst="${w}" data-k="${k}" data-id="${id}"`)}<div class="ad-az"><button data-adgira="${k}" data-id="${id}" type="button">${icon('swap')}Gira</button><button data-adgrande="${k}" data-id="${id}" type="button">${icon('plus')}<span>${o.s > 1 ? 'Piccolo' : 'Grande'}</span></button><button data-adsu="${k}" data-id="${id}" type="button">${icon('trash')}Stacca</button></div>` : isManager(me()) ? `<div class="ad-az"><button data-gadvia="${k}" type="button">${icon('trash')}Toglilo</button></div>` : ''}`, o ? 230 : isManager(me()) ? 130 : 70);
+  };
+  // il gestore: com'è di partenza una parola, una faccina o una foto della casa
+  function rbStile(btn) {
+    const t = btn.dataset.gadst, k = btn.dataset.k, f = k === 'foto' ? t : '', via = (cfgAd().viaF || {})[f];
+    apriRb(btn, `Adesivo ${f ? '' : t}`, `${adScelte(adScelto({ t, f }), w => `data-gadcol="${w}" data-t="${esc(t)}" data-f="${esc(f)}"`)}<div class="ad-az">${f ? `<button data-gadfo="${esc(f)}" type="button">${icon(via ? 'check' : 'eyeoff')}${via ? 'Rimettilo' : 'Toglilo a tutti'}</button>` : `<button data-gadn="${k}" data-v="${esc(t)}" type="button">${icon('trash')}Togli dalla casa</button>`}</div>`, 230);
+  }
+  document.addEventListener('click', e => {
+    if (Date.now() < adZitto) { adZitto = 0; e.preventDefault(); e.stopPropagation(); return; } // il tocco che resta dopo aver trascinato
+    if (Date.now() < zittoFino) { zittoFino = 0; if (e.target.closest('.sp')) { e.preventDefault(); e.stopPropagation(); return; } }
+    if (rb && rb.el.contains(e.target)) return;
+    // toccando un adesivo si vede chi l'ha messo, e i miei si girano, si ingrandiscono o si staccano
+    const sp = e.detail && e.target.closest(':is(.muro, #aperto) :is(.sp-card, .ads)')?.closest('.sp');
+    const a = sp && (!e.target.closest('button, a, textarea') || e.target.closest('.photo')) && [...sp.querySelectorAll('.ad')].reverse().find(x => { const q = x.getBoundingClientRect(); return e.clientX > q.left && e.clientX < q.right && e.clientY > q.top && e.clientY < q.bottom; });
+    if (a) { e.preventDefault(); e.stopPropagation(); return rbAdesivo(a, sp.id.slice(5) || aperto); }
+    if (ad && !e.target.closest('.ad-box, #toast, #sheet')) { e.preventDefault(); e.stopPropagation(); adChiudi(); }
+  }, true);
+  document.addEventListener('keydown', e => { if (ad && !rb && e.key === 'Escape') { e.stopPropagation(); adChiudi(); } }, true);
+  function adStacca(id, k) {
+    const path = `posts/${id}/plus/${me()}/${k}`, old = copyOf((((state.posts[id] || {}).plus || {})[me()] || {})[k] || null);
+    chiudiRb();
+    if (old) setPath(path, null).then(() => toast('Staccato', 'check', 'ok', putBack(path, old))).catch(() => {});
+  }
+  function adCambia(id, k, cosa, btn) {
+    const o = (((state.posts[id] || {}).plus || {})[me()] || {})[k], path = `posts/${id}/plus/${me()}/${k}/`;
+    if (!o) return chiudiRb();
+    if (cosa === 'gira') { const r = (Number(o.r) || 0) + 13; return setPath(path + 'r', r > 40 ? -38 : r).catch(() => {}); }
+    if (cosa === 'c' || cosa === 'm') { adSegna(btn); return setPath(path + cosa, cosa === 'c' ? Number(btn.dataset.v) : btn.dataset.v).catch(() => {}); }
+    const s = o.s > 1 ? 1 : 1.6;
+    btn.querySelector('span').textContent = s > 1 ? 'Piccolo' : 'Grande';
+    setPath(path + 's', s).catch(() => {});
+  }
+  function adParola(t) {
+    t = String(t || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!ad) return;
+    ad.scrivi = false;
+    if (t) localStorage.setItem(LS_PAROLE, JSON.stringify([t, ...paroleMie().filter(x => x !== t)].slice(0, 8)));
+    adPannello(); document.activeElement?.blur?.();
+    const b = t && ad.box.querySelector('.ad-lw [data-adt]');
+    if (b) { ad.box.querySelector('.ad-lw').scrollLeft = 0; if (moto()) b.animate([{ transform: 'scale(0) rotate(-30deg)' }, { transform: 'scale(1.2) rotate(6deg)', offset: .6 }, { transform: 'none' }], { duration: 460, easing: 'ease-out' }); }
+  }
+  function adElimina(f) {
+    const path = `prefs/${me()}/ades/${f}`, at = ((((state.prefs || {})[me()] || {}).ades) || {})[f];
+    if (!at) return;
+    setPath(path, null).then(() => {
+      if (ad) adPannello();
+      const t = setTimeout(() => { // l'immagine si cancella solo se non è attaccata da nessuna parte
+        if (adFatti().some(x => x.f === f) || Object.entries(state.posts || {}).some(([id, p]) => adDi({ ...p, id }).some(a => a.f === f))) return;
+        setPath(`foto/${f}`, null, true, true).catch(() => {});
+      }, 6000);
+      toast('Adesivo tolto', 'check', 'ok', () => { clearTimeout(t); setPath(path, at).then(() => { if (ad) adPannello(); }).catch(() => {}); });
+    }).catch(() => {});
+  }
+  // ---------- Fare un adesivo: scegli la foto, ci giri intorno col dito, fatto ----------
+  let tg = null; // { c: la foto, modo, da, pts, cut, t }
+  const TG_MODI = { dito: ['matita', 'Col dito'], tondo: ['tondo', 'Tondo'], cuore: ['cuore', 'Cuore'], tutta: ['camera', 'Tutta'] };
+  const tgIn = document.createElement('input');
+  tgIn.type = 'file'; tgIn.accept = 'image/*'; tgIn.hidden = true;
+  document.body.append(tgIn);
+  tgIn.addEventListener('change', () => { const f = tgIn.files && tgIn.files[0]; tgIn.value = ''; if (f) tgFoto(f); });
+  const daDito = () => matchMedia('(pointer: coarse)').matches;
+  function tgApri() {
+    if (!ready || lim) return waitToast();
+    if (adFatti().filter(x => x.u === me()).length >= AD_FATTI) return toast(`Ne hai già ${AD_FATTI}: togline uno e poi lo fai`, 'adesivo', 'info');
+    tg = null; adChiudi(); $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('adesivo', 'Fai un adesivo')}<div class="sheet-form tg">
+      <button class="mk-go" data-tgfoto="1" type="button">${icon('camera')}<span>Scegli una foto</span></button>
+      ${navigator.clipboard && navigator.clipboard.read ? `<button class="lv-step mk-bar mk-scrivi" data-tgincolla="1" type="button"><span>Hai copiato un'immagine?</span><i class="lv-go">${icon('incolla')}Incolla</i></button>` : ''}
+      <p class="tg-nota">${daDito() ? '<b>Su iPhone si ritaglia da solo.</b> In Foto tieni premuto sulla persona, tocca Copia, poi torna qui e tocca Incolla.' : 'Puoi anche trascinare un\'immagine dal computer dentro la Bacheca.'}</p>
+    </div>`);
+  }
+  async function tgFoto(file) {
+    if (!ready || lim) return waitToast();
+    if (!adPosso() || cfgAd().foto === false) return toast('Gli adesivi con le foto sono spenti', 'adesivo', 'info');
+    let c;
+    const url = URL.createObjectURL(file);
+    try { const i = await caricaImg(url), k = Math.min(1, 1000 / Math.max(i.naturalWidth, i.naturalHeight)); c = tela(i.naturalWidth * k, i.naturalHeight * k); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); }
+    catch (e) { return toast('Questa immagine non riesco ad aprirla', 'alert', 'err'); }
+    finally { URL.revokeObjectURL(url); }
+    adChiudi();
+    tg = { c, modo: 'dito', pts: [], cut: null, t: '' };
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let vuoti = 0;
+    for (let k = 3; k < d.length; k += 4 * 37) if (d[k] < 20) vuoti++;
+    if (vuoti > d.length / (4 * 37) * .04) { tg.cut = tgStringi(c); tg.gia = true; } // è già ritagliata
+    tgFoglio();
+  }
+  async function tgIncolla() {
+    try {
+      for (const x of await navigator.clipboard.read()) { const t = x.types.find(y => y.startsWith('image/')); if (t) return tgFoto(await x.getType(t)); }
+      toast('Non hai copiato nessuna immagine', 'info', 'info');
+    } catch (e) { toast('Non riesco a incollare: prova a scegliere la foto', 'alert', 'err'); }
+  }
+  // via i bordi vuoti
+  function tgStringi(c) {
+    const w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (d[(y * w + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 <= x0 || y1 <= y0) return c;
+    const o = tela(x1 - x0 + 2, y1 - y0 + 2); o.getContext('2d').drawImage(c, -x0, -y0);
+    return o;
+  }
+  function tgFoglio() {
+    const fatto = !!tg.cut;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('adesivo', fatto ? 'Eccolo!' : 'Ritaglialo')}<form class="sheet-form tg" data-form="tgsalva">
+      <div class="tg-s ${fatto ? 'is-fatto' : ''}"><canvas id="tgC" aria-label="${fatto ? 'Il tuo adesivo' : 'La foto da ritagliare'}"></canvas></div>
+      ${fatto ? `<input class="mk-in is-box" name="t" maxlength="14" autocomplete="off" enterkeyhint="done" placeholder="Aggiungi una scritta, se vuoi" aria-label="Scritta sull'adesivo" value="${esc(tg.t)}">
+      <div class="tg-b"><button data-tgrifai="1" type="button">${icon('left')}Rifallo</button><button class="mk-go" type="submit">${icon('check')}<span>Salvalo</span></button></div>`
+      : `<p class="tg-nota" id="tgN">${tgDice()}</p><div class="tg-m" role="group" aria-label="Forma">${Object.entries(TG_MODI).map(([k, [ic, n]]) => `<button class="${tg.modo === k ? 'on' : ''}" data-tgmodo="${k}" aria-pressed="${tg.modo === k}" type="button">${icon(ic)}${n}</button>`).join('')}</div>`}
+    </form>`);
+    if (fatto) { const f = $('#sheet [data-form="tgsalva"]'); f.t.value = tg.t; tgMostra(); if (moto()) $('#tgC').animate([{ transform: 'scale(.4) rotate(-25deg)', opacity: 0 }, { transform: 'scale(1.12) rotate(6deg)', opacity: 1, offset: .55 }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.3, 0, .3, 1)' }); }
+    else { const c = $('#tgC'); c.width = tg.c.width; c.height = tg.c.height; tgDisegna(); tgAscolta(c); }
+  }
+  const tgDice = () => tg.modo === 'dito' ? `Gira ${daDito() ? 'col dito' : 'col mouse'} intorno a quello che vuoi tenere.` : 'Parti dal centro e trascina verso fuori.';
+  function tgForma() {
+    const p = new Path2D(), l = tg.pts;
+    if (tg.modo === 'dito') {
+      if (l.length < 3) return p;
+      p.moveTo((l[0][0] + l[l.length - 1][0]) / 2, (l[0][1] + l[l.length - 1][1]) / 2);
+      l.forEach((a, i) => { const b = l[(i + 1) % l.length]; p.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); });
+    } else if (tg.modo === 'tutta') p.roundRect ? p.roundRect(0, 0, tg.c.width, tg.c.height, Math.min(tg.c.width, tg.c.height) * .09) : p.rect(0, 0, tg.c.width, tg.c.height);
+    else if (l.length > 1) {
+      const [x, y] = l[0], r = Math.hypot(l[l.length - 1][0] - x, l[l.length - 1][1] - y);
+      if (tg.modo === 'tondo') p.arc(x, y, r, 0, 7);
+      else { p.moveTo(x, y + r); p.bezierCurveTo(x - r * 1.9, y - r * .2, x - r * .95, y - r * 1.45, x, y - r * .5); p.bezierCurveTo(x + r * .95, y - r * 1.45, x + r * 1.9, y - r * .2, x, y + r); }
+    }
+    p.closePath();
+    return p;
+  }
+  function tgDisegna() {
+    const c = $('#tgC'); if (!c || !tg || tg.cut) return;
+    const g = c.getContext('2d'), w = c.width, h = c.height;
+    g.clearRect(0, 0, w, h); g.drawImage(tg.c, 0, 0);
+    if (tg.pts.length < 2) return;
+    const p = tgForma(), fuori = new Path2D(); fuori.rect(0, 0, w, h); fuori.addPath(p);
+    g.fillStyle = 'rgba(10, 16, 34, .55)'; g.fill(fuori, 'evenodd');
+    const s = Math.max(w, h) / 1000;
+    g.lineJoin = g.lineCap = 'round'; g.lineWidth = 13 * s; g.strokeStyle = 'rgba(10, 16, 34, .45)'; g.stroke(p);
+    g.lineWidth = 8 * s; g.strokeStyle = '#fff'; g.setLineDash([24 * s, 18 * s]); g.stroke(p); g.setLineDash([]);
+  }
+  function tgAscolta(c) {
+    let giu = null;
+    const punto = e => { const q = c.getBoundingClientRect(); return [(e.clientX - q.left) / q.width * c.width, (e.clientY - q.top) / q.height * c.height]; };
+    c.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+    c.addEventListener('pointerdown', e => { if (!e.isPrimary || e.button || tg.cut) return; e.preventDefault(); giu = e.pointerId; try { c.setPointerCapture(giu); } catch (x) { /* */ } tg.pts = [punto(e)]; });
+    c.addEventListener('pointermove', e => {
+      if (e.pointerId !== giu) return;
+      (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]).forEach(x => { const p = punto(x), u = tg.pts[tg.pts.length - 1]; if (Math.hypot(p[0] - u[0], p[1] - u[1]) > 5) tg.pts.push(p); });
+      tgDisegna();
+    });
+    c.addEventListener('pointerup', e => { if (e.pointerId === giu) { giu = null; tgTaglia(); } });
+    c.addEventListener('pointercancel', () => { giu = null; tg.pts = []; tgDisegna(); });
+  }
+  function tgTaglia() {
+    const { c } = tg, tutta = tg.modo === 'tutta', xs = tg.pts.map(p => p[0]), ys = tg.pts.map(p => p[1]), l = Math.min(c.width, c.height);
+    const largo = tg.modo === 'dito' ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : Math.hypot(xs[xs.length - 1] - xs[0], ys[ys.length - 1] - ys[0]) * 2;
+    if (!tutta && (tg.pts.length < 3 || largo < l * .1)) { tg.pts = []; tgDisegna(); $('#tgN').textContent = tg.modo === 'dito' ? 'Troppo piccolo: fai un giro più largo.' : 'Troppo piccolo: trascina di più.'; return; }
+    const o = tela(c.width, c.height), g = o.getContext('2d');
+    g.clip(tgForma()); g.drawImage(c, 0, 0);
+    tg.cut = tgStringi(o); tg.pts = [];
+    if (navigator.vibrate && !calm()) navigator.vibrate(18);
+    tgFoglio();
+  }
+  // il ritaglio col bordo bianco, come un adesivo vero, e la scritta
+  function tgFinale(cut, t) {
+    const B = 9, k = 240 / Math.max(cut.width, cut.height), w = cut.width * k, h = cut.height * k, fs = t ? Math.min(46, 330 / Math.max(5, t.length) * 1.15) : 0;
+    const d = tela(1, 1).getContext('2d'), font = `700 ${fs}px ${getComputedStyle(document.documentElement).getPropertyValue('--fd') || 'sans-serif'}`;
+    d.font = font;
+    const tw = t ? d.measureText(t).width + 16 : 0, W = Math.max(w, tw) + B * 2 + 4, H = h + (t ? fs * .55 : 0) + B * 2 + 4, a = tela(W, H), g = a.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(cut, (W - w) / 2, B + 2, w, h);
+    const m = tela(W, H), n = m.getContext('2d'); n.drawImage(a, 0, 0); n.globalCompositeOperation = 'source-in'; n.fillStyle = '#fff'; n.fillRect(0, 0, W, H);
+    const o = tela(W, H), f = o.getContext('2d');
+    for (let i = 0; i < 36; i++) f.drawImage(m, Math.cos(i / 36 * Math.PI * 2) * B, Math.sin(i / 36 * Math.PI * 2) * B);
+    f.drawImage(a, 0, 0);
+    if (t) { f.font = font; f.textAlign = 'center'; f.textBaseline = 'alphabetic'; f.lineJoin = 'round'; const y = H - B - fs * .2; f.lineWidth = 13; f.strokeStyle = '#fff'; f.strokeText(t, W / 2, y); f.fillStyle = '#1b2030'; f.fillText(t, W / 2, y); }
+    return o;
+  }
+  function tgMostra() {
+    const c = $('#tgC'); if (!c || !tg || !tg.cut) return;
+    const o = tgFinale(tg.cut, tg.t); c.width = o.width; c.height = o.height; c.getContext('2d').drawImage(o, 0, 0);
+  }
+  document.addEventListener('input', e => { if (tg && tg.cut && e.target.closest?.('[data-form="tgsalva"]')) { tg.t = e.target.value.trim(); tgMostra(); } });
+  function tgSalva() {
+    if (!tg || !tg.cut) return;
+    if (!ready || lim) return waitToast();
+    const o = tgFinale(tg.cut, tg.t), id = uid(), at = Date.now();
+    o.toBlob(b => {
+      adFoto[id] = URL.createObjectURL(b);
+      setPath(`foto/${id}`, { by: me(), at, scope: 'casa', data: adDoppia(o) }, true).then(() => setPath(`prefs/${me()}/ades/${id}`, at)).then(() => {
+        tg = null; closeSheet();
+        if (screen !== 'bacheca') return toast('Adesivo salvato', 'check');
+        adApri();
+        const n = ad && ad.box.querySelector(`[data-adfo="${id}"]`);
+        if (n && moto()) n.animate([{ transform: 'scale(0) rotate(-60deg)' }, { transform: 'scale(1.5) rotate(10deg)', offset: .55 }, { transform: 'none' }], { duration: 700, delay: 260, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'backwards' });
+      }).catch(() => { delete adFoto[id]; toast('Non sono riuscito a salvarlo, riprova', 'alert', 'err'); });
+    }, 'image/png');
+  }
+  // dal computer: un'immagine trascinata nella Bacheca, o incollata, diventa un adesivo
+  const immagine = l => [...(l || [])].find(f => f.type.startsWith('image/'));
+  document.addEventListener('dragover', e => { if (screen === 'bacheca' && [...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('drop', e => { if (screen !== 'bacheca' || !e.dataTransfer?.files.length) return; e.preventDefault(); const f = immagine(e.dataTransfer.files); if (f) tgFoto(f); });
+  document.addEventListener('paste', e => { const f = screen === 'bacheca' && immagine(e.clipboardData?.files); if (f && !isField(e.target)) { e.preventDefault(); tgFoto(f); } });
+  // ---------- Pensieri: due parole sopra la faccia, durano un giorno (prefs/{persona}/nota) ----------
+  const notaDi = u => { const n = ((state.prefs || {})[u] || {}).nota; return n && typeof n.t === 'string' && n.t && Date.now() - n.at < DAY && (cfgBa().viaN || {})[u] !== n.at ? n : null; };
+  const pensieri = () => {
+    const l = [me(), ...IDS.filter(u => u !== me() && notaDi(u)).sort((a, z) => notaDi(z).at - notaDi(a).at)];
+    return `<div class="pz ${l.length === 1 && !notaDi(me()) ? 'solo' : ''}" role="group" aria-label="Pensieri di oggi">${l.map(u => { const n = notaDi(u), mio = u === me(); return `<button class="pz-i p-${u} ${n ? '' : 'vuoto'}" data-pensiero="${u}" data-at="${n ? n.at : 0}" style="--g:${(seme(u + (n ? n.t : '')) % 7 - 3) * .8}deg" type="button" aria-label="${n ? `${mio ? 'Il tuo pensiero' : esc(nick(u))}: ${esc(n.t)}` : 'Scrivi un pensiero'}"><span class="pz-t">${n ? esc(n.t) : 'Che ti passa per la testa?'}</span><span class="pz-a">${av(u)}<b>${mio ? 'Tu' : esc(nick(u))}</b></span></button>`; }).join('')}</div>`;
+  };
+  function apriPensiero(u, btn) {
+    const n = notaDi(u);
+    if (u !== me()) return n && apriRb(btn, 'Pensiero', `<div class="ad-chi">${av(u)}<b>${esc(nick(u))}</b></div><p class="pz-l">${esc(n.t)}</p><div class="ad-az"><button data-pzrisp="${u}" type="button">${icon('chat')}Rispondi</button>${isManager(me()) ? `<button data-gpzvia="${u}" type="button">${icon('trash')}Toglilo</button>` : ''}</div>`, 150);
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('pensiero', 'Il tuo pensiero')}<form class="sheet-form" data-form="pensiero">
+      <input class="mk-in is-box" name="t" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Che ti passa per la testa?" aria-label="Il tuo pensiero" value="${esc(n ? n.t : '')}">
+      <p class="tg-nota">Sta in cima alla Bacheca e sparisce da solo domani.</p>
+      <button class="mk-go" type="submit">${icon('check')}<span>${n ? 'Cambialo' : 'Mettilo'}</span></button>
+      ${n ? `<button class="btn-text g-kdel" data-pzvia="1" type="button">${icon('trash')}Toglilo</button>` : ''}
+    </form>`);
+    setTimeout(() => $('#sheet input[name="t"]')?.focus(), 350);
+  }
+  function salvaPensiero(t) {
+    t = String(t || '').trim().slice(0, 60);
+    setPath(`prefs/${me()}/nota`, t ? { t, at: Date.now() } : null).then(() => {
+      closeSheet();
+      const b = t && document.querySelector(`.pz-i[data-pensiero="${me()}"] .pz-t`);
+      if (b && moto()) b.animate([{ transform: 'scale(.2) translateY(30px)' }, { transform: 'scale(1.14)', offset: .6 }, { transform: 'none' }], { duration: 520, delay: 160, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'backwards' });
+    }).catch(() => {});
+  }
   // ---------- La barretta delle reazioni: esce sopra il tasto, col + si allarga ----------
   let rb = null;
   function chiudiRb() {
@@ -4212,13 +5184,13 @@
       el.animate([{ opacity: 0, transform: `translateY(${su ? 10 : -10}px) scale(.7)` }, { opacity: 1, transform: 'none' }], { duration: 300, easing: MOTO });
       el.querySelectorAll('.rb-g > *, .rb-p').forEach((y, i) => y.animate([{ opacity: 0, transform: `translateY(${su ? 14 : -14}px) scale(.5)` }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 30 + i * 24, easing: 'cubic-bezier(.3, 1.3, .5, 1)', fill: 'backwards' }));
     }
-    el.querySelector('button')?.focus({ preventScroll: true });
+    (el.querySelector('.on') || el.querySelector('button'))?.focus({ preventScroll: true });
   }
   const rbE = (id, e, mia) => `<button class="rb-e ${mia === e ? 'on' : ''}" data-react="${id}" data-r="${esc(e)}" type="button" aria-label="${esc(e)}" aria-pressed="${mia === e}">${esc(e)}</button>`;
   const miaReaz = id => emo(((state.posts[id] || {}).reacts || {})[me()] || '');
   function apriReazioni(btn, id) {
-    const mia = miaReaz(id), l = mia && !QUICK.includes(mia) ? [...QUICK.slice(0, 5), mia] : QUICK;
-    apriRb(btn, 'Reagisci', `<div class="rb-g">${l.map(e => rbE(id, e, mia)).join('')}<button class="rb-e rb-piu" data-rbpiu="${id}" type="button" aria-label="Altre emoji">${icon('plus')}</button></div>`, 156);
+    const mia = miaReaz(id), l = mia && !quick().includes(mia) ? [...quick().slice(0, 5), mia] : quick();
+    apriRb(btn, 'Reagisci', `<div class="rb-g">${l.map(e => rbE(id, e, mia)).join('')}<button class="rb-e rb-piu" data-rbpiu="${id}" type="button" aria-label="Altre emoji">${icon('plus')}</button></div>${adPosso() ? `<button class="rb-ad" data-adesivo="${id}" type="button">${icon('adesivo')}Attacca un adesivo</button>` : ''}`, 206);
   }
   function allargaRb(id) {
     const { el, su } = rb, g = el.querySelector('.rb-g'), h0 = el.offsetHeight, gia = [...g.querySelectorAll('.rb-e')].map(x => x.dataset.r);
@@ -4282,10 +5254,14 @@
   const fabEl = document.createElement('button');
   fabEl.id = 'fab'; fabEl.type = 'button'; fabEl.hidden = true;
   document.body.appendChild(fabEl);
+  const adFab = document.createElement('button');
+  adFab.id = 'fabAd'; adFab.type = 'button'; adFab.hidden = true; adFab.dataset.adapri = '1';
+  adFab.setAttribute('aria-label', 'Adesivi'); adFab.innerHTML = icon('adesivo');
+  document.body.appendChild(adFab);
   let fabKind = '';
   function updateFab() {
     const k = !me() || !ready || lim ? '' : screen === 'spesa' ? (spTab === 'conti' ? 'paga' : 'lista') : screen === 'bacheca' ? 'scrivi' : '';
-    fabEl.hidden = !k;
+    fabEl.hidden = !k; adFab.hidden = k !== 'scrivi' || !adPosso();
     document.body.classList.toggle('has-fab', !!k);
     if (!k) { fabKind = ''; return; }
     if (k !== fabKind) {
@@ -4368,17 +5344,32 @@
     const meta = $('meta[name="theme-color"]'), g = $('#gate'), b = document.body.classList, su = g && !g.hidden && g.dataset.stage !== 'via', bg = su && g._chi && [...g.querySelectorAll('.gk-bg')].pop();
     const st = getComputedStyle(document.documentElement), c = su ? getComputedStyle(bg || g).backgroundColor : b.contains('has-head') && !b.contains('scrolled') ? st.getPropertyValue('--top-col') : st.getPropertyValue('--bg');
     if (!c.trim()) return;
-    // sotto un foglio la pagina si scurisce: lo devono sapere anche le fasce di Safari, che copiano il colore di quello che sta in cima
-    const veli = [...document.querySelectorAll('#backdrop.open, #cf.on .cf-bg, .lightbox')].map(x => getComputedStyle(x).backgroundColor.match(/[\d.]+/g).map(Number));
+    // sotto un foglio la pagina si scurisce: lo devono sapere anche le fasce dell'iPhone, che copiano il colore di quello che sta in cima
+    const num = x => x.match(/[\d.]+/g).map(Number);
+    const veli = [...document.querySelectorAll('#backdrop, .cf-bg, .lightbox')].map(x => { const y = getComputedStyle(x), v = num(y.backgroundColor); return [...v.slice(0, 3), (v[3] ?? 1) * y.opacity]; }).filter(v => v[3] > .004);
     if (velo._k === (velo._k = c + veli.join('|'))) return; // scorrendo non si rifà il conto
     velo.style.backgroundColor = c;
-    const base = getComputedStyle(velo).backgroundColor.match(/[\d.]+/g).map(Number);
-    const scuro = `rgb(${veli.reduce((p, v) => p.map((x, i) => x + (v[i] - x) * (v[3] ?? 1)), base.slice(0, 3)).map(Math.round).join(', ')})`;
+    const scuro = `rgb(${veli.reduce((p, v) => p.map((x, i) => x + (v[i] - x) * v[3]), num(getComputedStyle(velo).backgroundColor).slice(0, 3)).map(Math.round).join(', ')})`;
     velo.style.backgroundColor = scuro; velo.classList.toggle('on', !!veli.length);
     document.documentElement.style.backgroundColor = veli.length ? scuro : '';
     if (meta) meta.content = scuro;
   }
-  new MutationObserver(tintaAlto).observe(document.body, { childList: true }); // foto a tutto schermo che si aprono e si chiudono
+  // mentre lo sfondo sfuma, il colore della striscia lo segue fotogramma per fotogramma: è sempre pieno, mai trasparente.
+  // Con una dissolvenza normale l'iPhone copiava il colore a metà strada e se lo teneva.
+  let veloFino = 0, veloVa = false;
+  function seguiVelo() {
+    veloFino = performance.now() + 480;
+    if (veloVa) return;
+    veloVa = true;
+    const passo = () => {
+      tintaAlto();
+      if (performance.now() < veloFino || [...document.querySelectorAll('#backdrop, .cf-bg')].some(x => x.getAnimations?.().length)) return requestAnimationFrame(passo); // su un telefono lento la sfumatura può durare di più
+      veloVa = false;
+      velo.style.paddingBottom = velo.style.paddingBottom ? '' : '1px'; // un ultimo ritocco, così l'iPhone riguarda il colore arrivato
+    };
+    passo();
+  }
+  new MutationObserver(seguiVelo).observe(document.body, { childList: true }); // conferme e foto a tutto schermo che si aprono e si chiudono
   function updateTop() {
     {
       const y = window.scrollY;
@@ -4517,7 +5508,7 @@
   let trai = null;
   document.addEventListener('pointerdown', e => {
     const sh = $('#sheet');
-    if (e.button || sh.dataset.locked === '1' || sh.hidden || !e.target.closest?.('#sheet > :is(.sheet-grip, .ps, .new-head, .nv-top)')) return;
+    if (e.button || sh.dataset.locked === '1' || sh.hidden || !e.target.closest?.('#sheet > :is(.sheet-grip, .ps, .new-head, .nw-h)')) return;
     trai = { y: e.clientY, t: e.timeStamp, d: 0, id: e.pointerId };
   });
   document.addEventListener('pointermove', e => {
@@ -4526,7 +5517,7 @@
     if (!trai.via && d < 8) return;
     if (!trai.via) { trai.via = true; sh._moto?.cancel(); sh.style.transition = 'none'; $('#backdrop').style.transition = 'none'; }
     trai.v = (d - trai.d) / Math.max(1, e.timeStamp - trai.t); trai.d = d; trai.t = e.timeStamp;
-    sh.style.transform = `translateY(${d}px)`; $('#backdrop').style.opacity = 1 - Math.min(1, d / sh.offsetHeight) * .9;
+    sh.style.transform = `translateY(${d}px)`; $('#backdrop').style.opacity = 1 - Math.min(1, d / sh.offsetHeight) * .9; seguiVelo();
   });
   ['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, e => {
     if (!trai || e.pointerId !== trai.id) return;
@@ -4537,7 +5528,7 @@
       closeSheet();
       document.addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout ? AbortSignal.timeout(60) : undefined });
     }
-    sh.style.transform = ''; $('#backdrop').style.opacity = '';
+    sh.style.transform = ''; $('#backdrop').style.opacity = ''; seguiVelo();
   }));
   function openSheet(html) {
     clearTimeout(sheetTimer);
@@ -4561,7 +5552,7 @@
     sheetSeq++;
     void sh.offsetWidth; // si apre subito, senza aspettare il fotogramma dopo: anche su un telefono lento il primo tocco conta
     sh.classList.add('open'); $('#backdrop').classList.add('open');
-    document.body.classList.add('sheet-open'); tintaAlto();
+    document.body.classList.add('sheet-open'); seguiVelo();
     setTimeout(() => sh.querySelector('button, input')?.focus({ preventScroll: true }), 50);
   }
   function closeSheet() {
@@ -4571,7 +5562,7 @@
     sheetSeq++;
     sh.classList.remove('open');
     $('#backdrop').classList.remove('open');
-    document.body.classList.remove('sheet-open'); tintaAlto();
+    document.body.classList.remove('sheet-open'); seguiVelo();
     sheetTimer = setTimeout(() => { sh.hidden = true; }, 380);
     $('#meChip').setAttribute('aria-expanded', 'false');
     lastFocus?.focus?.({ preventScroll: true });
@@ -4580,7 +5571,7 @@
       if (seq !== sheetSeq) return;
       clearTimeout(sheetTimer);
       sh.hidden = false; void sh.offsetWidth;
-      sh.classList.add('open'); $('#backdrop').classList.add('open'); document.body.classList.add('sheet-open'); tintaAlto();
+      sh.classList.add('open'); $('#backdrop').classList.add('open'); document.body.classList.add('sheet-open'); seguiVelo();
     }, 'Riapri');
   }
 
@@ -4833,7 +5824,7 @@
         chiuso = true;
         document.removeEventListener('keydown', tasti, true);
         sotto.forEach(x => { x.inert = false; });
-        el.classList.remove('on'); el.removeAttribute('id'); el.inert = true; tintaAlto();
+        el.classList.remove('on'); el.removeAttribute('id'); el.inert = true; seguiVelo();
         setTimeout(() => el.remove(), calm() ? 0 : 320);
         prima?.focus?.({ preventScroll: true });
         ok(v);
@@ -4843,7 +5834,7 @@
       document.body.append(el);
       sotto.forEach(x => { x.inert = true; });
       document.addEventListener('keydown', tasti, true);
-      void el.offsetHeight; el.classList.add('on'); tintaAlto();
+      void el.offsetHeight; el.classList.add('on'); seguiVelo();
       el.querySelector('.es-no').focus({ preventScroll: true });
     });
   }
@@ -4938,13 +5929,13 @@
   // Impostazioni → La tua Home
   function homeInner() {
     const top = homeTop(), pre = { turni: '<i class="hv-turni"><u></u><u></u><u></u><u></u><u></u></i>', semplice: '' };
-    const tog = (k, col, ic, t) => setTog(`data-hno="${k}"`, ic, t, mio(k));
+    const tog = (k, col, ic, t) => mioNo(k) ? '' : setTog(`data-hno="${k}"`, ic, t, mio(k));
     return `<div class="hp"><p class="sp-kick">In alto</p>
       <div class="hv-row hv-2" role="radiogroup" aria-label="In alto">${HOME_TOP.map(([k, t]) => `<button class="hv ${top === k ? 'on' : ''}" data-htop="${k}" type="button" role="radio" aria-checked="${top === k}"><span class="hv-pic hv-${k}"><b></b><em></em>${pre[k]}</span><span class="hv-t">${top === k ? icon('check') : ''}${t}</span></button>`).join('')}</div>
       <p class="sp-kick">Cosa vuoi vedere</p>
       <div class="set-card">${tog('icona', 'yellow', 'scopa', 'Icona del turno di oggi')}${tog('altri', 'orange', 'utenti', 'Chi pulisce oggi')}${tog('prossimo', 'green', 'calendario', 'Il tuo prossimo turno')}${tog('breve', 'purple', 'grafico', 'La casa in breve')}
-        ${mio('breve') ? `<div class="hp-chips" role="group" aria-label="Riquadri">${HOME_TILES.map(([k, t]) => `<button class="hp-chip ${mio(k) ? 'on' : ''}" data-hno="${k}" type="button" aria-pressed="${mio(k)}">${mio(k) ? icon('check') : icon('plus')}${t}</button>`).join('')}</div>` : ''}
-        ${mio('breve') && mio('bacheca') ? tog('lastmsg', 'blue', 'chat', 'Ultimo messaggio') : ''}${tog('adesso', 'orange', 'casa', 'In casa adesso')}${mio('adesso') ? tog('eventi', 'orange', 'festa', 'Cene ed eventi') : ''}${cdEvent() ? tog('conto', 'blue', 'clock', 'Conto alla rovescia') : ''}${tog('sirio', 'red', 'tram', 'Tasto del Sirio')}</div>
+        ${mio('breve') ? `<div class="hp-chips" role="group" aria-label="Riquadri">${HOME_TILES.filter(([k]) => !mioNo(k)).map(([k, t]) => `<button class="hp-chip ${mio(k) ? 'on' : ''}" data-hno="${k}" type="button" aria-pressed="${mio(k)}">${mio(k) ? icon('check') : icon('plus')}${t}</button>`).join('')}</div>` : ''}
+        ${mio('breve') && mio('bacheca') ? tog('lastmsg', 'blue', 'chat', 'Ultimo messaggio') : ''}${tog('adesso', 'orange', 'casa', 'In casa adesso')}${mio('adesso') ? tog('eventi', 'orange', 'festa', 'Cene ed eventi') : ''}${riquadri().some(x => riqVivo(x) && x.tipo !== 'cartello') ? tog('conto', 'blue', 'clock', 'Conti alla rovescia') : ''}${tog('sirio', 'red', 'tram', 'Tasto del Sirio')}</div>
       <p class="sp-kick">Movimento</p>
 
       <p class="g-hint">Vale solo per te. Quello che aspetta una tua risposta si vede sempre.</p></div>`;
@@ -4988,114 +5979,69 @@
   function renderMenu() { if (screen === 'profilo') render(); }
   function openProfile() { closeSheet(); if (screen !== 'profilo') go('profilo'); }
   // testata comune dei fogli: indietro (se si arriva dal "+"), titolo, chiudi
-  // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
-  // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
-  // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 17;
-  // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
-  const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
+  // ---------- Novità: schede da scorrere col dito, si aprono da sole una volta dopo un aggiornamento ----------
+  // solo le cose che interessano a tutti, scritte come le direbbe Kiril. Per un nuovo giro: cambia le schede, VERSIONE e alza NEWS_VER.
+  // [colore, titolo, testo, dove porta, un pezzetto vero dell'app]. Nel pezzetto, .nw-pop salta fuori quando la scheda arriva al centro.
+  const VERSIONE = '1.5', NEWS_VER = 19, LS_NEWS = 'casaDemk.newsSeen';
   let newsOra = false; // una volta sola per ogni apertura dell'app
-  const newsVolte = () => { const [v, n] = (localStorage.getItem(LS_NEWSN) || '').split(':').map(Number); return v === NEWS_VER ? n : Number(localStorage.getItem(LS_NEWS)) === NEWS_VER ? 1 : 0; }; // LS_NEWS: le versioni di prima segnavano solo "vista"
-  const newsAncora = () => Number(localStorage.getItem(LS_NEWSNO) || 0) < NEWS_VER && newsVolte() < NEWS_VOLTE;
-  const nvR = (sx, t, sub, dx = '', cls = '') => `<div class="nx-r ${cls}">${sx}<span class="nx-t"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</span>${dx}</div>`;
-  const nvI = (ic, col) => `<span class="nx-ic" style="--c:${col}">${icon(ic)}</span>`;
-  const nvLista = l => `<div class="nx-c nx-f">${l.map(x => `<div class="nx-r">${icon('check')}<b>${x}</b></div>`).join('')}</div>`;
-  const nvB = (t, ic, cls = '') => `<span class="nx-b ${cls}">${ic ? icon(ic) : ''}${t}</span>`;
-  const nvP = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nvN = k => esc(nick(nvP(k)));
-  // la prima è la copertina: un quadratino per ogni novità, toccandolo ci si va. v: dove porta "Vai a vedere", a: le altre cose nuove di quella pagina
+  const newsAncora = () => Number(localStorage.getItem(LS_NEWS) || 0) < NEWS_VER;
+  const nwChi = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nwN = k => esc(nick(nwChi(k)));
+  const nwR = (sx, t, sub, dx = '') => `<div class="nw-r">${sx}<span><b>${t}</b><small>${sub}</small></span>${dx}</div>`;
   const NEWS = [
-    { k: 'Dal 19 al 24 dicembre', ic: 'fiamma', c: '#27314f', d: '#161d33', t: 'Cosa c\'è di nuovo', copertina: 1,
-      s: () => 'Tocca quella che ti interessa, oppure vai avanti e le vedi tutte.',
-      m: () => `<div class="nv-tt">${NEWS.map((n, k) => k ? `<button data-nvto="${k}" style="--c:${n.c};--cd:${n.d}" type="button">${icon(n.ic)}<b>${n.k}</b></button>` : '').join('')}</div>` },
-    { k: 'Oggi', ic: 'casa', c: '#b8500c', d: '#873806', t: 'Prima le cose urgenti', v: 'data-nvgo="oggi"', a: ['Avvisi importanti', 'Chi aspetta te', 'Conto alla rovescia'],
-      s: () => 'Se si rompe qualcosa lo vedi in cima, con chi se ne occupa, finché non è risolto.',
-      m: () => `<div class="nx-c">${nvR(nvI('attrezzi', '#b8500c'), 'Perde il rubinetto', 'Ancora nessuno ci pensa')}</div><div class="nx-c">${nvR(av(nvP(0)), 'Ci penso io', `${nvN(0)}, adesso`, `<span class="nx-cu nv-ok nx-hit">${icon('check')}</span>`)}</div>` },
-    { k: 'Turni', ic: 'calendario', c: '#2b7a0b', d: '#1c5605', t: 'La settimana di tutti', v: 'data-nvgo="turni"', a: ['Ricorda a chi si dimentica', 'Ricambia il favore'],
-      s: () => 'Vedi i turni di tutta la casa. Se un giorno non puoi, chiedi il cambio a tutti o a uno preciso.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), 'Scopa, venerdì', 'Cerca un cambio', nvB('Lo faccio io', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(av(me()), 'Bagno, sabato', 'Tocca a te')}</div>` },
-    { k: 'Il tasto +', ic: 'plus', c: '#5b3fc4', d: '#3f2a92', t: 'Tutto parte da qui', v: 'data-new="back"', a: ['Sondaggi', 'Cene e film', 'Ospiti', 'Guasti'],
-      s: () => 'Le quattro cose di tutti i giorni sono grandi, le altre stanno sotto.',
-      m: () => `<div class="nv-4">${[['carta', 'Manca qualcosa', '#8a4be0'], ['bolle', 'Lavatrice', '#0b71aa'], ['cart', 'Sono al super', '#8a4be0'], ['valigia', 'Fuori casa', '#2f63d8']].map(([a, b, c]) => `<div class="nx-r">${nvI(a, c)}<b>${b}</b></div>`).join('')}</div>` },
-    { k: 'Bacheca', ic: 'chat', c: '#2f63d8', d: '#1f47a8', t: 'Ora è un social', v: 'data-nvgo="bacheca"', a: ['Foto', 'Faccine', 'Cuori ai commenti', 'Link da toccare'],
-      s: () => 'Tocchi Scrivi e racconti qualcosa a tutti. I commenti si aprono dentro il post e puoi rispondere a uno preciso.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), nvN(0), 'Stasera pizza?', `<span class="nx-cu nx-hit">${icon('cuore')}</span>`)}</div><div class="nx-c">${nvR(av(me()), 'Io ci sono!', `Rispondi a ${nvN(0)}`)}</div>` },
-    { k: 'Spesa', ic: 'cart', c: '#8a4be0', d: '#6531b0', t: 'Chi l\'ha già preso?', v: 'data-nvgo="lista"', a: ['Aggiungi più veloce', 'Cerca negli acquisti', 'Sono al super'],
-      s: () => 'Sotto la lista vedi le ultime cose comprate, chi le ha prese e quanto sono costate.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), 'Detersivo piatti', `${nvN(0)}, ieri`, '<span class="nv-eur">2,40 €</span>')}${nvR(av(nvP(1)), 'Olio', `${nvN(1)}, 2 giorni fa`, '<span class="nv-eur">7,90 €</span>')}</div>` },
-    { k: 'Conti', ic: 'euro', c: '#0c7a6d', d: '#07544b', t: 'Chi deve soldi a chi', v: 'data-nvgo="conti"', a: ['Dividi con gli amici', 'Cifre diverse', 'Pareggiamo', 'Foto dello scontrino'],
-      s: () => 'In rosso li devi dare, in verde li devono a te. Quando paghi, l\'altro conferma e il debito sparisce.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Devi a ${nvN(0)}`, 'Pizza di sabato', '<b class="mv-no">−9,50 €</b>')}</div><div class="nx-c">${nvR(av(nvP(1)), `${nvN(1)} ti deve`, 'Spesa e detersivi', '<b class="mv-si">+15,00 €</b>')}</div>` },
-    { k: 'Affitto', ic: 'doc', c: '#80620a', d: '#5a4405', t: 'E anche le bollette', v: 'data-nvgo="conti"', a: ['Avviso prima che scada', 'Riepilogo del mese'],
-      s: () => 'Ognuno paga il suo affitto e si vede chi manca. Fibra e abbonamenti si segnano da soli ogni mese, già divisi.',
-      m: () => `<div class="nx-c">${nvR(nvI('casa', '#80620a'), 'Affitto', 'Scade tra 3 giorni', nvB('Ho pagato', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('wifi', '#80620a'), 'Fibra', 'Ogni mese, divisa in 4')}</div>` },
-    { k: 'Lavatrice', ic: 'bolle', c: '#0b71aa', d: '#084f78', t: 'Ti avviso io', v: 'data-lav="open"', a: ['Tempi già pronti', 'Avviso quando finisce'],
-      s: () => 'Tutti vedono quanto manca. Se la sta usando un altro tocca Avvisami e lo sai appena è libera.',
-      m: () => `<div class="nx-c">${nvR(nvI('bolle', '#0b71aa'), `Lavatrice di ${nvN(0)}`, 'Mancano 12 minuti')}<div class="nv-tempo"><i></i></div><div class="nv-av nx-hit">${icon('alert')}Avvisami quando è libera</div></div>` },
-    { k: 'Sirio', ic: 'tram', c: '#bf2f2f', d: '#8a1d1d', t: 'Quanto manca al tram', v: 'data-sirio="emi" data-st="ann"', a: ['Tutte le fermate', 'Funziona senza internet'],
-      s: () => 'Lo leggi sul tasto rosso in Oggi, senza aprire niente. Se lo tocchi vedi tutti gli orari.',
-      m: () => `<div class="nv-pill">${icon('tram')}<span><b>8 min</b><small>Sirio alle 18:42</small></span></div><div class="nx-c">${nvR(nvI('clock', '#bf2f2f'), 'Poi alle 18:57', 'Verso Emiciclo')}</div>` },
-    { k: 'Fuori casa', ic: 'valigia', c: '#2d6a5f', d: '#1c463e', t: 'Se partiamo tutti', v: 'data-menu="away"', a: ['Turni in pausa', 'Chi torna prima'],
-      s: () => 'L\'ultimo che esce segna cosa ha fatto prima di chiudere, e gli altri lo leggono in Bacheca.',
-      m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Ha chiuso ${nvN(0)}`, 'Prima di uscire')}</div>${nvLista(['Piatti lavati', 'Spazzatura buttata', 'Finestre chiuse'])}` },
-    { k: 'Info casa', ic: 'wifi', c: '#56607a', d: '#363f56', t: 'Il wifi per gli ospiti', v: 'data-nvgo="info"', a: ['Indirizzo', 'Numeri utili', 'Contratto'],
-      s: () => 'Arriva qualcuno? Gli fai inquadrare il codice e si collega, senza dettare la password.',
-      m: () => `<div class="nx-c">${nvR(nvI('wifi', '#56607a'), 'Wifi di casa', '', nvB('Per gli ospiti', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('telefono', '#2b8000'), 'Chi chiamare', 'Idraulico, padrone di casa')}</div>` },
-    { k: 'Profilo', ic: 'utenti', c: '#a8447c', d: '#7a2c58', t: 'Come vuoi tu', v: 'data-nvgo="profilo"', a: ['La tua Home', 'Silenzio di notte', 'Installa l\'app', 'Entri con la tua lettera'],
-      s: () => `Il tuo prossimo turno e i tuoi conti in alto, le impostazioni sotto. Il tema Giorno ha colori nuovi.${iconaVecchia() ? ' Se la parte alta è sfocata, lì trovi come sistemarla.' : ''}`,
-      m: () => `<div class="nx-c">${nvR(nvI('calendario', '#2b8000'), 'Prossimo turno', 'Bagno, sabato')}</div><div class="nx-c">${nvR(nvI('sole', '#a8447c'), 'Tema', '', `<span class="nv-gn"><i>${icon('sole')}</i>${icon('luna')}</span>`)}</div>` }
+    ['#c01f6c', 'Gli adesivi', 'Li trascini sui messaggi degli altri. Puoi farne uno da una foto, colorarlo e farlo ballare.', 'data-nvgo="bacheca"',
+      () => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), 'Il lavello l\'ho lavato io')}<em class="ad ad-w ad-0 nw-pop" style="right:5%;top:80%;--r:-7deg">bugia</em><em class="ad ad-e ef-balla nw-pop" style="left:36%;top:84%;--r:8deg">🤡</em></div>`],
+    ['#2f63d8', 'La Bacheca è un social', 'Foto, commenti, reazioni e quello che ti passa per la testa.', 'data-nvgo="bacheca"',
+      () => `<div class="nw-c">${nwR(av(nwChi(1)), nwN(1), 'Stasera pizza?', `<i class="nw-cuo nw-pop">${icon('cuore')}</i>`)}</div><div class="nw-c nw-ris nw-pop">${av(nwChi(2))}<b>Io due</b></div>`],
+    ['#b8500c', 'Si è rotto il forno?', 'Lo vedi subito in Oggi, bello grande, con chi ci pensa.', 'data-nvgo="oggi"',
+      () => `<div class="nw-c nw-rosso"><b>Il forno non chiude</b><div><u>Ci penso io</u><span class="nw-sti nw-pop">chi ci pensa?</span></div></div>`],
+    ['#8a4be0', 'La spesa', 'Segni cosa manca. Se uno è al super gli scrivi al volo cosa prendere.', 'data-nvgo="lista"',
+      () => `<div class="nw-c">${nwR(`<i class="nw-ok nw-pop">${icon('check')}</i>`, 'Carta igienica', `Presa da ${nwN(0)}`, '<span class="rec-p nw-pop">3,20 €</span>')}${nwR('<i class="nw-ok is-no"></i>', 'Caffè', 'Manca ancora')}</div>`],
+    ['#0c7a6d', 'I conti', 'In verde quello che ti devono, in rosso quello che devi tu.', 'data-nvgo="conti"',
+      () => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), 'Ti deve', '<b class="nw-si nw-pop">+12,50 €</b>')}${nwR(av(nwChi(1)), nwN(1), 'Gli devi', '<b class="nw-no nw-pop">−8,00 €</b>')}</div>`],
+    ['#9a4a06', 'Decidi tu', 'Chi va a prendere la pizza? Gira la ruota e non si discute.', 'data-ruota="1"',
+      () => `<div class="nw-ruo"><div>${[...Array(4)].map((_, k) => `<i style="rotate:${45 + k * 90}deg">${av(IDS[k % IDS.length])}</i>`).join('')}</div></div>`]
   ];
-  let nvAt = -1, nvTo = null;
-  function nvMove(i) {
-    if (i === nvAt) return;
-    const prima = nvAt, n = NEWS[i], top = $('#sheet .nv-top'), b = $('#nvNext'), sh = $('#sheet');
-    nvAt = i;
-    sh.style.setProperty('--nc', n.c); sh.style.setProperty('--nd', n.d);
-    top.querySelectorAll('.nv-bar i').forEach((d, k) => d.classList.toggle('on', k <= i));
-    top.querySelector('.nv-ti').innerHTML = `<span class="nv-ic">${icon(n.ic)}</span><span><small>${n.k}</small><b>${n.t}</b></span>`;
-    b.innerHTML = i === NEWS.length - 1 ? 'Ok, capito' : `${i ? 'Avanti' : 'Fammele vedere'}${icon('right')}`;
-    $('#nvPrev').disabled = !i;
-    $('#nvN').textContent = i ? `${i} di ${NEWS.length - 1}` : 'Novità';
-    sh.classList.toggle('nv-cop', !i);
-    const l = [...sh.querySelectorAll('.nv-s')];
-    l.forEach((x, k) => { x.inert = k !== i; });
-    if (!moto() || prima < 0) return;
-    top.querySelector('.nv-ti').animate([{ opacity: 0, transform: `translateX(${i > prima ? 22 : -22}px)` }, { opacity: 1, transform: 'none' }], { duration: 420, easing: MOTO });
-    nvScena(l[i]);
+  // l'annuncio parte una volta sola, da un gestore: resta in Oggi e in Bacheca, e arriva la notifica a tutti
+  const annTesto = `È arrivata la versione ${VERSIONE} di casa DEMK!`;
+  const daDire = () => isManager(me()) && !lim && cfg().detto !== VERSIONE;
+  function annuncia(b) {
+    if (!daDire()) return;
+    b.disabled = true;
+    setPath(`posts/v${VERSIONE.replace(/\D/g, '')}`, { type: 'post', avviso: true, pinned: true, text: annTesto, author: me(), at: Date.now() }).then(() => {
+      setPath('config/detto', VERSIONE).catch(() => {});
+      closeSheet(); colpo(null, 'Ora lo sanno tutti!', 'send', 30); toast('Avviso e notifica mandati', 'check');
+    }).catch(() => { b.disabled = false; });
   }
-  // i pezzi salgono uno dopo l'altro, poi si muove quello di cui si parla
-  function nvScena(x) {
-    x.querySelectorAll('.nv-tt button').forEach((y, k) => y.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 460, delay: 120 + k * 45, easing: 'ease-out', fill: 'backwards' }));
-    x.querySelectorAll('.nv-pill').forEach(y => y.animate([{ opacity: 0, transform: 'translateX(60px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 320, easing: MOTO, fill: 'backwards' }));
-    x.querySelectorAll('.nv-tempo i').forEach(y => y.animate([{ transform: 'scaleX(.1)' }, { transform: 'none' }], { duration: 1100, delay: 250, easing: 'ease-out', fill: 'backwards' }));
-    x.querySelectorAll('.nx-r').forEach((y, k) => y.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 60 + k * 35, easing: MOTO, fill: 'backwards' }));
-    x.querySelectorAll('.nx-hit').forEach(y => y.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: .4 }, { transform: 'scale(1)' }], { duration: 480, delay: 750, easing: 'ease-in-out' }));
-  }
-  function nvVai(i) {
-    if (i >= NEWS.length) return closeSheet();
-    if (i < 0) return;
-    const tr = $('#sheet .nv-track');
-    nvTo = i; nvMove(i);
-    tr.scrollTo({ left: i * tr.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
-  }
-  function openNewsSheet(daSola) {
+  function openNewsSheet() {
     $('#sheet').dataset.locked = '0';
-    openSheet(`<div class="nv-top"><div class="nv-bar" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
-        <div class="nv-h"><h2 id="sheetTitle"><span id="nvN" aria-live="polite"></span></h2>${daSola ? '<button class="nv-no" data-nvno="1" type="button">Non mostrare più</button>' : ''}<button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div><div class="nv-ti"></div></div>
-      <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m"${n.copertina ? '' : ' aria-hidden="true"'}>${n.m()}</div><p>${n.s()}</p>${n.a ? `<ul class="nv-a" aria-label="Anche">${n.a.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${n.v ? `<button class="nv-vai" ${n.v} type="button">Vai a vedere</button>` : ''}</section>`).join('')}</div>
-      <div class="nv-go"><button class="nv-pr" id="nvPrev" data-nvprev="1" type="button" aria-label="Quella prima">${icon('left')}</button><button class="btn" id="nvNext" data-nvnext="1" type="button"></button></div>`);
-    const tr = $('#sheet .nv-track');
-    nvAt = -1; nvTo = null;
-    nvMove(0);
-    if (moto()) nvScena(tr.firstElementChild);
-    tr.addEventListener('pointerdown', () => { nvTo = null; }, { passive: true });
-    let largo = tr.clientWidth;
-    tr.addEventListener('scroll', () => {
-      if (!tr.isConnected || !tr.clientWidth) return; // foglio già chiuso
-      if (tr.clientWidth !== largo) { largo = tr.clientWidth; tr.scrollLeft = nvAt * largo; return; } // telefono girato: resta sulla stessa
-      const i = Math.max(0, Math.min(NEWS.length - 1, Math.round(tr.scrollLeft / tr.clientWidth)));
-      if (nvTo !== null) { if (Math.abs(tr.scrollLeft - nvTo * tr.clientWidth) < 2) nvTo = null; return; }
-      nvMove(i);
-    }, { passive: true });
+    localStorage.setItem(LS_NEWS, String(NEWS_VER));
+    openSheet(`<div class="nw-h"><h2 id="sheetTitle">È arrivata la<span class="nw-v" aria-label="${VERSIONE}">${[...VERSIONE].map((x, i) => x === '.' ? '<u></u>' : `<i class="${i ? 'l-k' : 'l-d'}">${x}</i>`).join('')}</span></h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
+      <div class="nw-l" tabindex="0" role="group" aria-label="Le novità, scorri di lato">${NEWS.map(([col, t, x, v, m]) => `<button class="nw-s" ${v} style="--c:${col}" type="button"><span class="nw-m" aria-hidden="true">${m()}</span><b class="nw-t">${t}</b><span class="nw-x">${x}</span></button>`).join('')}</div>
+      <div class="nw-p" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
+      ${daDire() ? `<button class="btn btn-block nw-dillo" data-annuncia="1" type="button">${icon('send')}Dillo a tutti con una notifica</button>` : ''}
+      <button class="btn btn-block nw-ok2" data-nwpiu="1" type="button"></button>`);
+    const l = $('#sheet .nw-l'), ss = [...l.children], p = [...$('#sheet .nw-p').children], ok = $('#sheet .nw-ok2');
+    let at = -1;
+    const segna = () => {
+      if (!l.isConnected || !l.clientWidth) return;
+      const x = l.scrollLeft + l.clientWidth / 2, k = l.scrollLeft + l.clientWidth > l.scrollWidth - 4 ? ss.length - 1 : ss.reduce((a, y, i) => Math.abs(y.offsetLeft + y.offsetWidth / 2 - x) < Math.abs(ss[a].offsetLeft + ss[a].offsetWidth / 2 - x) ? i : a, 0);
+      if (k === at) return;
+      const prima = at; at = k;
+      p.forEach((y, i) => y.classList.toggle('on', i === k)); ss.forEach((y, i) => y.classList.toggle('on', i === k));
+      ok.textContent = k === ss.length - 1 ? 'Ok, bello' : 'Avanti';
+      if (moto()) nwScena(ss[k], prima < 0 ? 320 : 60);
+    };
+    l.addEventListener('scroll', segna, { passive: true }); segna();
+    if (moto()) document.querySelectorAll('#sheet .nw-v > *').forEach((y, i) => y.animate([{ translate: '0 -60px', rotate: '-40deg', opacity: 0 }, { translate: '0 5px', scale: '1.2 .8', opacity: 1, offset: .6 }, { translate: '0 -4px', scale: '.95 1.06', offset: .8 }, {}], { duration: 620, delay: 260 + i * 110, easing: 'ease-out', fill: 'backwards' }));
+  }
+  function nwScena(x, dopo) {
+    x.querySelectorAll('.nw-pop').forEach((y, i) => y.animate([{ transform: 'scale(0) rotate(-25deg)', opacity: 0 }, { transform: 'scale(1.3) rotate(8deg)', opacity: 1, offset: .55 }, { transform: 'scale(.92)', offset: .8 }, { transform: getComputedStyle(y).transform }], { duration: 520, delay: dopo + 120 + i * 150, easing: 'ease-out', fill: 'backwards' }));
+    x.querySelector('.nw-ruo > div')?.animate([{ rotate: '-1080deg' }, { rotate: '0deg' }], { duration: 2200, delay: dopo, easing: 'cubic-bezier(.1, .7, .1, 1)', fill: 'backwards' });
+  }
+  function nwAvanti() {
+    const l = $('#sheet .nw-l'), n = l && l.querySelector('.on')?.nextElementSibling;
+    if (!n) return closeSheet();
+    l.scrollTo({ left: n.offsetLeft - (l.clientWidth - n.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' });
   }
   function maybeNews() {
     if (!me() || !ready || lim || $('#gate')?.hidden === false) return;
@@ -5104,8 +6050,7 @@
     if (passAsked || newsOra || !newsAncora()) return;
     if ($('#sheet').classList.contains('open')) return;
     newsOra = true;
-    localStorage.setItem(LS_NEWSN, `${NEWS_VER}:${newsVolte() + 1}`);
-    openNewsSheet(true);
+    openNewsSheet();
   }
 
   // back: dove porta la freccia, es. 'data-new="back"'
@@ -5113,10 +6058,11 @@
   // gli altri fogli: [disegno, colore]. Prendono lo stesso aspetto di quelli di "Che si fa?"
   const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
     pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], installa: ['scarica', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
+    premio: ['corona', 'rosa'], riquadro: ['stella', 'blu'], adesivo: ['adesivo', 'rosa'], pensiero: ['chat', 'blu'],
     sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
-  const PLUS = { manca: 'carta', super: 'cart', lav: 'bolle', evento: 'festa', voto: 'grafico', insieme: 'spugna', post: 'chat', ospiti: 'utenti', fuori: 'valigia', cambio: 'swap', guasto: 'attrezzi', avviso: 'alert', paga: 'euro', bolletta: 'doc', esci: 'logout', chiave: 'lock', uscita: 'porta' };
+  const PLUS = { manca: 'carta', super: 'cart', lav: 'bolle', evento: 'festa', voto: 'grafico', insieme: 'spugna', post: 'chat', ospiti: 'utenti', fuori: 'valigia', cambio: 'swap', guasto: 'attrezzi', avviso: 'alert', paga: 'euro', bolletta: 'doc', esci: 'logout', chiave: 'lock', uscita: 'porta', ruota: 'ruota' };
   let viaPlus = false; // aperto da "Che si fa?": la freccia torna lì
   function newHead(kind, title, back, sub = '') {
     const b = back != null ? back : viaPlus ? 'data-new="back"' : '';
@@ -5146,7 +6092,84 @@
         tile('avviso', 'teal', 'data-avviso="1"', 'Avviso', sapere ? `${sapere} in Home` : '', sapere),
         tile('evento', 'orange', 'data-new="evento"', 'Organizza'),
         tile('voto', 'orange', 'data-poll="1"', 'Sondaggio'),
-        tile('ospiti', 'blue', 'data-ospiti="1"', 'Ho ospiti')].join('')}</div></section>`);
+        tile('ospiti', 'blue', 'data-ospiti="1"', 'Ho ospiti')].join('')}</div></section>
+      <button class="pl pl-ruo" data-pk="ruota" data-ruota="1" type="button"><span class="pl-ic">${icon('ruota')}</span><span><b>Decidi tu</b><small>Gira la ruota: chi ordina, chi paga, chi lava</small></span></button>`);
+  }
+  // ---------- Decidi tu: una ruota con chi vuoi tu, coinquilini e amici ----------
+  const RUO_Q = ['Chi ordina la pizza?', 'Chi paga e poi riscuote?', 'Chi lava i piatti?', 'Chi butta la spazzatura?', 'Chi va a fare la spesa?', 'Chi sceglie il film?'];
+  const RUO_COL = [['#d6247a', '#fff'], ['#0b71aa', '#fff'], ['#ffd21f', '#2f2400'], ['#c4390c', '#fff'], ['#0c7a6d', '#fff'], ['#1b2030', '#fff']], LS_AMICI = 'casaDemk.amici', RUO_MAX = 10;
+  let ruo = null; // { q, no: chi non gioca, amici, g: gradi della ruota, gira, chi }
+  const ruoAmici = () => { try { return JSON.parse(localStorage.getItem(LS_AMICI) || '[]').filter(x => typeof x === 'string').slice(0, 8); } catch (e) { return []; } };
+  // chi gioca: [chiave, nome, colore, colore del testo]
+  function ruoChi() {
+    return [...IDS.map(p => { const e = document.body.appendChild(Object.assign(document.createElement('i'), { className: `p-${p}`, hidden: true })), c = getComputedStyle(e), o = [p, nick(p), c.getPropertyValue('--p').trim() || '#5b6478', c.getPropertyValue('--on').trim() || '#fff']; e.remove(); return o; }),
+      ...ruo.amici.map((n, i) => ['a:' + n, n, ...RUO_COL[i % RUO_COL.length]])];
+  }
+  const ruoDentro = () => ruoChi().filter(x => !ruo.no.has(x[0])).slice(0, RUO_MAX);
+  function ruoSvg(l) {
+    const n = l.length, P = (g, d) => { const a = (g - 90) * Math.PI / 180; return `${(Math.cos(a) * d).toFixed(2)} ${(Math.sin(a) * d).toFixed(2)}`; };
+    return l.map(([id, nome, c, on], i) => {
+      const a = i * 360 / n, b = (i + 1) * 360 / n, m = (a + b) / 2, corto = nome.length > 9 ? nome.slice(0, 8) + '…' : nome;
+      return `<g class="${ruo.chi && !ruo.gira && ruo.chi !== id ? 'perso' : ''}">${n === 1 ? `<circle r="100" fill="${c}"/>` : `<path d="M0 0L${P(a, 100)}A100 100 0 ${b - a > 180 ? 1 : 0} 1 ${P(b, 100)}Z" fill="${c}"/>`}<text transform="rotate(${m - 90}) translate(90 0)" text-anchor="end" dominant-baseline="central" fill="${on}" font-size="${n > 7 ? 12 : n > 5 ? 15 : 18}">${esc(corto)}</text></g>`;
+    }).join('');
+  }
+  function ruoRidisegna() {
+    const box = $('#ruo');
+    if (!box) return;
+    const tutti = ruoChi(), l = ruoDentro(), vince = ruo.chi && tutti.find(x => x[0] === ruo.chi);
+    box.querySelector('svg g').innerHTML = ruoSvg(l);
+box.querySelector('.ruo-p').innerHTML = tutti.map(([k, n, c, on]) => `<button class="${ruo.no.has(k) ? '' : 'on'}" data-ruochi="${esc(k)}" type="button" aria-pressed="${!ruo.no.has(k)}" style="--c:${c};--o:${on}"><i>${esc([...n][0].toUpperCase())}</i><span>${esc(n)}</span></button>`).join('') + `<button class="ruo-piu" data-ruopiu="1" type="button"><i>${icon('plus')}</i><span>Amico</span></button>`;
+    box.querySelectorAll('[data-ruoq]').forEach(b => b.classList.toggle('on', b.dataset.ruoq === ruo.q));
+    const e = box.querySelector('.ruo-e'), nome = vince ? (vince[0] === me() ? 'Tocca a te!' : `Tocca a ${esc(vince[1])}!`) : '';
+e.innerHTML = ruo.gira ? '<small>Vediamo…</small>' : vince ? `<div class="ruo-v" style="--c:${vince[2]};--o:${vince[3]}"><i>${esc([...vince[1]][0].toUpperCase())}</i><b>${nome}</b></div>` : `<small>${l.length < 2 ? 'Servono almeno due persone' : `${l.length} in gioco`}</small>`;
+    box.querySelector('.ruo-w').classList.toggle('gira', ruo.gira); box.querySelector('.ruo-w').classList.toggle('ferma', !ruo.gira && l.length < 2);
+    const v = box.querySelector('.mk-go'); v.disabled = ruo.gira || l.length < 2; v.lastElementChild.textContent = vince ? 'Gira ancora' : 'Gira la ruota';
+    box.querySelector('.ruo-d').hidden = !vince || ruo.gira;
+  }
+  function openRuota(back) {
+    ruo = { q: RUO_Q[0], no: new Set(IDS.filter(p => isAway(p, todayUtc()))), amici: ruoAmici(), g: 0, gira: false, chi: '' };
+    ruo.amici.forEach(n => ruo.no.add('a:' + n)); // gli amici dell'altra volta si toccano solo se ci sono
+    openSheet(`${newHead('ruota', 'Decidi tu', back)}<div id="ruo">
+      <p class="sp-kick">Cosa si decide</p>
+      <form class="ruo-f" data-form="ruoq"><input name="q" maxlength="60" value="${esc(ruo.q)}" autocomplete="off" enterkeyhint="done" aria-label="Cosa bisogna decidere">${icon('matita')}</form>
+      <div class="ruo-q">${RUO_Q.map(q => `<button data-ruoq="${q}" type="button">${q}</button>`).join('')}</div>
+      <div class="ruo-box"><div class="ruo-w"><i class="ruo-t"></i><svg viewBox="-104 -104 208 208" aria-hidden="true"><g></g></svg><button class="ruo-c" data-ruovai="1" type="button" tabindex="-1" aria-hidden="true">${icon('ruota')}</button></div>
+      <div class="ruo-e" role="status"></div></div>
+      <p class="sp-kick">Chi gioca</p>
+      <div class="ruo-p" role="group" aria-label="Chi gioca"></div>
+      <form class="ruo-f ruo-a" data-form="ruoa" hidden><input name="n" maxlength="14" autocomplete="off" enterkeyhint="done" placeholder="Come si chiama?" aria-label="Aggiungi un amico"><button type="submit" aria-label="Aggiungi">${icon('plus')}</button></form>
+      <div class="ruo-b"><button class="ruo-d" data-ruodillo="1" type="button" hidden>${icon('chat')}Scrivilo a tutti</button><button class="mk-go" data-ruovai="1" type="button">${icon('ruota')}<span>Gira la ruota</span></button></div>
+    </div>`);
+    ruoRidisegna();
+  }
+  function ruoGira() {
+    const l = ruoDentro(), n = l.length;
+    if (!ruo || ruo.gira || n < 2) return;
+    document.activeElement?.blur?.();
+    const caso = crypto.getRandomValues(new Uint32Array(2)), i = caso[0] % n, fetta = 360 / n, io = ruo;
+    const fine = -(i + .5) * fetta + (caso[1] / 2 ** 32 - .5) * fetta * .76, da = ruo.g, a = da + 1800 + (((fine - da) % 360) + 360) % 360;
+    ruo.g = a; ruo.gira = true; ruo.chi = l[i][0];
+    ruoRidisegna();
+    const g = $('#ruo svg g'), w = $('#ruo .ruo-w'), arriva = () => {
+      if (ruo !== io) return;
+      ruo.gira = false; g.style.transform = `rotate(${a % 360}deg)`; ruoRidisegna();
+      if (navigator.vibrate && !calm()) navigator.vibrate([20, 60, 40]);
+      coriandoli(w, 30, [l[i][2], '#ffd21f', '#fff', l[i][2]]);
+      if (innerHeight < 760) $('#ruo .ruo-box').scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); // sui telefoni bassi il nome finirebbe sotto i tasti
+      if (moto()) $('#ruo .ruo-v')?.animate([{ transform: 'scale(.3) rotate(-12deg)', opacity: 0 }, { transform: 'scale(1.16) rotate(3deg)', opacity: 1, offset: .6 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.3, 0, .3, 1)' });
+    };
+    w.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    if (!moto()) return arriva();
+    g.animate([{ transform: `rotate(${da}deg)` }, { transform: `rotate(${a}deg)` }], { duration: 4200, easing: 'cubic-bezier(.12, .72, .08, 1)' }).onfinish = arriva;
+    // la linguetta in alto batte a ogni spicchio, sempre più piano
+    const t = $('#ruo .ruo-t'), t0 = performance.now(); let ult = -1;
+    const batti = () => {
+      if (ruo !== io || !ruo.gira || !t.isConnected) return;
+      const m = getComputedStyle(g).transform.match(/matrix\(([^,]+), ([^,]+)/), k = m ? Math.floor((((Math.atan2(m[2], m[1]) * 180 / Math.PI) + 360) % 360) / fetta) : 0;
+      if (k !== ult) { ult = k; if (performance.now() - t0 > 900) t.animate([{ transform: 'rotate(-22deg)' }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); }
+      requestAnimationFrame(batti);
+    };
+    batti();
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   // "Pizza o sushi?" → domanda + opzioni
@@ -5335,7 +6358,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   }
   setInterval(() => { if (!document.hidden) updateSirio(); }, 15000);
   window.addEventListener('resize', () => { sirioSig = ''; updateSirio(); });
-  // il foglio: prima fra quanto passa, poi dove vai e da dove parti, sotto gli orari che restano
+  // il foglio: prima l'orario e quanto manca, poi dove vai e da dove parti, sotto gli orari che restano
   function sirioDati(dir, st, tutti) {
     const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), n = sirioNext(dir, st, now), svc = sirioDay(now);
     if (!n) return { hero: '<div class="sr-hero"><div class="sr-h1"><b>Nessuna corsa</b><span>Nei prossimi giorni il Sirio non passa</span></div></div>', lista: '' };
@@ -5348,7 +6371,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     const via = corse.filter(passata).length;
     return {
       hero: `<div class="sr-hero">
-        <div class="sr-h1"><small>Da ${SIRIO_ST[st][0]} verso ${SIRIO_DIR[dir][0]}</small><b>${attesa}</b><span>alle ${n.t}${n.note ? `, ${n.note}` : ''}</span></div>
+        <div class="sr-h1"><small>Da ${SIRIO_ST[st][0]} verso ${SIRIO_DIR[dir][0]}</small><b>${n.t}</b><span>${!oggi ? attesa : n.wait <= 0 ? 'Sta passando adesso' : sirioWait(n)}${n.note ? `, ${n.note}` : ''}</span></div>
         <span class="sr-hero-ic">${icon('tram')}</span>
         ${perche ? `<p>${esc(perche)}</p>` : poi.length ? `<p>Poi ${poi.map(t => `<i>${t}</i>`).join('')}</p>` : '<p>È l\'ultimo di oggi</p>'}
       </div>${!svc.off && svc.bands ? `<p class="sr-warn">${icon('alert')}Oggi passa solo ${bandsTxt(svc)}${svc.nota ? `: ${esc(svc.nota)}` : ''}</p>` : ''}`,
@@ -5498,14 +6521,14 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (!x || x.type !== 'pari' || x.ok) { refreshSheet(); return toast('Questa richiesta non c\'è più', 'alert'); }
       const p = x.from === me() ? x.to : x.from;
       if (d.parino) return void setPath(`pays/${pid}`, null).then(() => { refreshSheet(); toast(x.from === me() ? 'Richiesta tolta' : 'Ok, resta tutto com\'era', 'x'); }).catch(() => {});
-      return void setPath(`pays/${pid}/ok`, Date.now()).then(() => { refreshSheet(); toast(resta(contoCon(p).v, nick(p)), 'swap', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => refreshSheet()).catch(() => {})); }).catch(() => {});
+      return void setPath(`pays/${pid}/ok`, Date.now()).then(() => { refreshSheet(); colpo(null, 'Affare fatto!', 'swap', 26, SOLDI); toast(resta(contoCon(p).v, nick(p)), 'swap', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => refreshSheet()).catch(() => {})); }).catch(() => {});
     }
     if (d.quosi || d.quono) {
       const x = fisse().find(y => y.id === (d.quosi || d.quono)), q = x && fisQuote(x);
       if (!q || !q.io || q.mio === !!d.quosi) return render();
       const via = () => setPath(`pays/${q.k}`, null).then(() => { render(); toast('Segnato come da pagare', 'clock'); }).catch(() => {});
       if (d.quono) return void via();
-      return void setPath(`pays/${q.k}`, { type: 'quota', by: me(), tra: [me()], amount: Math.max(1, Math.round(quotaDi(x, me()))), what: x.nome, at: Date.now() }, false, true).then(() => { render(); toast(`${x.nome} di ${q.mese}: pagato`, 'check', 'ok', via); }).catch(() => {});
+      return void setPath(`pays/${q.k}`, { type: 'quota', by: me(), tra: [me()], amount: Math.max(1, Math.round(quotaDi(x, me()))), what: x.nome, at: Date.now() }, false, true).then(() => { render(); colpo(null, 'Pagato!', 'euro', 24, SOLDI); toast(`${x.nome} di ${q.mese}: pagato`, 'check', 'ok', via); }).catch(() => {});
     }
     if (d.fissa) return openFissaSheet(d.fissa);
     if (d.fissan !== undefined) return openFissaSheet('new', d.fissan);
@@ -5526,19 +6549,22 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.insieme) return openInsSheet();
     if (d.guasto) return mkOpen('guasto');
     if (d.avviso) return mkOpen('avviso');
+    if (d.saptutti) { sapTutti = true; return render(); }
     if (d.passato) {
       const id = d.passato, q = state.posts[id];
       if (!q || q.solvedBy) return;
+      if (ready && !lim) butta(b);
       setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
         .then(() => toast('Tolto dalla Home di tutti', 'check', 'ok', () => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).catch(() => {}))).catch(() => {});
       return;
     }
     if (d.mkdove) { mk.dove = mk.dove === d.mkdove ? '' : d.mkdove; return mkPaint('dove'); }
     if (d.mknofoto) { mk.foto = ''; return mkPaint('foto'); }
-    if (d.guachi) { setPath(`posts/${d.guachi}/markedBy`, me()).then(() => toast('Ok, ci pensi tu', 'attrezzi', 'ok', () => setPath(`posts/${d.guachi}/markedBy`, null).catch(() => {}))).catch(() => {}); return; }
+    if (d.guachi) { if (ready && !lim) { const q = riqDi(b); colpo(q, 'Grande!', 'attrezzi'); facciaVola(q, d.guachi); } setPath(`posts/${d.guachi}/markedBy`, me()).then(() => toast('Ok, ci pensi tu', 'attrezzi', 'ok', () => setPath(`posts/${d.guachi}/markedBy`, null).catch(() => {}))).catch(() => {}); return; }
     if (d.gualascia) { setPath(`posts/${d.gualascia}/markedBy`, null).then(() => toast('Ok, ci pensa qualcun altro', 'attrezzi')).catch(() => {}); return; }
     if (d.guafatto) {
       const id = d.guafatto;
+      if (ready && !lim) { colpo(riqDi(b), 'Aggiustato!', 'attrezzi', 20); butta(b); }
       setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now()))
         .then(() => toast('Aggiustato!', 'check', 'ok', () => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).catch(() => {}))).catch(() => {});
       return;
@@ -5549,7 +6575,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const undo = () => setPath(`posts/${id}/solvedAt`, null).then(() => setPath(`posts/${id}/solvedBy`, null)).then(() => toast('Di nuovo da fare', 'clock')).catch(() => {});
       if (d.insundo) { if (p.solvedBy === me()) undo(); return; }
       if (p.solvedBy) { toast('Già segnato', 'check'); return; }
-      setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now())).then(() => { emojiParty(PARTY.altro); toast('Fatto, bravi tutti!', 'check', 'ok', undo); }).catch(() => {});
+      setPath(`posts/${id}/solvedBy`, me()).then(() => setPath(`posts/${id}/solvedAt`, Date.now())).then(() => { emojiParty(PARTY.altro); colpo(null, 'Bravi tutti!', 'stella', 24); toast('Fatto, bravi tutti!', 'check', 'ok', undo); }).catch(() => {});
       return;
     }
     if (d.ntfon) return enablePush(false);
@@ -5565,7 +6591,16 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       setPath(path, { by: me(), who: f.who, at: Date.now() }).then(() => toast(`Fatto: ${f.c.nome}`, 'check', 'ok', () => setPath(path, null).then(() => toast('Di nuovo da fare', 'clock')).catch(() => {}))).catch(() => {});
       return;
     }
-    if (d.gfac) return openFacSheet(d.gfac);
+    if (d.gfac) return openFacSheet(d.gfac, d.idea);
+    if (d.gwk) { gWk = Number(d.gwk); return render(); }
+    if (d.gpremio) return openPremioSheet(d.gpremio);
+    if (d.gpremiooff || d.gpremiodel) {
+      const id = d.gpremiooff || d.gpremiodel, x = premi().find(y => y.id === id);
+      if (!isManager(me()) || !x) return;
+      const { id: _, off, ...v } = x, vecchio = copyOf(((state.config || {}).premi || {})[id] || null);
+      closeSheet();
+      return void setPath(`config/premi/${id}`, d.gpremiodel ? null : off ? v : { ...v, off: true }).then(() => { render(); toast(d.gpremiodel ? 'Premio tolto' : off ? 'Riacceso' : 'Spento', 'corona', 'ok', putBack(`config/premi/${id}`, vecchio)); }).catch(() => {});
+    }
     if (d.gfacdel) {
       if (!isManager(me())) return;
       const path = `config/faccende/${d.gfacdel}`, old = copyOf(((state.config || {}).faccende || {})[d.gfacdel] || null);
@@ -5580,22 +6615,15 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       closeSheet(); billUnpay(d.billundo);
       return;
     }
-    if (d.nvnext) return nvVai(nvAt + 1);
-    if (d.nvno) { localStorage.setItem(LS_NEWSNO, String(NEWS_VER)); closeSheet(); return toast('Ok. Le ritrovi nel tuo profilo', 'check'); }
-    if (d.nvprev) return nvVai(nvAt - 1);
-    if (d.nvto) return nvVai(Number(d.nvto));
+    if (d.annuncia) return annuncia(b);
+    if (d.ruopiu) { const f = $('#ruo .ruo-a'); f.hidden = !f.hidden; if (!f.hidden) f.n.focus({ preventScroll: false }); return; }
+    if (d.nwpiu) return nwAvanti();
     if (d.nvgo) { closeSheet(); return go(d.nvgo); }
     if (d.gtab === 'info') return go('info');
     if ('gtab' in d) { gTab = d.gtab || null; vaiY = 0; render(); return fermaY(); }
     if (b.id === 'indietro') return indietro();
-    if (d.gcd) {
-      if (!isManager(me())) return;
-      const cd = cdBase();
-      if (!cd || !cd.countdownTo) return openCdSheet();
-      setPath('config/countdown', { on: !cd.on, titolo: cd.titolo, sub: cd.sottotitolo || '', to: cd.countdownTo, fine: cd.fineTesto || '', col: cd.col || 'notte' }).then(render).catch(() => {});
-      return;
-    }
-    if (d.gcdedit) return openCdSheet();
+    if (d.gfacmetti) return gFaccia(d.gfacmetti, d.e);
+    if (gestTocca(d, b)) return;
     if (d.infomod) { infoMod = !infoMod; return render(); }
     if (d.wfqr) return openWfQr();
     if (d.iedit) return openInfoSheet(d.iedit);
@@ -5626,7 +6654,6 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (d.icopy) { navigator.clipboard?.writeText(d.icopy).then(() => toast('Copiato', 'copia', 'ok')).catch(() => toast('Non riesco a copiare', 'alert', 'err')); return; }
     if (d.wfshow) { const c = $('[data-wfpass]'); const hid = c.textContent.startsWith('•'); c.textContent = hid ? c.dataset.wfpass : '••••••••'; b.innerHTML = icon(hid ? 'eyeoff' : 'eye') + (hid ? 'Nascondi' : 'Mostra'); return; }
-    if (d.gcddel) { if (!isManager(me())) return; conferma({ ic: 'clock', t: 'Togliere il conto alla rovescia?', s: 'Sparisce dalla Home di tutti.', si: 'Togli' }).then(ok => ok && setPath('config/countdown', { on: false, titolo: '', to: '' }).then(() => { closeSheet(); render(); })).catch(() => {}); return; }
     if (d.gchats) {
       if (!isManager(me())) return;
       const on = !chatsOn();
@@ -5634,7 +6661,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return;
     }
     if (d.chat) { if (!chatsOn()) return; chatWith = d.chat; return go('chat'); }
-    if (d.pinopen) { vaiMsg(d.pinopen); pinK++; return; }
+    if (d.pinopen) { vaiMsg(d.pinopen); return; }
     if (d.pickphoto) return pickPhoto(d.pickphoto);
     if (d.photo) return openPhoto(d.photo);
     if (d.dmdel) {
@@ -5652,8 +6679,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.nudge) {
       const task = findTask(d.nudge);
       if (!task || state.done[d.nudge] || (state.nudges || {})[nudgeKey(task)]) return;
+      const qN = riqDi(b);
       setPath(`nudges/${nudgeKey(task)}`, { by: me(), to: task.who, kindLabel: KINDS[task.kind].label, dayLabel: dayLabel(task.t), at: Date.now() });
-      toast(`Ho ricordato a ${nick(task.who)}`, 'send');
+      timbra(qN, 'Toc toc!', 'giallo', ''); toast(`Ho ricordato a ${nick(task.who)}`, 'send');
       return;
     }
     if (d.payper) { const w = b.closest('form').what; w.value = w.value === d.payper ? '' : d.payper; w.dispatchEvent(new Event('input', { bubbles: true })); return; }
@@ -5809,7 +6837,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const pid = d.payok || d.payno, x = (state.pays || {})[pid];
       if (!inAttesa(x) || x.to !== me()) return;
       const n = nick(x.from);
-      if (d.payok) return void setPath(`pays/${pid}/ok`, Date.now()).then(() => toast(`${euro(x.amount)} arrivati da ${n}`, 'check', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => toast('Di nuovo da confermare', 'clock')).catch(() => {}))).catch(() => {});
+      if (d.payok) return void setPath(`pays/${pid}/ok`, Date.now()).then(() => colpo(null, 'Arrivati!', 'euro', 28, SOLDI)).then(() => toast(`${euro(x.amount)} arrivati da ${n}`, 'check', 'ok', () => setPath(`pays/${pid}/ok`, null).then(() => toast('Di nuovo da confermare', 'clock')).catch(() => {}))).catch(() => {});
       conferma({ ic: 'euro', t: 'Non ti sono arrivati?', s: `${esc(n)} dice di averti dato ${euro(x.amount)}. Se non li hai, il debito resta aperto.`, si: 'Non arrivati', no: 'Ricontrollo' })
         .then(ok => { const y = (state.pays || {})[pid]; if (ok && y && inAttesa(y)) return setPath(`pays/${pid}`, null).then(() => toast(`${n} ti deve ancora ${euro(y.amount)}`, 'euro', 'info')); }).catch(() => {});
       return;
@@ -5824,7 +6852,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         if (!ok) return;
         if (Math.round(balances()[d.settle] || 0) !== Math.round(v) || attese().some(x => x.from === d.settle || x.to === d.settle)) return toast('Il conto è appena cambiato, riguardalo', 'euro', 'info'); // intanto è arrivata un'altra spesa
         setPath(`pays/${pid}`, { type: 'saldo', by: me(), from: v > 0 ? d.settle : me(), to: v > 0 ? me() : d.settle, amount, at: Date.now(), ...(conf ? { attesa: true } : {}) })
-          .then(() => toast(conf ? `Chiesto a ${n} di confermare` : `Pari con ${n}`, conf ? 'clock' : 'check', 'ok', () => setPath(`pays/${pid}`, null).then(() => toast('Pagamento annullato', 'check')).catch(() => {}))).catch(() => {});
+          .then(() => { if (conf) timbra(null, 'Mandato!', 'giallo', 'euro'); else colpo(null, 'Siete pari!', 'euro', 28, SOLDI); }).then(() => toast(conf ? `Chiesto a ${n} di confermare` : `Pari con ${n}`, conf ? 'clock' : 'check', 'ok', () => setPath(`pays/${pid}`, null).then(() => toast('Pagamento annullato', 'check')).catch(() => {}))).catch(() => {});
       });
       return;
     }
@@ -5867,6 +6895,10 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const want = d.v === 'si';
       const cur = (p.going || {})[me()];
       setPath(`posts/${d.rsvp}/going/${me()}`, cur === want ? null : want);
+      const q = riqDi(b);
+      if (cur === want) timbra(q, 'Tolto', 'no', '');
+      else if (want) { colpo(q, p.type === 'insieme' ? 'Ci stai!' : 'Ci sei!'); facciaVola(q, d.rsvp); }
+      else timbra(q, 'Peccato!', 'no', '');
       if (cur !== want) toast(want ? `Ci sei: ${p.titolo}` : 'Ok, segnato che non ci sei', want ? 'check' : 'calendario', want ? 'ok' : 'info');
       return;
     }
@@ -5877,13 +6909,14 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return mkOpen('voto', d.poll === '1' ? '' : d.poll);
     }
     if (d.mention) return insertMention(b.closest('form')?.querySelector('textarea'), d.mention, !!d.replace);
-    if (d.smartmiss) { reportMissing(d.smartmiss); b.remove(); return; }
+    if (d.smartmiss) { reportMissing(d.smartmiss, b); b.remove(); return; }
     if (d.vote) {
       const p = state.posts[d.vote];
       if (!p) return;
       if (votoChiuso(p)) { toast('Il voto è chiuso', 'grafico'); return render(); }
       const cur = (p.votes || {})[me()];
       const o = Number(d.o);
+      barreVoto(d.vote);
       setPath(`posts/${d.vote}/votes/${me()}`, cur === o ? null : o);
       return;
     }
@@ -5938,6 +6971,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
 
     if (d.done) {
+      const qF = riqDi(b);
       if (b.closest('#sheet')) closeSheet();
       const task = findTask(d.done);
       // pulsante "Fatto" rimasto indietro: il turno è già segnato, non va tolto
@@ -5953,7 +6987,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         justDoneTask = d.done;
         setPath(`done/${d.done}`, { who: me(), by: me(), at: Date.now() }); // conta per chi l'ha fatto davvero
         toast(CHEERS[Math.floor(Math.random() * CHEERS.length)], 'stella', 'ok', () => setPath(`done/${d.done}`, null).then(() => toast('Ok, non è più segnato', 'check')).catch(() => {}));
-        emojiParty(partyFor(task.kind));
+        coriandoli(qF, 22); emojiParty(partyFor(task.kind)); esulta(me());
+        if (settimanaFatta(d.done)) setTimeout(() => colpo(null, 'Settimana finita!', 'corona', 30), 1950);
       }
       return;
     }
@@ -5993,12 +7028,12 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         .then(() => setPath(`posts/${d.accept}/acceptedBy`, me()))
         // ripreso dopo un "non posso più": il postino avvisa una volta sola per l'accettazione, quindi lo dice una risposta
         .then(() => Object.values(p.comments || {}).some(c => c && c.back) ? setPath(`posts/${d.accept}/comments/${uid()}`, { author: me(), text: 'Lo faccio io', at: Date.now() }) : null)
-        .then(() => toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap'));
+        .then(() => { colpo(null, 'Che amico!', 'cuore', 24); toast(`Fatto: ${p.kindLabel.toLowerCase()} di ${p.dayLabel} è tuo`, 'swap'); });
       }).catch(() => {});
       return;
     }
     if (d.miss) {
-      reportMissing(d.miss);
+      reportMissing(d.miss, b);
       if (!$('#sheet').hidden) closeSheet();
       return;
     }
@@ -6034,7 +7069,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.gsave) return saveDraft();
     if (d.greset) { gDraft = null; return render(); }
     if (d.solve) {
-      return takeItems(d.solve === '*' ? openMisses().map(m => m.id) : [d.solve]);
+      return takeItems(d.solve === '*' ? openMisses().map(m => m.id) : [d.solve], b.querySelector('.miss-box') || b);
     }
     if (d.rispa || d.nonrisp) {
       const id = d.rispa || d.nonrisp;
@@ -6062,10 +7097,43 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const p = state.posts[d.pin];
       if (!p || p.author !== me()) return;
       closeSheet();
+      if (fissoG(d.pin) || (cfgBa().soloG && !isManager(me()))) return toast('L\'ha deciso il gestore: chiedi a lui', 'lock');
       setPath(`posts/${d.pin}/pinned`, p.pinned ? null : true).then(() => toast(p.pinned ? 'Tolto dai fissati' : 'Fissato in Bacheca e in Home', 'check')).catch(() => {});
       return;
     }
     if (d.emopick) return apriReazioni(b, d.emopick);
+    if (d.ruota) return openRuota();
+    if (d.ruoq) { ruo.q = d.ruoq; ruo.chi = ''; $('#ruo [name=q]').value = d.ruoq; return ruoRidisegna(); }
+    if (d.ruochi) { if (ruo.gira) return; ruo.no.has(d.ruochi) ? ruo.no.delete(d.ruochi) : ruo.no.add(d.ruochi); ruo.chi = ''; ruo.g = 0; $('#ruo svg g').style.transform = ''; return ruoRidisegna(); }
+    if (d.ruovai) return ruoGira();
+    if (d.ruodillo) {
+      if (!ready || lim) return waitToast();
+      const v = ruoChi().find(x => x[0] === ruo.chi), id = uid();
+      if (!v) return;
+      closeSheet(); ultimaMia = id;
+      return void setPath(`posts/${id}`, { type: 'post', author: me(), at: Date.now(), text: `${ruo.q} La ruota ha scelto ${v[1]}.` }).then(() => toast('Scritto in Bacheca', 'chat', 'ok')).catch(() => {});
+    }
+    if (d.adesivo) return adApri(d.adesivo);
+    if (d.adno) return adChiudi();
+    if (d.adt && ad) return adTocca({ t: d.adt, r: storto(), s: 1 }, b);
+    if (d.adfo && ad) return ad.togli ? adElimina(d.adfo) : adTocca({ t: 'foto', f: d.adfo, r: storto(), s: 1 }, b);
+    if (d.adcrea) return tgApri();
+    if (d.adtogli && ad) { ad.togli = !ad.togli; return adPannello(); }
+    if (d.adscrivi && ad) { ad.scrivi = true; adPannello(); return ad.box.querySelector('input').focus(); }
+    if (d.adst) return adCambia(d.id, d.k, d.adst, b);
+    if (d.gadst) return rbStile(b);
+    if (d.gadcol) { adSegna(b); const x = adKey({ t: d.t, f: d.f }); return setPath(`config/ades/stili/${x}/${d.gadcol}`, d.gadcol === 'c' ? Number(d.v) : d.v || null).catch(() => {}); }
+    if (d.adgira) return adCambia(d.id, d.adgira, 'gira', b);
+    if (d.adgrande) return adCambia(d.id, d.adgrande, 'grande', b);
+    if (d.adapri) return ad ? adChiudi() : adApri();
+    if (d.tgfoto) return tgIn.click();
+    if (d.tgincolla) return tgIncolla();
+    if (d.tgrifai && tg) { if (tg.gia) return tgApri(); tg.cut = null; tg.pts = []; return tgFoglio(); }
+    if (d.tgmodo && tg) { tg.modo = d.tgmodo; tg.pts = []; if (tg.modo === 'tutta') return tgTaglia(); b.parentElement.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); $('#tgN').textContent = tgDice(); return tgDisegna(); }
+    if (d.pensiero) return apriPensiero(d.pensiero, b);
+    if (d.pzrisp) { chiudiRb(); return openPostSheet(`@${nick(d.pzrisp)} `); }
+    if (d.pzvia) return salvaPensiero('');
+    if (d.adsu) return adStacca(d.id, d.adsu);
     if (d.rbpiu) return allargaRb(d.rbpiu);
     if (d.whoreact) return apriChi(b, d.whoreact);
     if (d.react) return reagisci(d.react, d.r, b);
@@ -6095,9 +7163,19 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
   });
 
+  document.addEventListener('input', e => { if (ruo && e.target.closest('[data-form="ruoq"]')) { ruo.q = e.target.value.trim() || 'Chi tocca?'; ruo.chi = ''; ruoRidisegna(); } });
   document.addEventListener('submit', e => {
     const f = e.target;
     e.preventDefault();
+    if (f.dataset.form === 'ruoq') return f.q.blur();
+    if (f.dataset.form === 'ruoa') { // un amico nuovo entra subito in gioco, e resta tra i nomi per la prossima volta
+      const n = cap(f.n.value.trim().slice(0, 14));
+      if (!n || ruo.gira) return;
+      if (ruoDentro().length >= RUO_MAX) return toast(`Al massimo ${RUO_MAX} persone`, 'alert');
+      ruo.amici = [n, ...ruo.amici.filter(x => x !== n)].slice(0, 8); ruo.no.delete('a:' + n); ruo.chi = ''; ruo.g = 0; $('#ruo svg g').style.transform = '';
+      try { localStorage.setItem(LS_AMICI, JSON.stringify(ruo.amici)); } catch (e) {}
+      f.n.value = ''; return ruoRidisegna();
+    }
     if (f.dataset.form !== 'login' && (!ready || lim)) return waitToast(); // senza rete quello che hai scritto resta lì
     if (f.classList.contains('is-dv')) return dvFatto(f); // Invio dalla schermata "Chi divide?"
     if (f.closest('#sheet')) sheetDrafts = {};
@@ -6135,6 +7213,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (f.dataset.form === 'pass') return void changePass(f);
     if (f.dataset.form === 'gperson') return savePerson(f);
+    if (f.dataset.form === 'adesivo') return adParola(f.t.value);
+    if (f.dataset.form === 'tgsalva') return tgSalva();
+    if (f.dataset.form === 'pensiero') return salvaPensiero(f.t.value);
     if (f.dataset.form === 'gkind') {
       const label = f.label.value.trim();
       if (!label) { $('#gkErr').textContent = 'Scrivi il nome'; return; }
@@ -6206,6 +7287,13 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         .then(() => { render(); toast(old ? 'Salvata' : ognuno ? `Salvata: ve la ricordo per il ${fmt(utcKey(da))}` : `Salvata: si segna da sola il ${fmt(utcKey(da))}`, 'calendario', 'ok'); }).catch(() => {});
       return;
     }
+    if (f.dataset.form === 'gpremio') {
+      const n = f.n.value.trim().slice(0, 28);
+      if (!isManager(me()) || !n) return;
+      const id = f.dataset.id === 'new' ? uid() : f.dataset.id;
+      closeSheet();
+      return void setPath(`config/premi/${id}`, { n, ic: f.ic.value || 'corona', dato: f.dato.value, verso: f.verso.value }).then(() => { render(); toast('Salvato, vale per tutti', 'corona', 'ok'); }).catch(() => {});
+    }
     if (f.dataset.form === 'gfac') {
       if (!isManager(me())) return;
       const err = $('#gfacErr'), nome = f.nome.value.trim().slice(0, 40), ogni = Number(f.ogni.value), primo = f.primo.value;
@@ -6220,15 +7308,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       closeSheet();
       return;
     }
-    if (f.dataset.form === 'gcd') {
-      if (!isManager(me())) return;
-      const to = `${f.day.value}T${f.time.value || '00:00'}:00`;
-      if (!f.titolo.value.trim() || isNaN(Date.parse(to))) { $('#gcdErr').textContent = 'Scrivi titolo, giorno e ora'; return; }
-      setPath('config/countdown', { on: true, titolo: f.titolo.value.trim().slice(0, 30), sub: f.sub.value.trim().slice(0, 60), to, fine: f.fine.value.trim().slice(0, 40), col: (f.querySelector('[name=col]:checked') || {}).value || 'notte' })
-        .then(() => { toast('Conto alla rovescia salvato', 'clock', 'ok'); render(); }).catch(() => {});
-      closeSheet();
-      return;
-    }
+    if (/^g(riq|adn|facce)$/.test(f.dataset.form)) return gestForm(f);
     if (f.dataset.form === 'gsirio') {
       if (!isManager(me())) return;
       const day = f.day.value, fasce = f.tipo.value === 'fasce', err = $('#gsrErr'), nota = f.nota.value.trim().slice(0, 40);
@@ -6303,6 +7383,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
           toast(`${ko ? 'Foto non salvata, il resto sì' : 'Corretta'}: ${euro(cents)} in ${inN}`, 'check', 'ok', () => { clearTimeout(drop); setPath(`pays/${vecchio}`, vx).then(() => setPath(`pays/${pid}`, null)).then(() => toast('Rimessa com\'era', 'check')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
           return;
         }
+        colpo(null, euro(cents), 'euro', 22, SOLDI);
         toast(`${ko ? 'Foto non salvata, cifra sì' : 'Segnato'}: ${euro(cents)}, ${dv.quote ? `diviso in ${inN}` : inN > 1 ? `${euro(cents / inN)} a testa` : `tutto a ${nick(tra[0])}`}`, 'cart', 'ok', () => { if (/^(mandaconto|pareggia)$/.test($('#sheet').dataset.kind)) closeSheet(); setPath(`pays/${pid}`, null).then(() => toast('Spesa tolta', 'trash')).catch(() => {}); if (fid) setPath(`foto/${fid}`, null, true).catch(() => {}); });
         if (amici.length && !$('#sheet').classList.contains('open')) openConto(pid); // c'è qualcuno fuori casa: il conto è pronto da mandare
         else if (who === me() && !$('#sheet').classList.contains('open')) openPareggia(daPareggiare(prima), true);
@@ -6358,7 +7439,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       f.item.value = '';
       if (f.id !== 'dock') f.item.blur();
       f.classList.remove('has-text');
-      reportMissing(v);
+      reportMissing(v, f);
       f.querySelector('[data-smart]') && (f.querySelector('[data-smart]').innerHTML = '');
       if (!$('#sheet').hidden) closeSheet();
     }

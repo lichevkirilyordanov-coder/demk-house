@@ -4,12 +4,19 @@
    ============================================================ */
 window.ICONS = {
   // pulizie
-  scopa:   '<path d="M20 4l-7.2 7.2"/><path d="M10.6 9.8l3.6 3.6-4.2 7.1L3.5 14z"/><path d="M6.6 16.8l2.2 2.2M4.9 19.1l1 1"/>',
-  mocio:   '<path d="M16.5 3 12 13"/><path d="M7 13h10l1.6 7.5H5.4z"/><path d="M9 16.5v4M12 16.5v4M15 16.5v4"/>',
-  bagno:   '<path d="M6 3.5h5v6.5H6z"/><path d="M3.8 10h16.4c0 4.2-3.4 7.2-7.6 7.2h-1.2c-4.2 0-7.6-3-7.6-7.2z"/><path d="M8.5 17l-.8 3.5h8.6l-.8-3.5"/>',
+  scopa:   '<path d="M20.8 3.2 13.4 10.6"/><path fill="currentColor" fill-opacity=".28" d="M9.9 9.6l4.5 4.5c.2 3-2.9 6.6-10.9 6.9.3-8 3.4-11.6 6.4-11.4z"/><path d="M6.6 17.6l2.6-2.6M10.6 18.2l1-2.2"/>',
+  mocio:   '<path d="M18.6 2.6 15.4 9.6"/><path fill="currentColor" fill-opacity=".28" d="M4.2 9.6h15.6l-1.5 9.9a1.8 1.8 0 0 1-1.8 1.5h-9a1.8 1.8 0 0 1-1.8-1.5z"/><path d="M5 14.2c1.4-1.1 2.7-1.1 4.1 0s2.7 1.1 4.1 0 2.7-1.1 4.1 0 1.2.8 1.7.7"/>',
+  bagno:   '<path d="M5 3h5.6v7.2H5z"/><path fill="currentColor" fill-opacity=".28" d="M3.6 10.2h16.8c0 4-3.1 7-7.2 7h-2.4c-4.1 0-7.2-3-7.2-7z"/><path d="M8.6 17l-.9 4h8.6l-.9-4M7.8 5.8v1"/>',
   stella:  '<path d="M12 3.2l2.1 5.7 5.7 2.1-5.7 2.1L12 18.8l-2.1-5.7L4.2 11l5.7-2.1z"/><path d="M19 17.5v3M17.5 19h3"/>',
   divano:  '<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3.5 11.5a2 2 0 0 1 3.5 1.3V15h10v-2.2a2 2 0 1 1 3.5 1.3V18H3.5z"/><path d="M5.5 18v2M18.5 18v2"/>',
   bolle:   '<circle cx="9" cy="14" r="5"/><circle cx="17" cy="7.5" r="3"/><circle cx="18" cy="16.5" r="1.6"/><path d="M7 12.5a2.5 2.5 0 0 1 2-1.5"/>',
+  forbici: '<circle cx="6" cy="6.5" r="2.8"/><circle cx="6" cy="17.5" r="2.8"/><path d="M8.2 8.3L20 18.5M8.2 15.7L20 5.5"/>',
+  incolla: '<path d="M8.5 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1.5"/><path d="M9 3h6v4H9z"/>',
+  tondo:   '<circle cx="12" cy="12" r="8.5"/>',
+  adesivo: '<path d="M20 12.5V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h5.5z"/><path d="M12.5 20v-4.5a3 3 0 0 1 3-3H20"/>',
+  ruota:   '<circle cx="12" cy="13" r="8"/><path d="M12 13V5M12 13l6.9 4M12 13l-6.9 4"/><path d="M10 2.2h4L12 5.4z"/>',
+  corona:  '<path d="M4 17.5L3 7.5l5 4 4-6.5 4 6.5 5-4-1 10z"/><path d="M4.5 20.5h15"/>',
+  fantasma:'<path d="M5 20V11a7 7 0 0 1 14 0v9l-2.4-1.8L14.3 20 12 18.2 9.7 20l-2.3-1.8z"/><path d="M9.5 11h.01M14.5 11h.01"/>',
   // interfaccia
   check:   '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x:       '<path d="M6 6l12 12M18 6 6 18"/>',
