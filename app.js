@@ -3968,23 +3968,24 @@
   function testaPrima() {
     const h = document.querySelector(TESTA);
     if (!h) return null;
-    const cs = getComputedStyle(h), b = h.querySelector('.testa-b'), y = (b || h).getBoundingClientRect().bottom, lett = h.querySelector('.pf-top .av');
-    const uscita = y < ($('.top')?.offsetHeight || 60); // era già uscita scorrendo
-    const t = { y: uscita ? 0 : y, col: uscita ? '' : h._col || cs.backgroundColor, omb: h._omb || cs.boxShadow, pad: cs.padding, h: uscita || window.scrollY > 4 ? null : h, lett: lett && !uscita ? lett.getBoundingClientRect() : null };
+    const cs = getComputedStyle(h), b = h.querySelector('.testa-b'), y = (b || h).getBoundingClientRect().bottom;
+    const alta = $('.top')?.offsetHeight || 60, uscita = y < alta; // era già uscita scorrendo
+    const t = { y: uscita ? alta : y, pad: cs.padding, h: uscita || window.scrollY > 4 ? null : h };
     h.querySelectorAll('.testa-b, .testa-g').forEach(x => x.remove());
     return t;
   }
-  function testaMuovi(t0) {
+  function testaMuovi(t0, svelta) {
+    const D = svelta ? 200 : 480;
     const h = document.querySelector(TESTA);
     if (!h || !t0 || window.scrollY > 4) return 0;
     const cs = getComputedStyle(h), d = t0.y - h.getBoundingClientRect().bottom, b = document.createElement('div');
     h._col = cs.backgroundColor; h._omb = cs.boxShadow;
     b.className = 'testa-b';
-    [[h._col, h._omb], t0.col && t0.col !== h._col ? [t0.col, t0.omb] : null].forEach(x => { if (!x) return; const i = document.createElement('i'); i.style.background = x[0]; i.style.boxShadow = x[1]; b.append(i); });
+    const fondo = document.createElement('i'); // il colore è subito quello nuovo, come la barra e la fascia dell'orario: si muove solo la forma
+    fondo.style.background = h._col; fondo.style.boxShadow = h._omb; b.append(fondo);
     h.append(b); h.classList.add('testa-mov');
-    b.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 480, easing: MOTO });
-    if (b.children[1]) b.children[1].animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-out', fill: 'forwards' });
-    if (t0.h) { // le scritte di prima sfumano
+    b.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: D, easing: MOTO });
+    if (t0.h && !svelta) { // le scritte di prima sfumano
       const g = document.createElement('div');
       g.className = 'testa-g'; g.inert = true; g.setAttribute('aria-hidden', 'true');
       t0.h.style.cssText = `margin:0;padding:${t0.pad};background:none;box-shadow:none`;
@@ -3993,9 +3994,8 @@
       g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130, easing: 'ease-out', fill: 'forwards' });
       setTimeout(() => g.remove(), 140);
     }
-    document.body.classList.add('testa-in');
     clearTimeout(testaT);
-    testaT = setTimeout(() => { document.body.classList.remove('testa-in'); b.remove(); h.classList.remove('testa-mov'); delete h._col; delete h._omb; }, 490);
+    testaT = setTimeout(() => { b.remove(); h.classList.remove('testa-mov'); delete h._col; delete h._omb; }, D + 10);
     return d;
   }
   // quello che si vede entra a scaletta: prima i riquadri, poi le righe che hanno dentro
@@ -4046,12 +4046,13 @@
     c.querySelector('.logo-roof').animate([{ transform: 'none' }, { transform: 'translateY(-20px) rotate(5deg)' }, { transform: 'translateY(2px)' }, { transform: 'none' }], { duration: 520, delay: 30, easing: 'ease-out' });
   });
   // una letterina vola da un posto all'altro, sopra a tutto
+  let volo = null;
   function volaLettera(el, a) {
     const z = el.getBoundingClientRect(), st = getComputedStyle(el), v = el.cloneNode(true);
     if (!z.width || !a.width) return;
     Object.assign(v.style, { position: 'fixed', left: z.left + 'px', top: z.top + 'px', width: z.width + 'px', height: z.height + 'px', borderRadius: st.borderRadius, fontSize: st.fontSize, background: st.backgroundColor, color: st.color, boxShadow: st.boxShadow, margin: 0, zIndex: 80, pointerEvents: 'none', transformOrigin: '0 0' });
     v.setAttribute('aria-hidden', 'true');
-    document.body.append(v); el.style.opacity = 0;
+    document.body.append(v); el.style.opacity = 0; volo = v;
     v.animate([{ transform: `translate(${a.left - z.left}px, ${a.top - z.top}px) scale(${a.width / z.width})` }, { transform: 'none' }], { duration: 520, easing: MOTO });
     setTimeout(() => { v.remove(); el.style.opacity = ''; }, 520);
   }
@@ -4094,10 +4095,13 @@
     lastSig = sig;
     const v = vista(), screenChanged = lastScreen !== screen || lastVista !== v, muovi = screenChanged && !!lastScreen && moto(), stessa = lastScreen === screen;
     const a = rango(lastVista), z = rango(v), verso = !muovi || (Math.max(a, z) === 10 && Math.min(a, z) < 10) ? 0 : Math.sign(z - a), t0 = muovi ? testaPrima() : null;
+    const esce = muovi && a >= 10 && z < a; // tornando indietro da Profilo, Info casa e Gestione si fa in fretta: un solo movimento corto
+    if (screenChanged) volo?.remove(); // la lettera dell'entrata non resta a volare sulla pagina nuova
     view.innerHTML = html;
     fermaY();
     const sc = view.querySelector('.screen');
     if (!screenChanged || muovi) sc?.classList.add('no-anim');
+    const lastPag = lastScreen;
     lastVista = v;
     lastScreen = screen;
     Object.assign(document.documentElement.dataset, { pag: screen, io: me() || '' }); // di giorno lo sfondo prende la tinta della pagina
@@ -4106,19 +4110,20 @@
     const sotto = SOTTO.includes(screen), eraSotto = document.body.classList.contains('has-back');
     document.body.classList.toggle('has-back', sotto);
     if (sotto) $('#indietro').setAttribute('aria-label', `Torna a ${screen === 'gestione' && gTab ? 'Gestione casa' : { oggi: 'Home', turni: 'Turni', spesa: 'Spesa', bacheca: 'Bacheca', chat: 'Chat', profilo: 'Profilo', gestione: 'Gestione casa', info: 'Info casa' }[(via[via.length - 1] || { s: 'oggi' }).s]}`);
-    if (muovi && sotto !== eraSotto) $(sotto ? '#indietro' : '.top .logo').animate([{ opacity: 0, transform: `translateX(${sotto ? 18 : -18}px)` }, { opacity: 1, transform: 'none' }], { duration: 440, easing: MOTO });
+    if (muovi && sotto !== eraSotto) $(sotto ? '#indietro' : '.top .logo').animate([{ opacity: 0, transform: `translateX(${sotto ? 18 : -18}px)` }, { opacity: 1, transform: 'none' }], { duration: esce ? 180 : 440, easing: MOTO });
+    if (muovi && lastPag === 'profilo' && screen !== 'profilo') $('#meChip').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
     updateDock();
     // cambiando pagina il colore della barra cambia subito (la dissolvenza è solo scorrendo)
     if (screenChanged) { document.body.classList.add('top-swap'); setTimeout(() => document.body.classList.remove('top-swap'), 120); }
-    const dTesta = muovi ? testaMuovi(t0) : 0;
+    const dTesta = muovi ? testaMuovi(t0, esce) : 0;
     onScroll();
-    // profilo: la tua lettera scende dal tasto in alto e si ingrandisce; uscendo torna al suo posto
+    // profilo: la tua lettera scende dal tasto in alto e si ingrandisce; uscendo il tasto ricompare e basta
     if (muovi) {
       const pa = view.querySelector('.pf-top .av'), ca = $('#meChip .av');
-      if (pa && ca && !stessa && window.scrollY < 4) volaLettera(pa, ca.getBoundingClientRect());
-      else if (t0 && t0.lett && ca) volaLettera(ca, t0.lett);
-      if (sc) entraPagina(sc, verso, dTesta, stessa);
-      if (!stessa) { view.querySelectorAll('[data-conta]').forEach(contaSu); if (screen === 'profilo') svegliaProfilo(view); }
+      if (esce) { if (sc) [...sc.children].filter(x => !x.matches('.today-mini')).forEach(x => (x.matches('.today, .phead') ? [...x.children].filter(y => !y.matches('.testa-b')) : [x]).forEach(y => y.animate([{ opacity: 0, translate: '0 8px' }, {}], { duration: 180, easing: 'ease-out' }))); }
+      else if (screen === 'profilo' && pa && ca && !stessa && window.scrollY < 4) volaLettera(pa, ca.getBoundingClientRect());
+      if (sc && !esce) entraPagina(sc, verso, dTesta, stessa);
+      if (!stessa && !esce) { view.querySelectorAll('[data-conta]').forEach(contaSu); if (screen === 'profilo') svegliaProfilo(view); }
     }
     if (document.body.classList.contains('typing')) riguarda(700); // il campo può essere sparito con la pagina vecchia
     if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
@@ -4356,12 +4361,24 @@
     requestAnimationFrame(() => { scrollTick = false; updateTop(); });
   }
   // la fascia dell'orario prende il colore di quello che ha sotto (Android e iPhone meno recenti; dagli altri lo legge il telefono)
-  let tintaK = '';
+  const velo = document.createElement('div');
+  velo.id = 'velo'; document.body.append(velo);
+  velo.addEventListener('click', () => { if ($('#backdrop').classList.contains('open')) closeSheet(); });
   function tintaAlto() {
     const meta = $('meta[name="theme-color"]'), g = $('#gate'), b = document.body.classList, su = g && !g.hidden && g.dataset.stage !== 'via', bg = su && g._chi && [...g.querySelectorAll('.gk-bg')].pop();
     const st = getComputedStyle(document.documentElement), c = su ? getComputedStyle(bg || g).backgroundColor : b.contains('has-head') && !b.contains('scrolled') ? st.getPropertyValue('--top-col') : st.getPropertyValue('--bg');
-    if (meta && c.trim() && c !== tintaK) meta.content = tintaK = c.trim();
+    if (!c.trim()) return;
+    // sotto un foglio la pagina si scurisce: lo devono sapere anche le fasce di Safari, che copiano il colore di quello che sta in cima
+    const veli = [...document.querySelectorAll('#backdrop.open, #cf.on .cf-bg, .lightbox')].map(x => getComputedStyle(x).backgroundColor.match(/[\d.]+/g).map(Number));
+    if (velo._k === (velo._k = c + veli.join('|'))) return; // scorrendo non si rifà il conto
+    velo.style.backgroundColor = c;
+    const base = getComputedStyle(velo).backgroundColor.match(/[\d.]+/g).map(Number);
+    const scuro = `rgb(${veli.reduce((p, v) => p.map((x, i) => x + (v[i] - x) * (v[3] ?? 1)), base.slice(0, 3)).map(Math.round).join(', ')})`;
+    velo.style.backgroundColor = scuro; velo.classList.toggle('on', !!veli.length);
+    document.documentElement.style.backgroundColor = veli.length ? scuro : '';
+    if (meta) meta.content = scuro;
   }
+  new MutationObserver(tintaAlto).observe(document.body, { childList: true }); // foto a tutto schermo che si aprono e si chiudono
   function updateTop() {
     {
       const y = window.scrollY;
@@ -4455,7 +4472,7 @@
   const MOTO = 'cubic-bezier(.32, .72, 0, 1)';
   const moto = () => !calm() && !!document.body.animate;
   const sheetTop = () => $('#sheet').getBoundingClientRect().top;
-  const GRUPPI = '.mk-grid, .lv-grid, .quick-grid, .sh-grid, #mk, #aw, .awx, .pl-g, .pl-g > div, .mk-card, .sheet-form';
+  const GRUPPI = '#srLista, .sr-list, .mk-grid, .lv-grid, .quick-grid, .sh-grid, #mk, #aw, .awx, .pl-g, .pl-g > div, .mk-card, .sheet-form';
   const pezzi = el => [...el.children].filter(x => !x.matches('.sheet-grip, .sh-ghost, .ps, .new-head')).flatMap(x => x.matches(GRUPPI) ? pezzi(x) : [x]);
   const entra = (l, dopo = 30) => l.forEach((x, i) => x.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay: dopo + Math.min(i, 11) * 22, easing: MOTO, fill: 'backwards' }));
   // il foglio è già alto giusto: parte da dov'era e scivola al suo posto. Torna di quanto è spostato all'inizio
@@ -4544,7 +4561,7 @@
     sheetSeq++;
     void sh.offsetWidth; // si apre subito, senza aspettare il fotogramma dopo: anche su un telefono lento il primo tocco conta
     sh.classList.add('open'); $('#backdrop').classList.add('open');
-    document.body.classList.add('sheet-open');
+    document.body.classList.add('sheet-open'); tintaAlto();
     setTimeout(() => sh.querySelector('button, input')?.focus({ preventScroll: true }), 50);
   }
   function closeSheet() {
@@ -4554,7 +4571,7 @@
     sheetSeq++;
     sh.classList.remove('open');
     $('#backdrop').classList.remove('open');
-    document.body.classList.remove('sheet-open');
+    document.body.classList.remove('sheet-open'); tintaAlto();
     sheetTimer = setTimeout(() => { sh.hidden = true; }, 380);
     $('#meChip').setAttribute('aria-expanded', 'false');
     lastFocus?.focus?.({ preventScroll: true });
@@ -4563,7 +4580,7 @@
       if (seq !== sheetSeq) return;
       clearTimeout(sheetTimer);
       sh.hidden = false; void sh.offsetWidth;
-      sh.classList.add('open'); $('#backdrop').classList.add('open'); document.body.classList.add('sheet-open');
+      sh.classList.add('open'); $('#backdrop').classList.add('open'); document.body.classList.add('sheet-open'); tintaAlto();
     }, 'Riapri');
   }
 
@@ -4816,7 +4833,7 @@
         chiuso = true;
         document.removeEventListener('keydown', tasti, true);
         sotto.forEach(x => { x.inert = false; });
-        el.classList.remove('on'); el.removeAttribute('id'); el.inert = true;
+        el.classList.remove('on'); el.removeAttribute('id'); el.inert = true; tintaAlto();
         setTimeout(() => el.remove(), calm() ? 0 : 320);
         prima?.focus?.({ preventScroll: true });
         ok(v);
@@ -4826,7 +4843,7 @@
       document.body.append(el);
       sotto.forEach(x => { x.inert = true; });
       document.addEventListener('keydown', tasti, true);
-      void el.offsetHeight; el.classList.add('on');
+      void el.offsetHeight; el.classList.add('on'); tintaAlto();
       el.querySelector('.es-no').focus({ preventScroll: true });
     });
   }
@@ -5318,37 +5335,85 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   }
   setInterval(() => { if (!document.hidden) updateSirio(); }, 15000);
   window.addEventListener('resize', () => { sirioSig = ''; updateSirio(); });
-  function openSirioSheet(dir = 'emi', st = 'ann') {
+  // il foglio: prima fra quanto passa, poi dove vai e da dove parti, sotto gli orari che restano
+  function sirioDati(dir, st, tutti) {
+    const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes(), n = sirioNext(dir, st, now), svc = sirioDay(now);
+    if (!n) return { hero: '<div class="sr-hero"><div class="sr-h1"><b>Nessuna corsa</b><span>Nei prossimi giorni il Sirio non passa</span></div></div>', lista: '' };
+    const oggi = n.k === 0, giorno = sirioDay(n.date), corse = sirioTimes(dir, st).filter(x => inBands(giorno, sMin(x.t)));
+    const passata = x => oggi && sMin(x.t) < nowM, poi = corse.filter(x => sMin(x.t) > sMin(n.t)).slice(0, 2).map(x => x.t);
+    const attesa = !oggi ? (n.k === 1 ? 'Domani' : cap(GIORNI[n.day])) : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tra ', ''));
+    const perche = oggi ? '' : svc.off ? (svc.sp ? `Oggi non passa${svc.why !== 'non passa' ? `: ${svc.why}` : ''}` : svc.why) : 'Per oggi le corse sono finite';
+    const ore = {};
+    corse.filter(x => tutti || !passata(x)).forEach(x => { const h = x.t.split(':')[0]; (ore[h] = ore[h] || []).push(x); });
+    const via = corse.filter(passata).length;
+    return {
+      hero: `<div class="sr-hero">
+        <div class="sr-h1"><small>Da ${SIRIO_ST[st][0]} verso ${SIRIO_DIR[dir][0]}</small><b>${attesa}</b><span>alle ${n.t}${n.note ? `, ${n.note}` : ''}</span></div>
+        <span class="sr-hero-ic">${icon('tram')}</span>
+        ${perche ? `<p>${esc(perche)}</p>` : poi.length ? `<p>Poi ${poi.map(t => `<i>${t}</i>`).join('')}</p>` : '<p>È l\'ultimo di oggi</p>'}
+      </div>${!svc.off && svc.bands ? `<p class="sr-warn">${icon('alert')}Oggi passa solo ${bandsTxt(svc)}${svc.nota ? `: ${esc(svc.nota)}` : ''}</p>` : ''}`,
+      lista: `<div class="sr-cap"><p class="sp-kick sr-kick">${oggi ? tutti ? 'Tutti gli orari di oggi' : 'Ancora oggi' : n.k === 1 ? 'Domani' : cap(GIORNI[n.day])}</p>${via ? `<button class="sr-past" data-sirio="${dir}" data-st="${st}" data-past="${tutti ? '' : 1}" type="button">${tutti ? 'Nascondi i passati' : 'Vedi i passati'}</button>` : ''}</div>
+        <div class="sr-list">${Object.entries(ore).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(x => `<span class="sr-t ${passata(x) ? 'past' : ''} ${oggi && x.t === n.t ? 'next' : ''}">${x.t}${x.note ? '<i>*</i>' : ''}</span>`).join('')}</div>`).join('')}</div>
+        <p class="sr-foot">Non passa la domenica e nei giorni di festa.${corse.some(x => x.note) ? ' * Arriva solo alla Stazione FS.' : ''} Orari ARST di dicembre 2026.</p>`
+    };
+  }
+  let srVista = null;
+  // il numero grande gira come un contatore: il vecchio esce in alto, il nuovo entra da sotto
+  function srGira(b, prima) {
+    if (!b || b.textContent === prima) return;
+    const v = document.createElement('i'), k = { duration: 420, easing: MOTO, fill: 'both' };
+    v.textContent = prima; v.setAttribute('aria-hidden', 'true');
+    const n = document.createElement('i'); n.textContent = b.textContent;
+    b.replaceChildren(n, v);
+    v.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], k);
+    n.animate([{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], k);
+    setTimeout(() => v.remove(), 420);
+  }
+  // il tram arriva dal lato giusto e frena
+  function srArriva(dir, dopo = 0) {
+    const x = dir === 'emi' ? -1 : 1, h = $('#srHero');
+    h.querySelector('.sr-hero-ic .ic')?.animate([{ transform: `translateX(${x * 62}px)` }, { transform: `translateX(${x * -4}px) skewX(${x * 7}deg)`, offset: .7 }, { transform: 'none' }], { duration: 760, delay: dopo, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' });
+    h.querySelectorAll('.sr-hero p i').forEach((c, i) => c.animate([{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1.06)', offset: .65 }, { transform: 'none' }], { duration: 340, delay: dopo + 140 + i * 70, easing: 'ease-out', fill: 'backwards' }));
+  }
+  // come: 'giro' ha cambiato direzione · 'ferma' ha cambiato fermata · 'lista' mostra o nasconde i passati · '' passa il tempo
+  function srAggiorna(come) {
+    const [dir, st, tutti] = srVista, d = sirioDati(dir, st, tutti), h = $('#srHero'), l = $('#srLista'), prima = h.querySelector('b').textContent;
+    const top0 = come && moto() ? sheetTop() : null, nuovaLista = l._era !== d.lista;
+    if (h._era !== d.hero) {
+      h._era = d.hero; h.innerHTML = d.hero;
+      if (moto()) { srGira(h.querySelector('b'), prima); if (come === 'giro' || come === 'ferma') srArriva(dir); }
+    }
+    if (nuovaLista) { l._era = d.lista; l.innerHTML = d.lista; if (come && moto()) entra([...l.querySelectorAll('.sr-row')].slice(0, 12), 20); }
+    if (top0 !== null) scivola(top0);
+  }
+  function openSirioSheet(dir = 'emi', st = 'ann', tutti = false) {
     $('#sheet').dataset.locked = '0';
     if (dir === st) dir = dir === 'emi' ? 'smp' : 'emi'; // dal capolinea si parte solo dall'altra parte
-    const oldX = $('#sheet .sr-stops')?.scrollLeft;
-    const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
-    const n = sirioNext(dir, st, now), svc = sirioDay(now), today = !svc.off;
-    const list = sirioTimes(dir, st).filter(x => !today || inBands(svc, sMin(x.t)));
-    const hours = {};
-    list.forEach(x => { const h = x.t.split(':')[0]; (hours[h] = hours[h] || []).push(x); });
-    const why = !today ? (svc.sp ? `Oggi il Sirio non passa${svc.why !== 'non passa' ? `: ${svc.why}` : ''}` : svc.why) : 'Per oggi le corse sono finite';
-    const only = SIRIO_ST[st] && (st === 'emi' || st === 'smp');
+    const solo = st === 'emi' || st === 'smp', era = $('#sheet.open #srHero') && srVista;
+    srVista = [dir, st, tutti];
+    const segna = () => {
+      const s = $('#srDove'), seg = s.querySelector('.seg'); seg.dataset.d = dir; s.classList.toggle('no', solo); s.inert = solo;
+      seg.querySelectorAll('.seg-b').forEach(b => { b.dataset.st = st; b.classList.toggle('on', b.dataset.sirio === dir); b.setAttribute('aria-selected', b.dataset.sirio === dir); });
+      const row = $('#sheet .sr-stops');
+      row.querySelectorAll('.sr-stop').forEach(b => { b.dataset.sirio = dir; b.classList.toggle('on', b.dataset.st === st); b.setAttribute('aria-pressed', b.dataset.st === st); });
+      const on = row.querySelector('.on');
+      row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2, behavior: era && !calm() ? 'smooth' : 'auto' });
+    };
+    if (era) { segna(); srAggiorna(era[1] !== st ? 'ferma' : era[0] !== dir ? 'giro' : 'lista'); return; }
+    const d = sirioDati(dir, st, tutti);
     openSheet(`${foglio('sirio', 'Sirio')}
-      <p class="sp-kick sr-kick sr-kick-1">Da che fermata parti?</p>
-      <div class="sr-stops">${Object.entries(SIRIO_ST).map(([k, [, short]]) => `<button class="sr-stop ${k === st ? 'on' : ''}" data-sirio="${dir}" data-st="${k}" type="button" aria-pressed="${k === st}">${k === 'ann' ? icon('casa') : ''}${short}</button>`).join('')}</div>
-      ${only ? '' : `<div class="seg" role="tablist">${Object.entries(SIRIO_DIR).map(([k, [short]]) => `<button class="seg-b ${k === dir ? 'on' : ''}" data-sirio="${k}" data-st="${st}" type="button" role="tab" aria-selected="${k === dir}">${icon(k === 'emi' ? 'right' : 'left')}${short}</button>`).join('')}</div>`}
-      <div class="sr-hero">
-        <span class="sr-hero-ic">${icon('tram')}</span>
-        <div><small>${SIRIO_DIR[dir][1]}</small>${n ? `<b>${n.k === 0 ? n.t : cap(sirioWhen(n))}</b>
-        <span>${n.k === 0 ? `${sirioWait(n)}${n.after ? ` · poi alle ${n.after}` : ' · è l\'ultimo di oggi'}` : esc(why)}</span>${n.note ? `<em>Questa corsa ${n.note}</em>` : ''}` : `<b>Nessuna corsa</b><span>${esc(why)}</span>`}</div>
-      </div>
-      ${today && svc.bands ? `<p class="sr-warn">${icon('alert')}Oggi passa solo ${bandsTxt(svc)}${svc.nota ? `: ${esc(svc.nota)}` : ''}</p>` : ''}
-      <p class="sp-kick sr-kick">Tutti gli orari da ${SIRIO_ST[st][0]}</p>
-      <div class="sr-list">${Object.entries(hours).map(([h, ts]) => `<div class="sr-row"><span class="sr-h">${h}</span>${ts.map(x => {
-        const past = today && sMin(x.t) < nowM, next = !!n && n.k === 0 && x.t === n.t;
-        return `<span class="sr-t ${past ? 'past' : ''} ${next ? 'next' : ''}">:${x.t.split(':')[1]}${x.note ? '<i>*</i>' : ''}</span>`;
-      }).join('')}</div>`).join('')}</div>
-      <p class="sr-foot">Dal lunedì al sabato: domeniche e feste non passa.${list.some(x => x.note) ? ' * Arriva solo alla Stazione FS.' : ''} Orari ARST di dicembre 2026.</p>`);
-    const row = $('#sheet .sr-stops'), on = row && row.querySelector('.on');
-    if (on) { if (oldX !== undefined) row.scrollLeft = oldX; row.scrollTo({ left: on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2, behavior: oldX === undefined || calm() ? 'auto' : 'smooth' }); }
-    setTimeout(() => { const l = $('#sheet .sr-list'), t = l && l.querySelector('.sr-t.next'); if (t) l.scrollTo({ top: t.offsetTop - l.offsetTop - l.clientHeight / 2 + 20, behavior: calm() ? 'auto' : 'smooth' }); }, 380);
+      <div id="srHero">${d.hero}</div>
+      <div id="srDove"><div><p class="sp-kick sr-kick">Dove vai?</p>
+      <div class="seg" role="tablist">${Object.entries(SIRIO_DIR).map(([k, [short]]) => `<button class="seg-b" data-sirio="${k}" type="button" role="tab">${icon(k === 'emi' ? 'right' : 'left')}${short}</button>`).join('')}</div></div></div>
+      <p class="sp-kick sr-kick">Da dove parti?</p>
+      <div class="sr-stops">${Object.entries(SIRIO_ST).map(([k, [, short]]) => `<button class="sr-stop" data-st="${k}" type="button">${k === 'ann' ? icon('casa') : ''}${short}</button>`).join('')}</div>
+      <div id="srLista">${d.lista}</div>`);
+    $('#srHero')._era = d.hero; $('#srLista')._era = d.lista;
+    segna();
+    if (moto()) srArriva(dir, 260);
   }
+  // a foglio aperto i minuti scendono da soli
+  setInterval(() => { if (!document.hidden && $('#sheet.open #srHero')) srAggiorna(''); }, 5000);
   // giorni speciali (scioperi, feste con corse ridotte, domeniche con servizio): li scrive il gestore
   function openSirioDaySheet(ymd) {
     const v = sirioSpecials()[ymd] || {}, isNew = !sirioSpecials()[ymd];
@@ -5407,7 +5472,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (d.blgo) document.getElementById('bollette')?.scrollIntoView({ block: 'center' });
       return;
     }
-    if (d.sirio) return openSirioSheet(d.sirio, d.st);
+    if (d.sirio) return openSirioSheet(d.sirio, d.st, !!d.past);
     if (d.gsir) { if (isManager(me())) openSirioDaySheet(d.gsir); return; }
     if (d.gsirdel) {
       if (!isManager(me())) return;
