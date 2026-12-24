@@ -140,8 +140,6 @@
   function applyPrefs() {
     document.documentElement.dataset.theme = localStorage.getItem(LS_THEME) || 'night';
     document.documentElement.classList.toggle('calm', localStorage.getItem(LS_CALM) === '1');
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = document.documentElement.dataset.theme === 'day' ? '#eef1f5' : '#111827';
   }
   applyPrefs();
   let state = { done: {}, posts: {}, swaps: {}, away: {}, tonight: {}, pays: {}, nudges: {}, prefs: {}, config: null };
@@ -210,7 +208,7 @@
           applyPeople(v);
           try { localStorage.setItem(LS_PEOPLE, JSON.stringify(v)); } catch (e) {}
           const g = $('#gate');
-          if (g && !g.hidden && g.dataset.stage === 'who') { g.querySelector('.gx-who')?.replaceChildren(); openGate(g._chi ? 'login' : 'who', g._chi); } else if (me()) render();
+          if (g && !g.hidden && g.dataset.stage === 'who') { openGate(g._chi ? 'login' : 'who', g._chi); } else if (me()) render();
         }).catch(() => {});
         fbAuth.onAuthStateChanged(user => {
           if (ref) { ref.off(); ref = null; db = null; }
@@ -555,7 +553,7 @@
     if (instEv) { const e = instEv; instEv = null; try { e.prompt(); await e.userChoice; } catch (x) {} return instVedi(); } // vale una volta sola: se dice di no, restano i passi
     if (fuori) {
       $('#gateHi').innerHTML = '<h1>Installa l\'app</h1><p>Bastano pochi tocchi</p>';
-      $('#gateBody .gx-who').hidden = true;
+      g.classList.add('solo');
       $('#gatePan').innerHTML = `${instPassi()}<button class="gx-link" data-instno="gate" type="button">${icon('left')}Torna indietro</button>`;
       return;
     }
@@ -3574,7 +3572,6 @@
   const ordered = o => Object.entries(o || {}).map(([id, v]) => ({ id, ...v })).filter(x => x && typeof x === 'object');
   const monthLbl = ym => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; };
   const periodLbl = b => { if (!b.da) return 'Senza periodo'; if (!b.a || b.a === b.da) return cap(monthLbl(b.da)); const [y1] = b.da.split('-'), [y2] = b.a.split('-'); return y1 === y2 ? `${cap(MONTHS_LONG[+b.da.split('-')[1] - 1])} – ${MONTHS_LONG[+b.a.split('-')[1] - 1]} ${y2}` : `${cap(monthLbl(b.da))} – ${monthLbl(b.a)}`; };
-  const utilChips = cosa => (cosa || []).filter(k => UTILS[k]).map(k => `<span class="ut ut-${UTILS[k][2]}">${icon(UTILS[k][1])}${UTILS[k][0]}</span>`).join('');
   // la spesa di una bolletta pagata sta nei Conti con questo nome fisso: non si può segnare due volte
   const billPay = id => (state.pays || {})[`bol_${id}`];
   const billIc = b => { const f = (infoOf().forn || {})[b.forn], k = Object.values((f ? f.cosa : b.cosa) || {}).find(x => UTILS[x]); return k ? UTILS[k][1] : 'doc'; };
@@ -3620,42 +3617,88 @@
       ${old.length ? `<button class="btn-text st-all" data-billold="1" type="button" aria-expanded="${billsOpen}">${billsOpen ? 'Nascondi le pagate' : `Già pagate (${old.length})`}</button>${billsOpen ? old.map(billRow).join('') : ''}` : ''}${mgr ? `<button class="bl-add" data-ibill="new" type="button">${icon('plus')}Aggiungi una bolletta</button>` : ''}`, pr && pr.scad && pr.scad < oggi ? 'is-late' : '');
   }
   const notaIc = n => /contator|luce|quadro|salvavita|corrente/i.test(n) ? 'lampadina' : /chiav|porton|citofon|cancell/i.test(n) ? 'porta' : /caldaia|gas|termosif/i.test(n) ? 'fiamma' : /acqua|rubinett/i.test(n) ? 'goccia' : /carta|plastica|vetro|umido|spazzatur|rifiut|raccolta/i.test(n) ? 'trash' : 'casa';
+  // Info casa: prima quello che si cerca (wifi, dove, chi chiamare), poi il resto. Le matite compaiono solo toccando "Modifica".
+  let infoMod = false;
   function renderInfo() {
-    const inf = infoOf(), mgr = !lim && isManager(me());
-    const edit = (k, extra = '') => mgr ? `<button class="in-edit" data-iedit="${k}" ${extra} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
-    const nums = ordered(inf.numeri);
-    const forn = ordered(inf.forn);
-    const con = inf.contratto || {};
-    return `<div class="screen info">
-      ${pageHead('info', 'Info casa', inf.indirizzo ? esc(inf.indirizzo.split(',')[0]) : 'Tutto quello che serve sapere')}
+    const inf = infoOf(), mgr = !lim && isManager(me()), mod = mgr && infoMod, con = inf.contratto || {};
+    const nums = ordered(inf.numeri), forn = ordered(inf.forn), note = ordered(inf.note), haCon = !!(con.note || con.scad || con.affitto || (con.fotos || []).length);
+    const matita = attr => mod ? `<button class="if-m" ${attr} type="button" aria-label="Modifica">${icon('matita')}</button>` : '';
+    const piu = (attr, t) => mod ? `<button class="if-add" ${attr} type="button">${icon('plus')}${t}</button>` : '';
+    const sez = (t, dentro, extra = '') => `<section class="if-s"><div class="if-h"><h2>${t}</h2>${extra}</div>${dentro}</section>`;
+    const chiama = (nome, tel) => tel && !mod ? `<a class="if-tel" href="tel:${esc(String(tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(nome)}">${icon('telefono')}Chiama</a>` : '';
+    const riga = (ic, col, b, small, fine) => `<div class="if-r"><i class="if-${col}">${icon(ic)}</i><span class="if-t"><b>${b}</b>${small ? `<small>${small}</small>` : ''}</span>${fine}</div>`;
+    const numeri = nums.map(n => { const ic = notaIc(n.nome); return riga(ic === 'casa' ? 'telefono' : ic, 'rosso', esc(n.nome), esc(n.tel), chiama(n.nome, n.tel) + matita(`data-inum="${n.id}"`)); }).join('') +
+      forn.map(f => { const u = Object.values(f.cosa || {}).filter(k => UTILS[k]); return riga(u.length ? UTILS[u[0]][1] : 'doc', 'blu', esc(f.nome), `${u.map(k => UTILS[k][0]).join(', ')}${f.codice ? `<button class="if-cod" data-icopy="${esc(f.codice)}" type="button" aria-label="Copia il codice cliente">N. ${esc(f.codice)}${icon('copia')}</button>` : ''}`, chiama(f.nome, f.tel) + matita(`data-iforn="${f.id}"`)); }).join('');
+    const mesi = con.scad ? Math.round((Date.parse(con.scad + 'T12:00') - Date.now()) / (30.4 * DAY)) : 0;
+    const manca = mgr ? [!inf.wifiNome && ['data-iedit="casa"', 'wifi', 'Wifi'], !inf.indirizzo && ['data-iedit="casa"', 'mappa', 'Indirizzo'], !nums.length && ['data-inum="new"', 'telefono', 'Numero utile'], !forn.length && ['data-iforn="new"', 'lampadina', 'Luce, gas, acqua'], !note.length && ['data-inota="new"', 'casa', 'Cosa da sapere'], !haCon && ['data-iedit="contratto"', 'doc', 'Contratto']].filter(x => x && (!mod || x[0].includes('casa'))) : [];
+    return `<div class="screen info ${mod ? 'is-mod' : ''}">
+      <section class="phead ph-info"><div class="ph-in"><div class="ph-row"><h1 class="ph-title">Info casa</h1>${mgr ? `<button class="if-mod" data-infomod="1" type="button" aria-pressed="${mod}">${icon(mod ? 'check' : 'matita')}${mod ? 'Fatto' : 'Modifica'}</button>` : ''}</div>
+        ${inf.indirizzo ? `<div class="if-dove"><span class="if-via">${icon('mappa')}<b>${esc(inf.indirizzo)}</b>${matita('data-iedit="casa"')}</span><div class="if-bs"><a class="if-b is-bianco" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="if-b" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div></div>` : ''}
+      </div></section>
       ${lim ? netNote('Qui restano indirizzo, wifi e numeri. Il resto torna con la rete.') : ''}
-      <section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-purple">${icon('wifi')}</span><span class="in-t"><small>Wifi</small><b>${inf.wifiNome ? esc(inf.wifiNome) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
-        ${inf.wifiPass ? `<div class="wf-pass"><code data-wfpass="${esc(inf.wifiPass)}">••••••••</code><button class="in-btn" data-wfshow="1" type="button">${icon('eye')}Mostra</button><button class="in-btn" data-icopy="${esc(inf.wifiPass)}" type="button">${icon('copia')}Copia</button></div>` : ''}
-      </section>
-      <section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-green">${icon('mappa')}</span><span class="in-t"><small>Indirizzo</small><b>${inf.indirizzo ? esc(inf.indirizzo) : 'Non ancora scritto'}</b></span>${edit('casa')}</div>
-        ${inf.indirizzo ? `<div class="in-btns"><a class="in-btn" href="https://maps.google.com/?q=${encodeURIComponent(inf.indirizzo)}" target="_blank" rel="noopener">${icon('mappa')}Apri in Mappe</a><button class="in-btn" data-icopy="${esc(inf.indirizzo)}" type="button">${icon('copia')}Copia</button></div>` : ''}
-      </section>
-      <section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-red">${icon('telefono')}</span><span class="in-t"><small>Numeri utili</small><b>${nums.length ? `${nums.length} numer${nums.length === 1 ? 'o' : 'i'}` : 'Ancora nessuno'}</b></span>${mgr ? `<button class="mini-btn" data-inum="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
-        <div class="nu-list">${nums.map(n => `<div class="nu-row"><span class="nu-t"><b>${esc(n.nome)}</b><small>${esc(n.tel)}</small></span><a class="fo-tel" href="tel:${esc(String(n.tel).replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(n.nome)}">${icon('telefono')}</a>${mgr ? `<button class="in-edit" data-inum="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
-      </section>
-      ${!lim && (mgr || ordered(inf.note).length) ? `<section class="in-card">
-        <div class="in-head"><span class="in-ic in-ic-blue">${icon('casa')}</span><span class="in-t"><small>Regole e altro</small><b>Cose da sapere</b></span>${mgr ? `<button class="mini-btn" data-inota="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
-        ${ordered(inf.note).length ? `<div class="nu-list">${ordered(inf.note).map(n => `<div class="nu-row no-row"><i>${icon(notaIc(n.nome))}</i><span class="nu-t"><b>${esc(n.nome)}</b><small>${richText(n.txt)}</small></span>${mgr ? `<button class="in-edit" data-inota="${n.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>` : '<p class="in-empty">Dov\'è il contatore, quando passa la plastica, a che ora si fa silenzio.</p>'}
-      </section>` : ''}
-      ${lim ? '' : `<section class="in-card in-con">
-        <div class="in-head"><span class="in-ic">${icon('doc')}</span><span class="in-t"><small>Affitto e scadenza</small><b>Contratto</b></span>${edit('contratto')}</div>
-        ${con.note || con.scad || con.affitto ? `<div class="con-facts">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b><em>${euro(con.affitto / IDS.length)} a testa</em></span>` : ''}${con.scad ? `<span><small>Scade</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b></span>` : ''}</div>${con.note ? `<p class="con-note">${esc(con.note)}</p>` : ''}` : `<p class="in-empty">${mgr ? 'Carica le foto delle pagine e scrivi scadenza e affitto.' : 'Il gestore non l\'ha ancora caricato.'}</p>`}
-        ${thumbs(con.fotos, 'con-ph')}
-      </section>
-      ${forn.length || mgr ? `<section class="in-card"><div class="in-head"><span class="in-ic in-ic-blue">${icon('fiamma')}</span><span class="in-t"><small>Fornitori</small><b>Luce, gas, acqua, fibra</b></span></div>
-        <div class="fo-list">${forn.map(f => `<div class="fo-row"><span class="fo-t"><b>${esc(f.nome)}</b><span class="bl-uts">${utilChips(f.cosa)}</span>${f.codice ? `<small>Cliente ${esc(f.codice)}</small>` : ''}</span>${f.tel ? `<a class="fo-tel" href="tel:${esc(f.tel.replace(/[^\d+]/g, ''))}" aria-label="Chiama ${esc(f.nome)}">${icon('telefono')}</a>` : ''}${mgr ? `<button class="in-edit" data-iforn="${f.id}" type="button" aria-label="Modifica">${icon('matita')}</button>` : ''}</div>`).join('')}</div>
-        ${mgr ? `<button class="g-add" data-iforn="new" type="button">${icon('plus')}Aggiungi un fornitore</button>` : ''}</section>` : ''}
-      <button class="tw-manage" data-go="conti" type="button">${icon('fiamma')}Le bollette sono nei Conti<span class="tn-chev">${icon('right')}</span></button>`}
-      ${mgr || lim ? '' : '<p class="g-hint g-hint-low in-foot">Solo i gestori possono cambiare queste informazioni.</p>'}
+      ${inf.wifiNome || inf.wifiPass ? `<section class="if-wifi"><div class="if-wh">${icon('wifi')}<span><small>Wifi</small><b>${esc(inf.wifiNome || 'Di casa')}</b></span>${matita('data-iedit="casa"')}</div>
+        ${inf.wifiPass ? `<div class="if-pass"><code data-wfpass="${esc(inf.wifiPass)}">••••••••</code><button data-wfshow="1" type="button">${icon('eye')}Mostra</button></div>
+        <div class="if-bs"><button class="if-b is-bianco" data-icopy="${esc(inf.wifiPass)}" type="button">${icon('copia')}Copia</button>${inf.wifiNome ? `<button class="if-b" data-wfqr="1" type="button">${icon('utenti')}Per gli ospiti</button>` : ''}</div>` : ''}</section>` : ''}
+      ${numeri || mod ? sez('Chi chiamare', `${numeri ? `<div class="if-card">${numeri}</div>` : ''}${mod ? `<div class="if-adds">${piu('data-inum="new"', 'Numero')}${piu('data-iforn="new"', 'Fornitore')}</div>` : ''}`) : ''}
+      ${!lim && (note.length || mod) ? sez('Cose da sapere', `${note.length ? `<div class="if-card">${note.map(n => riga(notaIc(n.nome), 'verde', esc(n.nome), richText(n.txt), matita(`data-inota="${n.id}"`))).join('')}</div>` : ''}${piu('data-inota="new"', 'Aggiungi')}`) : ''}
+      ${!lim && (haCon || mod) ? sez('Contratto', haCon ? `<div class="if-card if-con">${con.affitto || con.scad ? `<div class="if-f">${con.affitto ? `<span><small>Affitto</small><b>${euro(con.affitto)}</b></span><span><small>A testa</small><b>${euro(con.affitto / IDS.length)}</b></span>` : ''}${con.scad ? `<span><small>${mesi < 0 ? 'Scaduto il' : 'Scade il'}</small><b>${new Date(con.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}</b>${mesi > 0 && mesi < 24 ? `<em>tra ${mesi === 1 ? 'un mese' : `${mesi} mesi`}</em>` : ''}</span>` : ''}</div>` : ''}${con.note ? `<p>${esc(con.note)}</p>` : ''}${thumbs(con.fotos, 'con-ph')}</div>` : piu('data-iedit="contratto"', 'Aggiungi il contratto'), haCon ? matita('data-iedit="contratto"') : '') : ''}
+      ${lim ? '' : `<button class="if-r if-bol" data-go="conti" type="button"><i class="if-giallo">${icon('doc')}</i><span class="if-t"><b>Bollette</b><small>Sono nei Conti</small></span>${icon('right')}</button>`}
+      ${manca.length ? sez('Da completare', `<div class="if-manca">${manca.map(([a, ic, t]) => `<button ${a} type="button">${icon(ic)}${t}</button>`).join('')}</div>`) : ''}
+      ${!mgr && !lim && !inf.indirizzo && !inf.wifiNome && !numeri && !note.length && !haCon ? '<p class="g-hint">Qui troverai wifi, indirizzo e numeri utili. Li scrive chi gestisce la casa.</p>' : ''}
     </div>`;
+  }
+  // wifi per gli ospiti: un codice da inquadrare. Si disegna qui sul telefono: la password non va da nessuna parte
+  function openWfQr() {
+    const inf = infoOf(), p = t => String(t).replace(/([\\;,:"])/g, '\\$1');
+    let svg = '';
+    try { svg = qrSvg(`WIFI:T:WPA;S:${p(inf.wifiNome)};P:${p(inf.wifiPass)};;`); } catch (e) { return toast('Nome o password troppo lunghi per il codice', 'alert', 'err'); }
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('infocasa', 'Wifi per gli ospiti')}<div class="qr"><div class="qr-b">${svg}</div><b>${esc(inf.wifiNome)}</b><p>Si inquadra con la fotocamera del telefono e ci si collega, senza scrivere la password.</p></div>`);
+  }
+  // codice QR (byte, correzione M, fino alla versione 10)
+  function qrSvg(testo) {
+    const dati = [...new TextEncoder().encode(testo)], EC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BL = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5], TOT = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346];
+    const v = TOT.findIndex((t, k) => dati.length + (k > 8 ? 3 : 2) <= t - EC[k] * BL[k]) + 1;
+    if (!v) throw new Error('lungo');
+    const ec = EC[v - 1], nb = BL[v - 1], tot = TOT[v - 1], cap = tot - ec * nb, n = v * 4 + 17;
+    let bit = '0100' + dati.length.toString(2).padStart(v > 9 ? 16 : 8, '0') + dati.map(x => x.toString(2).padStart(8, '0')).join('');
+    bit += '0'.repeat(Math.min(4, cap * 8 - bit.length)); bit += '0'.repeat((8 - bit.length % 8) % 8);
+    const cw = bit.match(/.{8}/g).map(x => parseInt(x, 2));
+    for (let k = 0; cw.length < cap; k++) cw.push(k % 2 ? 17 : 236);
+    const per = (a, b) => { let z = 0; for (let k = 7; k >= 0; k--) { z = (z << 1) ^ ((z >>> 7) * 285); z ^= ((b >>> k) & 1) * a; } return z; };
+    const gen = Array(ec).fill(0); gen[ec - 1] = 1;
+    for (let k = 0, r = 1; k < ec; k++, r = per(r, 2)) for (let y = 0; y < ec; y++) { gen[y] = per(gen[y], r); if (y + 1 < ec) gen[y] ^= gen[y + 1]; }
+    const corti = nb - tot % nb, lungo = Math.floor(tot / nb) - ec, blocchi = [];
+    for (let k = 0, da = 0; k < nb; k++) {
+      const d = cw.slice(da, da += lungo + (k < corti ? 0 : 1)), r = Array(ec).fill(0);
+      d.forEach(x => { const f = x ^ r.shift(); r.push(0); gen.forEach((g, y) => { r[y] ^= per(g, f); }); });
+      blocchi.push([d, r]);
+    }
+    const out = [];
+    for (let k = 0; k <= lungo; k++) blocchi.forEach(([d]) => { if (k < d.length) out.push(d[k]); });
+    for (let k = 0; k < ec; k++) blocchi.forEach(([, r]) => out.push(r[k]));
+    const M = Array.from({ length: n }, () => Array(n).fill(0)), F = Array.from({ length: n }, () => Array(n).fill(false));
+    const metti = (x, y, c) => { if (x >= 0 && y >= 0 && x < n && y < n) { M[y][x] = c ? 1 : 0; F[y][x] = true; } };
+    for (let k = 0; k < n; k++) { metti(6, k, k % 2 === 0); metti(k, 6, k % 2 === 0); }
+    [[3, 3], [n - 4, 3], [3, n - 4]].forEach(([cx, cy]) => { for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const z = Math.max(Math.abs(a), Math.abs(b)); metti(cx + a, cy + b, z !== 2 && z !== 4); } });
+    if (v > 1) {
+      const m = Math.floor(v / 7) + 2, passo = Math.ceil((v * 4 + 4) / (m * 2 - 2)) * 2, pos = [6];
+      for (let k = 0; k < m - 1; k++) pos.splice(1, 0, n - 7 - k * passo);
+      pos.forEach((cx, a) => pos.forEach((cy, b) => { if ((!a && !b) || (!a && b === m - 1) || (a === m - 1 && !b)) return; for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) metti(cx + x, cy + y, Math.max(Math.abs(x), Math.abs(y)) !== 1); }));
+    }
+    // livello M = 00, maschera 0
+    let r = 0; for (let k = 0; k < 10; k++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const fmt = r ^ 0x5412, B = k => (fmt >>> k) & 1;
+    for (let k = 0; k < 6; k++) metti(8, k, B(k));
+    metti(8, 7, B(6)); metti(8, 8, B(7)); metti(7, 8, B(8));
+    for (let k = 9; k < 15; k++) metti(14 - k, 8, B(k));
+    for (let k = 0; k < 8; k++) metti(n - 1 - k, 8, B(k));
+    for (let k = 8; k < 15; k++) metti(8, n - 15 + k, B(k));
+    metti(8, n - 8, 1);
+    if (v > 6) { let w = v; for (let k = 0; k < 12; k++) w = (w << 1) ^ ((w >>> 11) * 0x1F25); const vv = v << 12 | w; for (let k = 0; k < 18; k++) { const a = n - 11 + k % 3, b = Math.floor(k / 3); metti(a, b, (vv >>> k) & 1); metti(b, a, (vv >>> k) & 1); } }
+    let k = 0;
+    for (let dx = n - 1; dx >= 1; dx -= 2) { if (dx === 6) dx = 5; for (let y0 = 0; y0 < n; y0++) for (let a = 0; a < 2; a++) { const x = dx - a, y = ((dx + 1) & 2) === 0 ? n - 1 - y0 : y0; if (F[y][x]) continue; const c = k < out.length * 8 ? (out[k >>> 3] >>> (7 - (k & 7))) & 1 : 0; k++; M[y][x] = c ^ ((x + y) % 2 === 0 ? 1 : 0); } }
+    return `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" shape-rendering="crispEdges" role="img" aria-label="Codice per collegarsi al wifi"><path fill="#121826" d="${M.flatMap((l, y) => l.map((c, x) => c ? `M${x} ${y}h1v1h-1z` : '')).join('')}"/></svg>`;
   }
   // foto dei documenti: più grandi delle altre e senza scadenza (non vanno in fotoidx)
   async function shrinkDoc(file) {
@@ -3860,8 +3903,8 @@
   }
   // quello che si vede entra a scaletta: prima i riquadri, poi le righe che hanno dentro
   const GRUPPI_P = '.alerts, .ht-grid, .gm-grid';
-  const RIGHE_P = '.g-who, .g-cell:not(.is-empty), .miss, .rec-r, .sal-r, .st-row, .set-row, .nu-row, .fo-row, .g-kind, .g-person, .g-tog';
-  const TESTA_P = '.ph-title, .ph-sub, .tn-next, .week-pill, .sp-tab, .cr, .pf-top > div, .pf-n > *, .today-date, .today-task, .hh > *:not(.today-txt), .wk, .od';
+  const RIGHE_P = '.g-who, .g-cell:not(.is-empty), .miss, .rec-r, .sal-r, .st-row, .set-row, .if-r, .g-kind, .g-person, .g-tog';
+  const TESTA_P = '.ph-title, .ph-sub, .tn-next, .week-pill, .sp-tab, .cr, .pf-chi, .pf-n > *, .today-date, .today-task, .hh > *:not(.today-txt), .wk, .od';
   function entraPagina(sc, verso, d, stessa) {
     const H = window.innerHeight, dentro = x => { const q = x.getBoundingClientRect(); return q.height && q.top < H && q.bottom > 0; };
     const da = (x, tx, ty, dopo, ms = 460) => x.animate([{ opacity: 0, transform: `translate(${tx}px, ${ty}px)` }, { opacity: 1, transform: 'none' }], { duration: ms, delay: dopo, easing: MOTO, fill: 'backwards' });
@@ -3875,6 +3918,13 @@
       righe[i].slice(0, 24).forEach((y, k) => da(y, 0, 10, t + 60 + Math.min(k, 12) * 18, 380));
     });
   }
+  // Profilo: tocchi la tua lettera e la casetta salta
+  document.addEventListener('click', e => {
+    const c = e.target.closest?.('.pf-casa');
+    if (!c || calm()) return;
+    c.querySelector('.av').animate([{ transform: 'none' }, { transform: 'translateY(-14px) rotate(-7deg)' }, { transform: 'translateY(0) scale(1.06, .94)' }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
+    c.querySelector('.logo-roof').animate([{ transform: 'none' }, { transform: 'translateY(-20px) rotate(5deg)' }, { transform: 'translateY(2px)' }, { transform: 'none' }], { duration: 520, delay: 30, easing: 'ease-out' });
+  });
   // una letterina vola da un posto all'altro, sopra a tutto
   function volaLettera(el, a) {
     const z = el.getBoundingClientRect(), st = getComputedStyle(el), v = el.cloneNode(true);
@@ -4126,7 +4176,7 @@
   const bozze = {}; // quello che stavi scrivendo, per ogni chat: torna quando ci torni
   let dockDi = '';
   function updateDock() {
-    const mode = !me() ? '' : screen === 'profilo' ? 'esci' : lim ? '' : screen === 'chat' ? 'dm:' + chatWith : ''; // chat: la riga per scrivere; profilo: Esci
+    const mode = !me() ? '' : lim ? '' : screen === 'chat' ? 'dm:' + chatWith : ''; // chat: la riga per scrivere
     updateFab();
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
@@ -4140,7 +4190,7 @@
     d.innerHTML = mode.startsWith('dm:')
       ? `<button class="dock-side dock-cam" data-pickphoto="${chatWith}" type="button" aria-label="Manda una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="1000" placeholder="Scrivi solo a ${esc(nick(chatWith))}…" aria-label="Scrivi a ${esc(nick(chatWith))}" enterkeyhint="send"></textarea>
          <button class="dock-send" type="submit" aria-label="Invia">${icon('send')}</button>`
-      : mode === 'esci' ? `<button class="pf-esci" data-menu="logout" type="button">${icon('logout')}Esci</button>` : '';
+      : '';
     d.classList.remove('has-text');
     const v = bozze[dockDi + mode], i2 = d.querySelector('.dock-in');
     if (v && i2) { i2.value = v; i2.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -4180,6 +4230,13 @@
     scrollTick = true;
     requestAnimationFrame(() => { scrollTick = false; updateTop(); });
   }
+  // la fascia dell'orario prende il colore di quello che ha sotto (Android e iPhone meno recenti; dagli altri lo legge il telefono)
+  let tintaK = '';
+  function tintaAlto() {
+    const meta = $('meta[name="theme-color"]'), g = $('#gate'), b = document.body.classList, su = g && !g.hidden && g.dataset.stage !== 'via', bg = su && g._chi && [...g.querySelectorAll('.gk-bg')].pop();
+    const st = getComputedStyle(document.documentElement), c = su ? getComputedStyle(bg || g).backgroundColor : b.contains('has-head') && !b.contains('scrolled') ? st.getPropertyValue('--top-col') : st.getPropertyValue('--bg');
+    if (meta && c.trim() && c !== tintaK) meta.content = tintaK = c.trim();
+  }
   function updateTop() {
     {
       const y = window.scrollY;
@@ -4199,6 +4256,7 @@
       }
       document.body.classList.toggle('scrolled', head ? !under && !mini : y > 4);
       document.body.classList.toggle('mini-on', mini);
+      tintaAlto();
     }
   }
   window.addEventListener('scroll', onScroll, { passive: true });
@@ -4215,6 +4273,7 @@
     s = toScreen(s);
     if (!SCREENS[s]) return;
     chiudiAperto(s !== 'bacheca');
+    if (s !== 'info') infoMod = false;
     if (s === 'bacheca' && screen === s && lastScreen === s) { ordine = null; render(); return void window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); }
     if (!ready) { startPage = startPost = ''; startChat = null; } // ha già scelto dove andare: la notifica non lo sposta più
     if (!SOTTO.includes(s)) via = [];
@@ -4363,12 +4422,10 @@
     lastFocus?.focus?.({ preventScroll: true });
   }
 
-  // ---------- Entrata: logo grande, poi profilo e password a schermo intero ----------
-  const LOGO = `<div class="gate-logo" aria-label="DEMK house" role="img">
-      <svg class="logo-roof" viewBox="0 0 120 22" aria-hidden="true"><path d="M4 20 60 3l56 17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="88" y="2" width="9" height="13" rx="2" fill="currentColor"/></svg>
-      <span class="logo-tiles" aria-hidden="true"><i class="l-d">D</i><i class="l-e">E</i><i class="l-m">M</i><i class="l-k">K</i></span>
-      <span class="logo-house" aria-hidden="true">house</span>
-    </div>`;
+  // ---------- Entrata: il logo è la casa ----------
+  // Tetto e lettere sono sempre gli stessi: in fila all'apertura, quattro stanze per "Chi sei?", in fila per la password, poi volano in alto.
+  const TETTO = '<svg class="logo-roof" viewBox="0 0 120 22" aria-hidden="true"><path d="M4 20 60 3l56 17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="88" y="2" width="9" height="13" rx="2" fill="currentColor"/></svg>';
+  const inFila = () => { const k = p => ('DEMK'.indexOf(PEOPLE[p].ini) + 9) % 9; return [...IDS].sort((a, b) => k(a) - k(b)); };
   function gateEl() {
     let g = $('#gate');
     if (!g) {
@@ -4376,41 +4433,73 @@
       g.id = 'gate';
       g.className = 'gate';
       g.setAttribute('aria-label', 'Accesso a DEMK house');
-      g.innerHTML = `<div class="gate-top">${LOGO}<div class="gate-hi" id="gateHi"></div></div><div class="gate-body" id="gateBody"></div>`;
+      g.innerHTML = `<div class="gk">${TETTO}<div class="gk-t" role="group" aria-label="Chi sei?"></div><span class="gk-h" aria-hidden="true">house</span></div><div class="gate-hi" id="gateHi"></div><div class="gate-body"><div id="gatePan"></div></div>`;
       document.body.appendChild(g);
     }
     return g;
   }
+  function gateLettere(g) {
+    const l = inFila(), t = g.querySelector('.gk-t'), k = l.map(p => p + PEOPLE[p].ini + nick(p)).join();
+    if (t.dataset.k === k) return;
+    t.dataset.k = k; t.style.setProperty('--n', l.length);
+    t.innerHTML = l.map(p => `<button class="gk-p p-${p}" data-me="${p}" type="button" aria-label="${esc(nick(p))}"><i>${esc(PEOPLE[p].ini)}</i><b>${esc(nick(p))}</b></button>`).join('');
+  }
+  // dov'è un pezzo adesso, anche a metà di un movimento: centro, larghezza e inclinazione
+  function dove(el) {
+    const q = el.getBoundingClientRect(), c = getComputedStyle(el), m = c.transform === 'none' ? new DOMMatrix() : new DOMMatrix(c.transform), sc = parseFloat(c.scale) || 1;
+    return { x: q.left + q.width / 2, y: q.top + q.height / 2, w: el.offsetWidth ? el.offsetWidth * Math.hypot(m.a, m.b) * sc : q.width, rot: Math.atan2(m.b, m.a) * 180 / Math.PI, c: q.width > 0 };
+  }
+  const pezziCasa = g => [...g.querySelectorAll('.gk .logo-roof, .gk-p')];
   function openGate(stage, id) {
-    const g = gateEl();
+    const g = gateEl(), nuova = g.hidden || !document.body.classList.contains('gate-open'), muovi = !calm();
+    const prima = !nuova && muovi ? pezziCasa(g).map(dove) : [], eraSplash = g.classList.contains('splash'), eraChi = nuova ? '' : g._chi || '';
     document.body.classList.remove('has-back'); via = [];
+    if (g._volo) { g._volo = null; document.querySelector('.fly-layer')?.remove(); document.body.classList.remove('logo-flying', 'logo-flown'); g.querySelector('.gk').style.visibility = ''; }
     g.hidden = false;
-    g.dataset.stage = stage;
-    g.classList.remove('leaving');
     document.body.classList.add('gate-open');
-    const body = $('#gateBody');
-    if (stage === 'splash') {
-      g.classList.add('splash');
-      body.innerHTML = $('#gateHi').innerHTML = '';
+    gateLettere(g);
+    const splash = stage === 'splash', chi = stage === 'login' && PEOPLE[id] ? id : '', pan = $('#gatePan');
+    const scrive = !!chi && !!pan.querySelector(`form[data-id="${chi}"]`); // sta già scrivendo: la password non si tocca
+    g.dataset.stage = splash ? 'splash' : 'who'; g._chi = chi;
+    g.classList.remove('flying', 'is-ok', 'solo');
+    g.classList.toggle('splash', splash);
+    g.classList.toggle('is-who', !splash && !chi);
+    g.classList.toggle('has-p', !!chi);
+    IDS.forEach(p => g.classList.toggle('p-' + p, p === chi));
+    if (splash) { pan.innerHTML = $('#gateHi').innerHTML = ''; return; }
+    const cur = fbAuth && fbAuth.currentUser ? me() : null;
+    $('#gateHi').innerHTML = chi ? `<h1>Ciao ${esc(nick(chi))}</h1><p>Scrivi la tua password</p>` : '<h1>Chi sei?</h1><p>Tocca la tua lettera</p>';
+    g.querySelectorAll('.gk-p').forEach(b => { const on = b.dataset.me === chi; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    if (!scrive) pan.innerHTML = chi ? gatePass(chi) : cur ? `<button class="gx-link" data-gate="cancel" type="button">${icon('left')}Torna a ${esc(nick(cur))}</button>` : (isIos || isAndroid) && instTipo() ? `<button class="gx-link" data-inst="1" type="button">${icon('scarica')}Installa l'app</button>` : '';
+    g.scrollTop = 0;
+    gateSfondo(g, chi, eraChi, prima); tintaAlto();
+    if (!muovi) return;
+    const pezzi = pezziCasa(g), entra = (x, dopo) => x.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: dopo, easing: MOTO, fill: 'backwards' });
+    if (eraSplash || nuova || eraChi !== chi) entra($('#gateHi'), eraSplash ? 160 : chi && !eraChi ? 240 : 60);
+    if (chi && !eraChi && !nuova && !scrive) entra(pan, 280);
+    if (!chi && !nuova) g.querySelectorAll('.gk-p b').forEach((x, k) => x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 260 + k * 35, fill: 'backwards' }));
+    if (nuova || prima.length !== pezzi.length || prima.some(q => !q.c)) {
+      if (nuova || !prima.every(q => q.c)) pezzi.forEach((x, k) => x.animate([{ opacity: 0, transform: 'translateY(26px) scale(.9)' }, {}], { duration: 460, delay: k * 45, easing: 'cubic-bezier(.3, 1.3, .4, 1)', fill: 'backwards' }));
       return;
     }
-    g.classList.remove('splash');
-    // una schermata sola: si tocca la propria lettera e sotto compare la password
-    const cur = fbAuth && fbAuth.currentUser ? me() : null, chi = stage === 'login' && PEOPLE[id] ? id : '';
-    g.dataset.stage = 'who'; g._chi = chi;
-    const scrive = !!chi && !!body.querySelector(`form[data-id="${chi}"]`); // sta già scrivendo: la password non si tocca
-    IDS.forEach(p => g.classList.toggle('p-' + p, p === chi));
-    g.classList.toggle('has-p', !!chi);
-    $('#gateHi').innerHTML = chi ? `<h1>Ciao ${esc(nick(chi))}</h1><p>Scrivi la tua password</p>` : '<h1>Chi sei?</h1><p>Tocca la tua lettera</p>';
-    if (!body.querySelector('.gx-who') || body.querySelectorAll('.gx-p').length !== IDS.length) body.innerHTML = `<div class="gate-step">
-        <div class="gx-who" role="group" aria-label="Chi sei?"></div><div id="gatePan"></div></div>`;
-    body.querySelector('.gate-step').classList.remove('is-ok');
-    const riga = body.querySelector('.gx-who');
-    riga.hidden = false;
-    if (riga.children.length !== IDS.length) riga.innerHTML = IDS.map(p => `<button class="gx-p p-${p}" data-me="${p}" type="button"><i>${esc(PEOPLE[p].ini)}</i><b>${esc(nick(p))}</b></button>`).join('');
-    riga.classList.toggle('scelto', !!chi);
-    [...riga.children].forEach(b => { const on = b.dataset.me === chi; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    if (!scrive) $('#gatePan').innerHTML = chi ? gatePass(chi) : cur ? `<button class="gx-link" data-gate="cancel" type="button">${icon('left')}Torna a ${esc(nick(cur))}</button>` : (isIos || isAndroid) && instTipo() ? `<button class="gx-link" data-inst="1" type="button">${icon('scarica')}Installa l'app</button>` : '';
+    pezzi.map(dove).forEach((b, k) => {
+      const a = prima[k];
+      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) < 1) return;
+      pezzi[k].animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) rotate(${a.rot}deg) scale(${a.w / b.w})` }, { transform: `translate(0, 0) rotate(${b.rot}deg) scale(1)` }], { duration: 560, delay: k * 28, easing: 'cubic-bezier(.3, 1.12, .4, 1)', fill: 'backwards' });
+    });
+  }
+  // il colore di chi entra si allarga dalla sua lettera
+  function gateSfondo(g, chi, eraChi, prima) {
+    if (chi === eraChi && (!chi || g.querySelector('.gk-bg'))) return;
+    const vecchi = [...g.querySelectorAll('.gk-bg')], anima = !calm();
+    const via2 = () => vecchi.forEach(x => x.remove());
+    if (!chi) { if (!anima) return via2(); vecchi.forEach(x => x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).onfinish = () => x.remove()); return; }
+    const el = document.createElement('div'), k = 1 + inFila().indexOf(chi), da = prima[k] && prima[k].c ? prima[k] : dove(g.querySelector('.gk-p.on'));
+    el.className = `gk-bg p-${chi}`;
+    if (vecchi.length) vecchi[vecchi.length - 1].after(el); else g.prepend(el);
+    if (!anima) return via2();
+    const raggio = Math.hypot(Math.max(da.x, innerWidth - da.x), Math.max(da.y, innerHeight - da.y));
+    el.animate([{ clipPath: `circle(${da.w / 2}px at ${da.x}px ${da.y}px)` }, { clipPath: `circle(${raggio}px at ${da.x}px ${da.y}px)` }], { duration: 520, easing: 'cubic-bezier(.4, 0, .2, 1)' }).onfinish = via2;
   }
   const gatePass = id => `<form data-form="login" data-id="${id}" class="gate-form p-${id}" action="#" method="post">
       <input class="sr-only" type="email" name="username" autocomplete="username" value="${emailOf(id)}" readonly tabindex="-1" aria-hidden="true">
@@ -4436,48 +4525,79 @@
   function leaveGate() {
     const g = $('#gate');
     if (!g || g.hidden) { unbox(); return; }
-    if (g.classList.contains('splash') && !calm()) return flyLogo(g);
-    g.classList.add('leaving');
-    setTimeout(() => {
-      g.hidden = true;
-      g.classList.remove('leaving');
-      document.body.classList.remove('gate-open');
-      unbox();
-    }, calm() ? 0 : 520);
+    document.activeElement?.blur?.();
+    g.dataset.stage = 'via';
+    const volo = g._volo = {}; // se nel frattempo si riapre l'accesso, questa uscita non conta più
+    const fine = () => { if (g._volo !== volo) return; g._volo = null; g.hidden = true; g.classList.remove('flying', 'splash', 'is-ok'); g.querySelectorAll('.gk-bg').forEach(x => x.remove()); g._chi = ''; $('#gatePan').innerHTML = ''; document.body.classList.remove('gate-open', 'logo-flying'); tintaAlto(); };
+    if (calm()) { fine(); unbox(); return; }
+    flyLogo(g, fine);
   }
-  // la scritta DEMK house della splash vola in alto a sinistra e si ricompone nel logo della barra
-  function flyLogo(g) {
+  // la casa vola in alto e si ricompone nel logo della barra, mentre il colore si alza e scopre la pagina.
+  // Si muovono solo transform e opacità: resta fluido anche mentre la pagina sotto si sta disegnando.
+  function flyLogo(g, fine) {
+    const da = [...pezziCasa(g), g.querySelector('.gk-h')].map(el => {
+      const c = getComputedStyle(el), copia = el.cloneNode(true), lettera = el.querySelector('i');
+      ['backgroundColor', 'color', 'borderRadius', 'boxShadow', 'font', 'letterSpacing'].forEach(x => { copia.style[x] = c[x]; });
+      if (lettera) { const l = getComputedStyle(lettera); copia.innerHTML = `<i style="position:absolute;inset:0;display:grid;place-items:center;font:${l.font.replace(/"/g, "'")};transform:${l.transform}">${lettera.textContent}</i>`; }
+      const p = dove(el), lw = el.offsetWidth || p.w, lh = el.offsetHeight || el.getBoundingClientRect().height;
+      return { ...p, lw, lh, h: lh * p.w / (lw || 1), copia, ini: lettera ? lettera.textContent : '' };
+    });
     document.body.classList.add('logo-flying', 'logo-flown');
     unbox();
-    const D = 420, ease = 'cubic-bezier(.55,0,.15,1)';
-    const pairs = [['.logo-roof', '.logo-roof'], ['.logo-house', '.logo-house']];
-    [1, 2, 3, 4].forEach(n => pairs.push([`.logo-tiles i:nth-child(${n})`, `.logo-tiles i:nth-child(${n})`]));
-    const layer = document.createElement('div');
+    const top = document.querySelector('.top .logo'), D = 640, layer = document.createElement('div');
     layer.className = 'fly-layer';
-    document.body.appendChild(layer);
-    pairs.forEach(([a, b], k) => {
-      const src = g.querySelector(a), dst = document.querySelector('.top ' + b);
-      if (!src || !dst) return;
-      const r1 = src.getBoundingClientRect(), r2 = dst.getBoundingClientRect();
-      const c1 = getComputedStyle(src), c2 = getComputedStyle(dst);
-      const el = dst.cloneNode(true);
-      ['font', 'letterSpacing', 'borderRadius', 'boxShadow', 'display', 'placeItems', 'lineHeight', 'textAlign'].forEach(x => { el.style[x] = c2[x]; });
-      Object.assign(el.style, { position: 'fixed', left: r2.left + 'px', top: r2.top + 'px', width: r2.width + 'px', height: r2.height + 'px', margin: 0, padding: c2.padding, transformOrigin: 'center', boxSizing: 'border-box' });
-      const dx = (r1.left + r1.width / 2) - (r2.left + r2.width / 2), dy = (r1.top + r1.height / 2) - (r2.top + r2.height / 2);
-      const sc = r1.width / r2.width;
-      el.animate([
-        { transform: `translate(${dx}px, ${dy}px) scale(${sc})`, color: c1.color, backgroundColor: c1.backgroundColor },
-        { transform: 'none', color: c2.color, backgroundColor: c2.backgroundColor }
-      ], { duration: D, delay: k > 1 ? (k - 2) * 20 : 0, easing: ease, fill: 'both' });
-      layer.appendChild(el);
+    const lettere = [...top.querySelectorAll('.logo-tiles i')], voli = [], usate = new Set();
+    da.forEach((a, k) => {
+      const dst = k === 0 ? top.querySelector('.logo-roof') : k === da.length - 1 ? top.querySelector('.logo-house') : lettere.find(x => x.textContent === a.ini && !usate.has(x));
+      if (dst) usate.add(dst);
+      voli.push([a, dst]);
     });
-    g.classList.add('flying');
-    setTimeout(() => {
-      g.hidden = true;
-      g.classList.remove('flying', 'splash');
-      document.body.classList.remove('gate-open', 'logo-flying');
-      layer.remove();
-    }, D + 80);
+    lettere.filter(x => !usate.has(x)).forEach(x => voli.push([null, x]));
+    voli.forEach(([a, dst], k) => {
+      const b = dst && dove(dst), arriva = b && b.c, parte = a && a.c;
+      if (!arriva && !parte) return;
+      const el = document.createElement('div'), t = { duration: D, delay: Math.min(k, 5) * 22, easing: 'cubic-bezier(.5, 0, .1, 1)', fill: 'both' };
+      const base = parte ? a : b, w = base.w, h = parte ? a.h : dst.offsetHeight || dst.getBoundingClientRect().height;
+      Object.assign(el.style, { left: base.x - w / 2 + 'px', top: base.y - h / 2 + 'px', width: w + 'px', height: h + 'px' });
+      let su = null;
+      if (arriva) {
+        const c = getComputedStyle(dst), bw = b.w, bh = dst.offsetHeight || dst.getBoundingClientRect().height;
+        su = dst.cloneNode(true);
+        ['backgroundColor', 'color', 'borderRadius', 'boxShadow', 'font', 'letterSpacing', 'display', 'placeItems', 'padding'].forEach(x => { su.style[x] = c[x]; });
+        Object.assign(su.style, { boxSizing: 'border-box', width: bw + 'px', height: bh + 'px', transform: `translate(-50%, -50%) scale(${w / bw})` });
+      }
+      if (parte) {
+        Object.assign(a.copia.style, { boxSizing: 'border-box', width: a.lw + 'px', height: a.lh + 'px', scale: 'none', transform: `translate(-50%, -50%) scale(${w / a.lw})` });
+        el.appendChild(a.copia);
+      }
+      if (su) el.appendChild(su);
+      layer.appendChild(el);
+      const r0 = `translate(0px, 0px) rotate(${base.rot}deg) scale(1)`;
+      voli[k].push(() => {
+        if (parte && arriva) {
+          el.animate([{ transform: r0 }, { transform: `translate(${b.x - a.x}px, ${b.y - a.y}px) rotate(${b.rot}deg) scale(${b.w / w})` }], t);
+          su.animate([{ opacity: 0 }, { opacity: 0, offset: .25 }, { opacity: 1, offset: .75 }, { opacity: 1 }], { ...t, easing: 'linear' });
+          a.copia.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { ...t, easing: 'linear' });
+        } else if (arriva) el.animate([{ opacity: 0, transform: `translateX(-10px) rotate(${b.rot}deg)` }, { opacity: 1, transform: `translateX(0) rotate(${b.rot}deg)` }], { duration: 260, delay: D - 200, easing: MOTO, fill: 'both' });
+        else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'both' });
+      });
+      if (su && parte) su.style.opacity = 0; else if (su) el.style.opacity = 0;
+    });
+    document.body.appendChild(layer);
+    g.querySelector('.gk').style.visibility = 'hidden';
+    // si parte quando la pagina nuova è già disegnata, così non si perdono i primi fotogrammi
+    let partito = false;
+    const parti = () => {
+      if (partito || !layer.isConnected) return;
+      partito = true;
+      g.classList.add('flying');
+      g.querySelector('.gk').style.visibility = '';
+      voli.forEach(v => v[2] && v[2]());
+      g.querySelectorAll('.gk-bg').forEach(x => x.animate([{ transform: 'none', borderRadius: '0 0 0 0' }, { transform: 'translateY(-101%)', borderRadius: '0 0 60px 60px' }], { duration: D - 40, easing: 'cubic-bezier(.5, 0, .1, 1)', fill: 'forwards' }));
+      setTimeout(() => { fine(); layer.remove(); }, D + 130);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(parti));
+    setTimeout(parti, 400); // se il telefono non disegna (app in secondo piano) si parte lo stesso
   }
   // la home si "spacchetta": testata, blocchi e barra arrivano uno alla volta
   function unbox() {
@@ -4597,22 +4717,33 @@
   const setRow = (attr, ic, t, val = '', cls = '') => `<button class="set-row ${cls}" ${attr} type="button"><span class="set-ic">${icon(ic)}</span><span class="set-t">${t}${val ? `<small>${val}</small>` : ''}</span>${icon('right')}</button>`;
   // interruttore: acceso o spento, con una riga che spiega
   const setTog = (attr, ic, t, on, sub = '') => `<button class="set-row" ${attr} type="button" role="switch" aria-checked="${on}"><span class="set-ic">${icon(ic)}</span><span class="set-t">${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="set-sw ${on ? 'on' : ''}"><i></i></span></button>`;
+  // iPhone: chi ha messo l'icona prima che la pagina partisse sotto l'orario ha ancora la fascia sfocata. Si toglie solo rimettendo l'icona
+  const iconaVecchia = () => isIos && isInstalled() && innerHeight > innerWidth && parseFloat(getComputedStyle($('.top')).paddingTop) > 25;
+  function openNitida() {
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('installa', 'Parte alta nitida')}<ol class="gx-passi is-inst">${[['x', 'Elimina l\'icona', 'Tieni premuta DEMK house e tocca Elimina. Turni, spesa e conti restano salvati.'], ['scarica', 'Rimettila da Safari', 'Apri il sito, tocca Condividi e poi Aggiungi alla schermata Home.'], ['lock', 'Entra di nuovo', 'Serve la tua password. Poi riaccendi le notifiche dal Profilo.']].map(([ic, t, sub], i) => `<li><i>${i + 1}</i><span><b>${t}</b><small>${sub}</small></span><em>${icon(ic)}</em></li>`).join('')}</ol>`);
+  }
   function renderProfilo() {
-    const { id, t, st, aw, ps, day } = profCommon(), via = viaNow().filter(p => p !== id), num = (ic, n, uno, più) => `<span><b>${icon(ic)}${ready && !lim ? n : '–'}</b>${n === 1 ? uno : più}</span>`;
-    return `<div class="screen prof">
-      ${pageHead('gest', '', '', `<div class="pf-top">${av(id)}<div><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
-        <div class="pf-n"><small>A ${MONTHS_LONG[new Date(t).getUTCMonth()]}</small>${num('scopa', st.turni, 'turno fatto', 'turni fatti')}${num('cart', st.spesa, 'cosa comprata', 'cose comprate')}${num('swap', st.cambi, 'turno preso', 'turni presi')}</div>`)}
+    const { id, t, st, aw, ps, day } = profCommon(), via = viaNow().filter(p => p !== id), vivo = ready && !lim;
+    const nx = vivo ? nextTaskFor(id) : null, saldo = vivo ? Math.round(Object.values(balances()).reduce((a, v) => a + v, 0)) : 0, pari = Math.abs(saldo) < 1;
+    const fatto = [st.turni && `${st.turni} ${st.turni === 1 ? 'turno' : 'turni'}`, st.spesa && `${st.spesa} ${st.spesa === 1 ? 'acquisto' : 'acquisti'}`].filter(Boolean).join(' e ');
+    const box = (attr, ic, l, v, cls = '') => `<button class="pf-b" ${attr} type="button"><small>${icon(ic)}${l}</small><b class="${cls}">${v}</b></button>`;
+    return `<div class="screen prof p-${id}">
+      ${pageHead('io', '', '', `<div class="pf-top"><div class="pf-casa" aria-hidden="true">${TETTO}${av(id)}</div><div class="pf-chi"><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${vivo && fatto ? `${fatto} a ${MONTHS_LONG[new Date(t).getUTCMonth()]}` : isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
+        ${vivo ? `<div class="pf-n">${box(nx ? `data-go="turni" data-day="${nx.t}"` : 'data-go="turni"', 'calendario', 'Prossimo turno', nx ? `${nx.tasks.map(x => esc(KINDS[x.kind].label)).join(' + ')}, ${nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : nx.inDays < 7 ? DOW_LONG[dowOf(nx.t)] : dnum(nx.t)}` : 'Nessuno')}${box('data-go="conti"', 'euro', pari ? 'I tuoi conti' : saldo > 0 ? 'Ti devono' : 'Devi dare', pari ? 'Sei in pari' : segno(saldo), pari ? '' : saldo > 0 ? 'si' : 'no')}</div>` : ''}`)}
       <div class="mk-grid pf-g ${isManager(id) ? 'is-3' : ''}">${[
-        ['data-menu="away"', 'valigia', 'Fuori casa', aw ? (aw.from > t ? `Parti ${giorno(aw.from)}` : `Fino a ${giorno(aw.to)}`) : via.length === 1 ? `${esc(nick(via[0]))} è via` : via.length ? `${via.length} sono via` : ready && !lim ? 'Tutti a casa' : 'Segna i giorni'],
-        ['data-menu="info"', 'casa', 'Info casa', 'Wifi e numeri'],
-        ...(isManager(id) ? [['data-menu="gestione"', 'utenti', 'Gestione', 'Turni e persone']] : [])].map((x, i) => shTile(...x, i)).join('')}</div>
+        ['data-menu="away"', 'valigia', 'Fuori casa', aw ? (aw.from > t ? `Parti ${giorno(aw.from)}` : `Fino a ${giorno(aw.to)}`) : via.length === 1 ? `${esc(nick(via[0]))} è via` : via.length ? `${via.length} sono via` : ready && !lim ? 'Tutti a casa' : 'Segna i giorni', 't-via'],
+        ['data-menu="info"', 'casa', 'Info casa', 'Wifi e numeri', 't-info'],
+        ...(isManager(id) ? [['data-menu="gestione"', 'utenti', 'Gestione', 'Chi fa cosa', 't-gest']] : [])].map((x, i) => shTile(...x.slice(0, 4), i, x[4])).join('')}</div>
       ${setGrp('Impostazioni',
         `<div class="set-row"><span class="set-ic">${icon(day ? 'sole' : 'luna')}</span><span class="set-t">Tema</span><span class="set-seg"><button class="${day ? 'on' : ''}" data-menu="${day ? 'fermo' : 'theme'}" data-val="day" type="button" aria-pressed="${day}">Giorno</button><button class="${day ? '' : 'on'}" data-menu="${day ? 'theme' : 'fermo'}" data-val="night" type="button" aria-pressed="${!day}">Notte</button></span></div>` +
         (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : '') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
         (isInstalled() ? '' : setRow('data-inst="1"', 'scarica', 'Installa l\'app', isIos || isAndroid ? 'Sul telefono' : 'Sul computer')) +
         setRow('data-menu="lamiahome"', 'matita', 'Home e animazioni') +
         (FB_ON ? setRow('data-menu="pass"', 'lock', 'Password') : '') +
-        setRow('data-menu="news"', 'fiamma', 'Novità'), 'sg-purple')}
+        setRow('data-menu="news"', 'fiamma', 'Novità') +
+        (iconaVecchia() ? setRow('data-menu="nitida"', 'scarica', 'Parte alta sfocata?', 'Si sistema rimettendo l\'icona') : '') +
+        `<button class="set-row pf-esci" data-menu="logout" type="button"><span class="set-ic">${icon('logout')}</span><span class="set-t">Esci</span></button>`)}
       ${ready && !lim ? '' : `<p class="menu-foot"><span class="dot"></span>${lim ? netTitle() : 'Mi sto collegando…'}</p>`}
     </div>`;
   }
@@ -4670,7 +4801,7 @@
   }
   // cambio tema: il nuovo colore si allarga a cerchio dal riquadro toccato
   function switchTheme(val, from) {
-    const apply = () => { localStorage.setItem(LS_THEME, val); applyPrefs(); renderMenu(); };
+    const apply = () => { localStorage.setItem(LS_THEME, val); applyPrefs(); renderMenu(); updateTop(); };
     if (calm() || !document.startViewTransition) {
       apply();
       document.documentElement.classList.add('theme-fade');
@@ -5091,7 +5222,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   const hold = e => { e.preventDefault(); e.stopImmediatePropagation(); waitToast(); };
   document.addEventListener('submit', e => { if ((!ready || lim) && !['login', 'pass'].includes(e.target.dataset.form)) hold(e); }, true);
   // senza rete si può solo guardare: turni, Sirio, info casa, tema
-  const LIM_OK = '.cf button, [data-go], [data-week], [data-sel], [data-tgrid], [data-sirio], [data-close], #meChip, #indietro, [data-icopy], [data-wfshow], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="news"], [data-nvnext], [data-nvprev], [data-nvno]';
+  const LIM_OK = '.cf button, [data-go], [data-week], [data-sel], [data-tgrid], [data-sirio], [data-close], #meChip, #indietro, [data-icopy], [data-wfshow], [data-wfqr], [data-netretry], .lb-x, [data-menu="theme"], [data-menu="calm"], [data-menu="info"], [data-menu="news"], [data-nvnext], [data-nvprev], [data-nvno]';
   document.addEventListener('click', e => { const b = lim && e.target.closest('button'); if (b && !b.closest('#gate') && !b.matches(LIM_OK)) hold(e); }, true);
   document.addEventListener('click', e => { if (!ready && !lim && e.target.closest('#plusBtn, [data-new], [data-pickphoto], [data-super], [data-plus], [data-insieme], [data-guasto], [data-lav], [data-poll], [data-smartmiss], [data-menu="away"], [data-menu="gestione"]')) hold(e); }, true);
   document.addEventListener('click', e => {
@@ -5232,6 +5363,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return;
     }
     if (d.gcdedit) return openCdSheet();
+    if (d.infomod) { infoMod = !infoMod; return render(); }
+    if (d.wfqr) return openWfQr();
     if (d.iedit) return openInfoSheet(d.iedit);
     if (d.inum) return openInfoSheet('num', d.inum);
     if (d.inota) return openInfoSheet('nota', d.inota);
@@ -5543,6 +5676,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); refreshSheet(); return renderMenu(); }
       $('#meChip').setAttribute('aria-expanded', 'false');
       if (a === 'away') return openAwaySheet(d.p);
+      if (a === 'nitida') return openNitida();
       if (a === 'news') return openNewsSheet();
       if (a === 'pass') return openPassSheet();
       if (a === 'profile') return openProfile();
@@ -5745,7 +5879,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
         localStorage.setItem(LS_ME, id);
         localStorage.setItem('casaDemk.ultimo', id);
         try { navigator.storage?.persist?.(); } catch (_) {}
-        f.closest('.gate-step')?.classList.add('is-ok');
+        $('#gate')?.classList.add('is-ok');
         setTimeout(leaveGate, calm() ? 0 : 350);
       };
       if (FB_ON) {
