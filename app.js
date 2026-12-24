@@ -4001,7 +4001,7 @@
   // quello che si vede entra a scaletta: prima i riquadri, poi le righe che hanno dentro
   const GRUPPI_P = '.alerts, .ht-grid, .gm-grid';
   const RIGHE_P = '.g-who, .g-cell:not(.is-empty), .miss, .rec-r, .sal-r, .st-row, .set-row, .if-r, .g-kind, .g-person, .g-tog';
-  const TESTA_P = '.ph-title, .ph-sub, .tn-next, .week-pill, .sp-tab, .cr, .pf-chi, .pf-n > *, .today-date, .today-task, .hh > *:not(.today-txt), .wk, .od';
+  const TESTA_P = '.ph-title, .ph-sub, .pf-mese, .tn-next, .week-pill, .sp-tab, .cr, .pf-chi, .pf-n > *, .today-date, .today-task, .hh > *:not(.today-txt), .wk, .od';
   function entraPagina(sc, verso, d, stessa) {
     const H = window.innerHeight, dentro = x => { const q = x.getBoundingClientRect(); return q.height && q.top < H && q.bottom > 0; };
     const da = (x, tx, ty, dopo, ms = 460) => x.animate([{ opacity: 0, transform: `translate(${tx}px, ${ty}px)` }, { opacity: 1, transform: 'none' }], { duration: ms, delay: dopo, easing: MOTO, fill: 'backwards' });
@@ -4014,6 +4014,16 @@
       da(x, verso * 26, dy, t);
       righe[i].slice(0, 24).forEach((y, k) => da(y, 0, 10, t + 60 + Math.min(k, 12) * 18, 380));
     });
+  }
+  // Profilo: il tetto si posa sulla lettera, i cartellini spuntano e i disegni si svegliano uno dopo l'altro
+  function svegliaProfilo(v) {
+    const fa = (sel, k, o) => v.querySelectorAll(sel).forEach((x, i) => x.animate(k, { fill: 'backwards', easing: 'ease-out', ...o, delay: (o.delay || 0) + i * (o.passo || 0) }));
+    fa('.pf-casa .logo-roof', [{ opacity: 0, transform: 'translateY(-26px) rotate(-9deg)' }, { opacity: 1, transform: 'translateY(4px) rotate(2deg)', offset: .62 }, { transform: 'none' }], { duration: 520, delay: 330 });
+    fa('.pf-f', [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(1.1)', offset: .6 }, { transform: 'none' }], { duration: 380, delay: 300, passo: 80 });
+    fa('.t-via .ic', [{ transform: 'none' }, { transform: 'rotate(-14deg)' }, { transform: 'rotate(10deg)' }, { transform: 'rotate(-5deg)' }, { transform: 'none' }], { duration: 760, delay: 420 });
+    fa('.t-info .ic, .t-gest .ic', [{ transform: 'none' }, { transform: 'scale(1.14, .84)' }, { transform: 'translateY(-7px) scale(.96, 1.08)' }, { transform: 'scale(1.06, .96)' }, { transform: 'none' }], { duration: 600, delay: 500, passo: 90 });
+    fa('.set-ic .ic', [{ opacity: 0, transform: 'scale(.3) rotate(-30deg)' }, { opacity: 1, transform: 'scale(1.18) rotate(6deg)', offset: .6 }, { transform: 'none' }], { duration: 420, delay: 280, passo: 45 });
+    fa('.tm-f i', [{ opacity: 0, transform: 'translateY(9px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 260, passo: 32 });
   }
   // i soldi del Profilo salgono fino alla cifra giusta
   function contaSu(el) {
@@ -4108,7 +4118,7 @@
       if (pa && ca && !stessa && window.scrollY < 4) volaLettera(pa, ca.getBoundingClientRect());
       else if (t0 && t0.lett && ca) volaLettera(ca, t0.lett);
       if (sc) entraPagina(sc, verso, dTesta, stessa);
-      if (!stessa) view.querySelectorAll('[data-conta]').forEach(contaSu);
+      if (!stessa) { view.querySelectorAll('[data-conta]').forEach(contaSu); if (screen === 'profilo') svegliaProfilo(view); }
     }
     if (document.body.classList.contains('typing')) riguarda(700); // il campo può essere sparito con la pagina vecchia
     if (justDone) { view.querySelector('#today')?.classList.add('just-done'); justDone = false; }
@@ -4279,6 +4289,7 @@
       delete fabEl.dataset.spadd; delete fabEl.dataset.pay; delete fabEl.dataset.write;
       fabEl.dataset[attr] = attr === 'pay' ? 'new' : '1';
       fabEl.className = 'fab-' + k;
+      fabEl.style.animation = 'none'; void fabEl.offsetWidth; fabEl.style.animation = ''; // cambia scritta e colore: riappare con la solita dissolvenza, senza scatto
       fabEl.setAttribute('aria-label', t);
       fabEl.innerHTML = `<span class="fab-ic">${icon(ic)}</span><b>${t}</b>`;
     }
@@ -4860,24 +4871,28 @@
   function renderProfilo() {
     const { id, t, st, aw, ps, day } = profCommon(), via = viaNow().filter(p => p !== id), vivo = ready && !lim;
     const nx = vivo ? nextTaskFor(id) : null, saldo = vivo ? Math.round(Object.values(balances()).reduce((a, v) => a + v, 0)) : 0, pari = Math.abs(saldo) < 1;
-    const fatto = [st.turni && ['scopa', st.turni, st.turni === 1 ? 'turno' : 'turni'], st.spesa && ['cart', st.spesa, st.spesa === 1 ? 'acquisto' : 'acquisti']].filter(Boolean).map(([ic, n, l]) => `<span class="pf-f">${icon(ic)}${n} ${l}</span>`).join('');
+    const conto = (ic, n, uno, piu) => `<span class="pf-f"><i>${icon(ic)}</i><b>${n}</b><em>${n === 1 ? uno : piu}</em></span>`;
+    const fuori = aw && aw.from <= t, mese = vivo ? `<div class="pf-mese"><small>${cap(MONTHS_LONG[new Date(t).getUTCMonth()])}</small>${conto('scopa', st.turni, 'turno', 'turni')}${conto('cart', st.spesa, 'acquisto', 'acquisti')}</div>` : '';
     const box = (attr, ic, l, v, cls = '', b = '') => `<button class="pf-b" ${attr} type="button"><small>${icon(ic)}${l}</small><b class="${cls}" ${b}>${v}</b></button>`;
     return `<div class="screen prof p-${id}">
-      ${pageHead('io', '', '', `<div class="pf-top"><div class="pf-casa" aria-hidden="true">${TETTO}${av(id)}</div><div class="pf-chi"><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${vivo && fatto ? `<span class="pf-m">A ${MONTHS_LONG[new Date(t).getUTCMonth()]}</span>${fatto}` : isManager(id) ? 'Gestore della casa' : 'In casa DEMK'}</p></div></div>
+      ${pageHead('io', '', '', `<div class="pf-top"><div class="pf-casa" aria-hidden="true">${TETTO}${av(id)}</div><div class="pf-chi"><h1 class="ph-title">${esc(nick(id))}</h1><p class="ph-sub">${vivo ? `<span class="pf-dove ${fuori ? 'is-via' : ''}">${fuori ? 'Fuori casa' : 'In casa'}</span>` : 'In casa DEMK'}</p></div>${mese}</div>
         ${vivo ? `<div class="pf-n">${box(nx ? `data-go="turni" data-day="${nx.t}"` : 'data-go="turni"', 'calendario', 'Prossimo turno', nx ? `${nx.tasks.map(x => esc(KINDS[x.kind].label)).join(' + ')}, ${nx.inDays === 0 ? 'oggi' : nx.inDays === 1 ? 'domani' : nx.inDays < 7 ? DOW_LONG[dowOf(nx.t)] : dnum(nx.t)}` : 'Nessuno')}${box('data-go="conti"', 'euro', pari ? 'I tuoi conti' : saldo > 0 ? 'Ti devono' : 'Devi dare', pari ? 'Sei in pari' : segno(saldo), pari ? '' : saldo > 0 ? 'si' : 'no', pari ? '' : `data-conta="${saldo}"`)}</div>` : ''}`)}
       <div class="mk-grid pf-g ${isManager(id) ? 'is-3' : ''}">${[
         ['data-menu="away"', 'valigia', 'Fuori casa', aw ? (aw.from > t ? `Parti ${giorno(aw.from)}` : `Fino a ${giorno(aw.to)}`) : via.length === 1 ? `${esc(nick(via[0]))} è via` : via.length ? `${via.length} sono via` : ready && !lim ? 'Tutti a casa' : 'Segna i giorni', 't-via'],
         ['data-menu="info"', 'casa', 'Info casa', 'Wifi e numeri', 't-info'],
         ...(isManager(id) ? [['data-menu="gestione"', 'utenti', 'Gestione', 'Chi fa cosa', 't-gest']] : [])].map((x, i) => shTile(...x.slice(0, 4), i, x[4])).join('')}</div>
-      ${setGrp('Impostazioni',
-        `<div class="set-row"><span class="set-ic">${icon(day ? 'sole' : 'luna')}</span><span class="set-t">Tema</span><span class="set-seg"><button class="${day ? 'on' : ''}" data-menu="${day ? 'fermo' : 'theme'}" data-val="day" type="button" aria-pressed="${day}">Giorno</button><button class="${day ? '' : 'on'}" data-menu="${day ? 'theme' : 'fermo'}" data-val="night" type="button" aria-pressed="${!day}">Notte</button></span></div>` +
-        (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : '') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
-        (isInstalled() ? '' : setRow('data-inst="1"', 'scarica', 'Installa l\'app', isIos || isAndroid ? 'Sul telefono' : 'Sul computer')) +
-        setRow('data-menu="lamiahome"', 'matita', 'Home e animazioni') +
-        (FB_ON ? setRow('data-menu="pass"', 'lock', 'Password') : '') +
-        setRow('data-menu="news"', 'fiamma', 'Novità') +
-        (iconaVecchia() ? setRow('data-menu="nitida"', 'scarica', 'Parte alta sfocata?', 'Si sistema rimettendo l\'icona') : '') +
-        `<button class="set-row pf-esci" data-menu="logout" type="button"><span class="set-ic">${icon('logout')}</span><span class="set-t">Esci</span></button>`)}
+      ${iconaVecchia() ? `<button class="pf-avv" data-menu="nitida" type="button"><span class="set-ic">${icon('scarica')}</span><span class="set-t">La parte alta è sfocata?<small>Si sistema rimettendo l'icona. Ti spiego come</small></span>${icon('right')}</button>` : ''}
+      ${setGrp('Aspetto',
+        `<div class="tm" role="group" aria-label="Tema">${[['day', 'sole', 'Giorno'], ['night', 'luna', 'Notte']].map(([v, ic, t]) => { const on = day === (v === 'day'); return `<button class="tm-b tm-${v} ${on ? 'on' : ''}" data-menu="${on ? 'fermo' : 'theme'}" data-val="${v}" type="button" aria-pressed="${on}"><span class="tm-f" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>${icon(on ? 'check' : ic)}${t}</b></button>`; }).join('')}</div>` +
+        setTog('data-menu="calm"', 'stella', 'Animazioni', localStorage.getItem(LS_CALM) !== '1') +
+        setRow('data-menu="lamiahome"', 'casa', 'La tua Home', 'Scegli cosa vedere'))}
+      ${ps === 'off' && !FB_ON ? '' : setGrp('Avvisi e accesso',
+        (ps === 'off' ? '' : setRow('data-menu="push"', 'alert', 'Notifiche', ps === 'granted' ? (myPrefs().zitto?.on ? `Silenzio dalle ${esc(myPrefs().zitto.da)} alle ${esc(myPrefs().zitto.a)}` : 'Accese') : ps === 'denied' ? 'Bloccate dal telefono' : 'Spente')) +
+        (FB_ON ? setRow('data-menu="pass"', 'lock', 'Password') : ''))}
+      ${setGrp('L\'app',
+        setRow('data-menu="news"', 'fiamma', 'Novità', 'Cosa è cambiato') +
+        (isInstalled() ? '' : setRow('data-inst="1"', 'scarica', 'Installa l\'app', isIos || isAndroid ? 'Sul telefono' : 'Sul computer')))}
+      <button class="pf-esci" data-menu="logout" type="button">${icon('logout')}Esci</button>
       ${ready && !lim ? '' : `<p class="menu-foot"><span class="dot"></span>${lim ? netTitle() : 'Mi sto collegando…'}</p>`}
     </div>`;
   }
@@ -4914,10 +4929,10 @@
         ${mio('breve') ? `<div class="hp-chips" role="group" aria-label="Riquadri">${HOME_TILES.map(([k, t]) => `<button class="hp-chip ${mio(k) ? 'on' : ''}" data-hno="${k}" type="button" aria-pressed="${mio(k)}">${mio(k) ? icon('check') : icon('plus')}${t}</button>`).join('')}</div>` : ''}
         ${mio('breve') && mio('bacheca') ? tog('lastmsg', 'blue', 'chat', 'Ultimo messaggio') : ''}${tog('adesso', 'orange', 'casa', 'In casa adesso')}${mio('adesso') ? tog('eventi', 'orange', 'festa', 'Cene ed eventi') : ''}${cdEvent() ? tog('conto', 'blue', 'clock', 'Conto alla rovescia') : ''}${tog('sirio', 'red', 'tram', 'Tasto del Sirio')}</div>
       <p class="sp-kick">Movimento</p>
-      <div class="set-card">${setTog('data-menu="calm"', 'stella', 'Animazioni', localStorage.getItem(LS_CALM) !== '1')}</div>
+
       <p class="g-hint">Vale solo per te. Quello che aspetta una tua risposta si vede sempre.</p></div>`;
   }
-  function openHomePrefs() { $('#sheet').dataset.locked = '0'; openSheet(`${foglio('miahome', 'Home e animazioni')}${homeInner()}`); }
+  function openHomePrefs() { $('#sheet').dataset.locked = '0'; openSheet(`${foglio('miahome', 'La tua Home')}${homeInner()}`); }
   // fogli aperti che seguono i dati: storico e notifiche
   function refreshSheet() {
     const sh = $('#sheet');
@@ -4959,7 +4974,7 @@
   // ---------- Novità: slide da scorrere, compaiono una volta dopo un aggiornamento ----------
   // Una slide per schermata, solo le cose importanti, scritte come le direbbe uno di casa. Per un nuovo giro: cambia le slide e alza NEWS_VER.
   // { k: schermata, ic: disegno, c: colore, d: colore del bordo, t: titolo, s: testo, m: un pezzetto vero del sito }
-  const NEWS_VER = 16;
+  const NEWS_VER = 17;
   // si aprono da sole le prime NEWS_VOLTE volte che si entra, o finché non si tocca "Non mostrare più"; con un NEWS_VER nuovo si riparte
   const NEWS_VOLTE = 3, LS_NEWS = 'casaDemk.newsSeen', LS_NEWSN = 'casaDemk.newsVolte', LS_NEWSNO = 'casaDemk.newsNo';
   let newsOra = false; // una volta sola per ogni apertura dell'app
@@ -4970,37 +4985,46 @@
   const nvLista = l => `<div class="nx-c nx-f">${l.map(x => `<div class="nx-r">${icon('check')}<b>${x}</b></div>`).join('')}</div>`;
   const nvB = (t, ic, cls = '') => `<span class="nx-b ${cls}">${ic ? icon(ic) : ''}${t}</span>`;
   const nvP = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nvN = k => esc(nick(nvP(k)));
-  // la prima è la copertina: un quadratino per ogni novità, toccandolo ci si va. v: dove porta "Vai a vedere"
+  // la prima è la copertina: un quadratino per ogni novità, toccandolo ci si va. v: dove porta "Vai a vedere", a: le altre cose nuove di quella pagina
   const NEWS = [
     { k: 'Dal 19 al 24 dicembre', ic: 'fiamma', c: '#27314f', d: '#161d33', t: 'Cosa c\'è di nuovo', copertina: 1,
       s: () => 'Tocca quella che ti interessa, oppure vai avanti e le vedi tutte.',
       m: () => `<div class="nv-tt">${NEWS.map((n, k) => k ? `<button data-nvto="${k}" style="--c:${n.c};--cd:${n.d}" type="button">${icon(n.ic)}<b>${n.k}</b></button>` : '').join('')}</div>` },
-    { k: 'Oggi', ic: 'casa', c: '#b8500c', d: '#873806', t: 'Prima le cose urgenti', v: 'data-nvgo="oggi"',
-      s: () => 'Se si rompe qualcosa o c\'è un avviso importante lo vedi in cima, finché non è risolto. In basso il tasto rosso ti dice quanto manca al Sirio.',
-      m: () => `<div class="nx-c">${nvR(nvI('attrezzi', '#b8500c'), 'Perde il rubinetto', 'Ancora nessuno ci pensa', nvB('Ci penso io', '', 'is-main nx-hit'))}</div><div class="nv-pill">${icon('tram')}<span><b>8 min</b><small>Sirio alle 18:42</small></span></div>` },
-    { k: 'Il tasto +', ic: 'plus', c: '#5b3fc4', d: '#3f2a92', t: 'Tutto parte da qui', v: 'data-new="back"',
-      s: () => 'Le quattro cose di tutti i giorni sono grandi, le altre stanno sotto: scrivere a tutti, un guasto, una cena, un sondaggio, gli ospiti.',
+    { k: 'Oggi', ic: 'casa', c: '#b8500c', d: '#873806', t: 'Prima le cose urgenti', v: 'data-nvgo="oggi"', a: ['Avvisi importanti', 'Chi aspetta te', 'Conto alla rovescia'],
+      s: () => 'Se si rompe qualcosa lo vedi in cima, con chi se ne occupa, finché non è risolto.',
+      m: () => `<div class="nx-c">${nvR(nvI('attrezzi', '#b8500c'), 'Perde il rubinetto', 'Ancora nessuno ci pensa')}</div><div class="nx-c">${nvR(av(nvP(0)), 'Ci penso io', `${nvN(0)}, adesso`, `<span class="nx-cu nv-ok nx-hit">${icon('check')}</span>`)}</div>` },
+    { k: 'Turni', ic: 'calendario', c: '#2b7a0b', d: '#1c5605', t: 'La settimana di tutti', v: 'data-nvgo="turni"', a: ['Ricorda a chi si dimentica', 'Ricambia il favore'],
+      s: () => 'Vedi i turni di tutta la casa. Se un giorno non puoi, chiedi il cambio a tutti o a uno preciso.',
+      m: () => `<div class="nx-c">${nvR(av(nvP(0)), 'Scopa, venerdì', 'Cerca un cambio', nvB('Lo faccio io', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(av(me()), 'Bagno, sabato', 'Tocca a te')}</div>` },
+    { k: 'Il tasto +', ic: 'plus', c: '#5b3fc4', d: '#3f2a92', t: 'Tutto parte da qui', v: 'data-new="back"', a: ['Sondaggi', 'Cene e film', 'Ospiti', 'Guasti'],
+      s: () => 'Le quattro cose di tutti i giorni sono grandi, le altre stanno sotto.',
       m: () => `<div class="nv-4">${[['carta', 'Manca qualcosa', '#8a4be0'], ['bolle', 'Lavatrice', '#0b71aa'], ['cart', 'Sono al super', '#8a4be0'], ['valigia', 'Fuori casa', '#2f63d8']].map(([a, b, c]) => `<div class="nx-r">${nvI(a, c)}<b>${b}</b></div>`).join('')}</div>` },
-    { k: 'Bacheca', ic: 'chat', c: '#2f63d8', d: '#1f47a8', t: 'Ora è un social', v: 'data-nvgo="bacheca"',
-      s: () => 'Tocchi Scrivi e racconti qualcosa a tutta la casa. I commenti si aprono dentro il post: puoi rispondere a uno preciso o mettere un cuore.',
+    { k: 'Bacheca', ic: 'chat', c: '#2f63d8', d: '#1f47a8', t: 'Ora è un social', v: 'data-nvgo="bacheca"', a: ['Foto', 'Faccine', 'Cuori ai commenti', 'Link da toccare'],
+      s: () => 'Tocchi Scrivi e racconti qualcosa a tutti. I commenti si aprono dentro il post e puoi rispondere a uno preciso.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), nvN(0), 'Stasera pizza?', `<span class="nx-cu nx-hit">${icon('cuore')}</span>`)}</div><div class="nx-c">${nvR(av(me()), 'Io ci sono!', `Rispondi a ${nvN(0)}`)}</div>` },
-    { k: 'Spesa', ic: 'cart', c: '#8a4be0', d: '#6531b0', t: 'Chi l\'ha già preso?', v: 'data-nvgo="lista"',
-      s: () => 'Con Aggiungi scrivi subito cosa manca. Sotto la lista vedi le ultime cose comprate, chi le ha prese e quanto sono costate.',
+    { k: 'Spesa', ic: 'cart', c: '#8a4be0', d: '#6531b0', t: 'Chi l\'ha già preso?', v: 'data-nvgo="lista"', a: ['Aggiungi più veloce', 'Cerca negli acquisti', 'Sono al super'],
+      s: () => 'Sotto la lista vedi le ultime cose comprate, chi le ha prese e quanto sono costate.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), 'Detersivo piatti', `${nvN(0)}, ieri`, '<span class="nv-eur">2,40 €</span>')}${nvR(av(nvP(1)), 'Olio', `${nvN(1)}, 2 giorni fa`, '<span class="nv-eur">7,90 €</span>')}</div>` },
-    { k: 'Conti', ic: 'euro', c: '#2b7a0b', d: '#1c5605', t: 'Chi deve soldi a chi', v: 'data-nvgo="conti"',
-      s: () => 'In rosso li devi dare, in verde li devono a te. Puoi dividere anche con gli amici o con cifre diverse, e pareggiare i debiti. L\'affitto te lo ricorda l\'app.',
+    { k: 'Conti', ic: 'euro', c: '#0c7a6d', d: '#07544b', t: 'Chi deve soldi a chi', v: 'data-nvgo="conti"', a: ['Dividi con gli amici', 'Cifre diverse', 'Pareggiamo', 'Foto dello scontrino'],
+      s: () => 'In rosso li devi dare, in verde li devono a te. Quando paghi, l\'altro conferma e il debito sparisce.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Devi a ${nvN(0)}`, 'Pizza di sabato', '<b class="mv-no">−9,50 €</b>')}</div><div class="nx-c">${nvR(av(nvP(1)), `${nvN(1)} ti deve`, 'Spesa e detersivi', '<b class="mv-si">+15,00 €</b>')}</div>` },
-    { k: 'Lavatrice', ic: 'bolle', c: '#0b71aa', d: '#084f78', t: 'Ti avviso io', v: 'data-lav="open"',
-      s: () => 'Quando la metti, tutti vedono quanto manca. Se la sta usando un altro tocca Avvisami: ti arriva la notifica appena è libera.',
+    { k: 'Affitto', ic: 'doc', c: '#80620a', d: '#5a4405', t: 'E anche le bollette', v: 'data-nvgo="conti"', a: ['Avviso prima che scada', 'Riepilogo del mese'],
+      s: () => 'Ognuno paga il suo affitto e si vede chi manca. Fibra e abbonamenti si segnano da soli ogni mese, già divisi.',
+      m: () => `<div class="nx-c">${nvR(nvI('casa', '#80620a'), 'Affitto', 'Scade tra 3 giorni', nvB('Ho pagato', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('wifi', '#80620a'), 'Fibra', 'Ogni mese, divisa in 4')}</div>` },
+    { k: 'Lavatrice', ic: 'bolle', c: '#0b71aa', d: '#084f78', t: 'Ti avviso io', v: 'data-lav="open"', a: ['Tempi già pronti', 'Avviso quando finisce'],
+      s: () => 'Tutti vedono quanto manca. Se la sta usando un altro tocca Avvisami e lo sai appena è libera.',
       m: () => `<div class="nx-c">${nvR(nvI('bolle', '#0b71aa'), `Lavatrice di ${nvN(0)}`, 'Mancano 12 minuti')}<div class="nv-tempo"><i></i></div><div class="nv-av nx-hit">${icon('alert')}Avvisami quando è libera</div></div>` },
-    { k: 'Fuori casa', ic: 'valigia', c: '#0c7a6d', d: '#07544b', t: 'Se partiamo tutti', v: 'data-menu="away"',
-      s: () => 'L\'ultimo che esce segna cosa ha fatto prima di chiudere, e gli altri lo leggono in Bacheca. A casa vuota turni e faccende sono in pausa.',
+    { k: 'Sirio', ic: 'tram', c: '#bf2f2f', d: '#8a1d1d', t: 'Quanto manca al tram', v: 'data-sirio="emi" data-st="ann"', a: ['Tutte le fermate', 'Funziona senza internet'],
+      s: () => 'Lo leggi sul tasto rosso in Oggi, senza aprire niente. Se lo tocchi vedi tutti gli orari.',
+      m: () => `<div class="nv-pill">${icon('tram')}<span><b>8 min</b><small>Sirio alle 18:42</small></span></div><div class="nx-c">${nvR(nvI('clock', '#bf2f2f'), 'Poi alle 18:57', 'Verso Emiciclo')}</div>` },
+    { k: 'Fuori casa', ic: 'valigia', c: '#2d6a5f', d: '#1c463e', t: 'Se partiamo tutti', v: 'data-menu="away"', a: ['Turni in pausa', 'Chi torna prima'],
+      s: () => 'L\'ultimo che esce segna cosa ha fatto prima di chiudere, e gli altri lo leggono in Bacheca.',
       m: () => `<div class="nx-c">${nvR(av(nvP(0)), `Ha chiuso ${nvN(0)}`, 'Prima di uscire')}</div>${nvLista(['Piatti lavati', 'Spazzatura buttata', 'Finestre chiuse'])}` },
-    { k: 'Info casa', ic: 'wifi', c: '#80620a', d: '#5a4405', t: 'Il wifi per gli ospiti', v: 'data-nvgo="info"',
-      s: () => 'Arriva qualcuno? Gli fai inquadrare il codice e si collega, senza dettare la password. Lì trovi anche l\'indirizzo e i numeri da chiamare.',
-      m: () => `<div class="nx-c">${nvR(nvI('wifi', '#80620a'), 'Wifi di casa', '', nvB('Per gli ospiti', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('telefono', '#2b8000'), 'Chi chiamare', 'Idraulico, padrone di casa')}</div>` },
-    { k: 'Profilo', ic: 'utenti', c: '#a8447c', d: '#7a2c58', t: 'Casa tua, come vuoi tu', v: 'data-nvgo="profilo"',
-      s: () => `Tocca la tua lettera in alto: vedi il prossimo turno e i tuoi conti, e scegli cosa mostrare in Home. La modalità chiara ha colori nuovi.${iconaVecchia() ? ' Se la parte alta ti sembra sfocata, lì trovi come sistemarla.' : ''}`,
+    { k: 'Info casa', ic: 'wifi', c: '#56607a', d: '#363f56', t: 'Il wifi per gli ospiti', v: 'data-nvgo="info"', a: ['Indirizzo', 'Numeri utili', 'Contratto'],
+      s: () => 'Arriva qualcuno? Gli fai inquadrare il codice e si collega, senza dettare la password.',
+      m: () => `<div class="nx-c">${nvR(nvI('wifi', '#56607a'), 'Wifi di casa', '', nvB('Per gli ospiti', '', 'is-main nx-hit'))}</div><div class="nx-c">${nvR(nvI('telefono', '#2b8000'), 'Chi chiamare', 'Idraulico, padrone di casa')}</div>` },
+    { k: 'Profilo', ic: 'utenti', c: '#a8447c', d: '#7a2c58', t: 'Come vuoi tu', v: 'data-nvgo="profilo"', a: ['La tua Home', 'Silenzio di notte', 'Installa l\'app', 'Entri con la tua lettera'],
+      s: () => `Il tuo prossimo turno e i tuoi conti in alto, le impostazioni sotto. Il tema Giorno ha colori nuovi.${iconaVecchia() ? ' Se la parte alta è sfocata, lì trovi come sistemarla.' : ''}`,
       m: () => `<div class="nx-c">${nvR(nvI('calendario', '#2b8000'), 'Prossimo turno', 'Bagno, sabato')}</div><div class="nx-c">${nvR(nvI('sole', '#a8447c'), 'Tema', '', `<span class="nv-gn"><i>${icon('sole')}</i>${icon('luna')}</span>`)}</div>` }
   ];
   let nvAt = -1, nvTo = null;
@@ -5040,7 +5064,7 @@
     $('#sheet').dataset.locked = '0';
     openSheet(`<div class="nv-top"><div class="nv-bar" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
         <div class="nv-h"><h2 id="sheetTitle"><span id="nvN" aria-live="polite"></span></h2>${daSola ? '<button class="nv-no" data-nvno="1" type="button">Non mostrare più</button>' : ''}<button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div><div class="nv-ti"></div></div>
-      <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m"${n.copertina ? '' : ' aria-hidden="true"'}>${n.m()}</div><p>${n.s()}</p>${n.v ? `<button class="nv-vai" ${n.v} type="button">Vai a vedere</button>` : ''}</section>`).join('')}</div>
+      <div class="nv-track">${NEWS.map(n => `<section class="nv-s" aria-label="${esc(n.k)}: ${esc(n.t)}"><div class="nv-m"${n.copertina ? '' : ' aria-hidden="true"'}>${n.m()}</div><p>${n.s()}</p>${n.a ? `<ul class="nv-a" aria-label="Anche">${n.a.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${n.v ? `<button class="nv-vai" ${n.v} type="button">Vai a vedere</button>` : ''}</section>`).join('')}</div>
       <div class="nv-go"><button class="nv-pr" id="nvPrev" data-nvprev="1" type="button" aria-label="Quella prima">${icon('left')}</button><button class="btn" id="nvNext" data-nvnext="1" type="button"></button></div>`);
     const tr = $('#sheet .nv-track');
     nvAt = -1; nvTo = null;
@@ -5815,7 +5839,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (a === 'fermo') return;
       if (a === 'theme') return switchTheme(d.val, b);
       if (a === 'push') return openNtf();
-      if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); refreshSheet(); return renderMenu(); }
+      if (a === 'calm') { localStorage.setItem(LS_CALM, localStorage.getItem(LS_CALM) === '1' ? '0' : '1'); applyPrefs(); refreshSheet(); renderMenu(); if (moto()) $('.prof [data-menu="calm"] .set-sw i')?.animate([{ transform: 'none' }, { transform: 'translateX(20px)' }], { duration: 260, easing: MOTO }); return; }
       $('#meChip').setAttribute('aria-expanded', 'false');
       if (a === 'away') return openAwaySheet(d.p);
       if (a === 'nitida') return openNitida();
