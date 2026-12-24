@@ -106,7 +106,6 @@
   const keyOf = t => new Date(t).toISOString().slice(0, 10);
   const dowOf = t => ((Math.floor((t - ANCHOR) / DAY) % 7) + 7) % 7;
   const weekOf = t => Math.floor((t - ANCHOR) / DAY / 7);
-  const rotOf = w => ((w % 4) + 4) % 4;
   const mondayOf = w => ANCHOR + w * 7 * DAY;
   const dnum = t => new Date(t).getUTCDate();
   const fmt = t => `${dnum(t)} ${MONTHS[new Date(t).getUTCMonth()]}`;
@@ -454,7 +453,7 @@
   });
   function pickPhoto(target) {
     photoFor = target;
-    const t = document.querySelector('#sheet textarea[name="text"]') || document.querySelector('#dock textarea');
+    const t = document.querySelector('#sheet textarea[name="text"]');
     if (target === 'casa' && t && t.value.trim()) photoText = t.value.trim();
     photoIn.click();
   }
@@ -510,7 +509,7 @@
     const on = isField(document.activeElement) && tastieraAperta();
     if (on === document.body.classList.contains('typing')) return;
     document.body.classList.toggle('typing', on);
-    placeDock();
+    placeDock(); if (aperto) mettiAperto();
   }
   const riguarda = ms => { clearTimeout(tastT); tastT = setTimeout(guardaTastiera, ms); };
   tastieraAperta();
@@ -617,7 +616,7 @@
     if (s < 60) return 'adesso';
     if (s < 3600) return `${Math.floor(s / 60)} min fa`;
     if (s < 86400) return `${Math.floor(s / 3600)} h fa`;
-    const d = Math.floor(s / 86400);
+    const d = Math.max(1, Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 864e5));
     return d === 1 ? 'ieri' : `${d} giorni fa`;
   }
 
@@ -635,7 +634,6 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 5000 : 2400);
   }
-  // "Fatto": un mucchio di emoji diverse a seconda del turno
   const PARTY = { bagno: ['🛁', '🧽', '🫧', '🚿', '✨', '🧼'], scopa: ['🧹', '✨', '💨', '🕺', '🌟', '🏠'], mocio: ['🪣', '🧹', '💦', '🫧', '✨', '🕺'], trash: ['🗑️', '♻️', '💪', '✨', '🙌', '🦝'], altro: ['🥳', '🎉', '✨', '💪', '🙌', '💖'] };
   const partyFor = kind => PARTY[(KINDS[kind] || {}).icon] || PARTY.altro;
   function emojiParty(list) {
@@ -782,8 +780,7 @@
   let weekShown = weekOf(todayUtc()), weekNow = weekShown;
   // prima del primo piano dei turni non c'è niente da vedere
   const weekMin = () => Math.min(weekOf(todayUtc()), ...PLANS.map(p => weekOf(p.fromT)));
-  const openReplies = new Set();
-  let justReplied = null, poppedReact = null, justDoneTask = null;
+  let poppedReact = null, justDoneTask = null;
   let seenMark = 0;
   let spTab = 'lista', justTook = [], billsOpen = false; // Spesa: Lista o Conti; cose appena prese, ancora senza prezzo
   const toScreen = s => { if (s === 'lista') { spTab = 'lista'; return 'spesa'; } if (s === 'conti' || s === 'spesa') { spTab = s === 'conti' ? 'conti' : 'lista'; return 'spesa'; } return s; };
@@ -827,7 +824,7 @@
     const who = [...new Set(list.map(x => x.who))], undone = list.filter(x => !state.done[x.id]), via = undone.filter(x => isAway(x.who, x.t)).length;
     const sub = !undone.length ? 'Tutto fatto' : via ? `${via === undone.length ? 'Fuori casa: ' : ''}${via} ${via === 1 ? 'turno scoperto' : 'turni scoperti'}` : list.length > 1 ? `${list.length - undone.length} di ${list.length} fatti` : 'Ancora da fare';
     return `<div class="od ${odOpen ? 'open' : ''}">
-      <button class="od-c" data-od="1" type="button" aria-expanded="${odOpen}"><span class="od-m" aria-hidden="true">${who.map(p => `<span class="od-p" data-fl="${p}">${av(p)}${list.every(x => x.who !== p || state.done[x.id]) ? `<i>${icon('check')}</i>` : ''}</span>`).join('')}</span><span class="od-h"><b>${who.length > 1 ? 'Oggi puliscono' : 'Oggi pulisce'}</b><small>${sub}</small></span><span class="od-v">${icon('right')}</span></button>
+      <button class="od-c" data-od="1" type="button" aria-expanded="${odOpen}"><span class="od-m" aria-hidden="true">${who.map(p => `<span class="od-p" data-fl="${p}">${av(p)}${list.every(x => x.who !== p || state.done[x.id]) ? `<i>${icon('check')}</i>` : ''}</span>`).join('')}</span><span class="od-h"><b>${who.length > 1 ? 'Oggi puliscono' : 'Oggi pulisce'} ${esc(listNames(who))}</b><small>${sub}</small></span><span class="od-v">${icon('right')}</span></button>
       <div class="od-b" ${odOpen ? '' : 'inert'}><div class="od-d">${list.map(x => {
         const d = state.done[x.id], sw = pendingSwap(x.id), fuori = isAway(x.who, x.t), chi = d && d.who && d.who !== x.who ? ` da ${d.who === me() ? 'te' : esc(nick(d.who))}` : '';
         return `<div class="od-r"><span class="od-p" data-to="${x.who}">${av(x.who)}${d ? `<i>${icon('check')}</i>` : ''}</span><span class="od-t"><b>${KINDS[x.kind].label}</b><small>${esc(nick(x.who))} · ${d ? `fatto${chi} ${ago(d.at)}` : fuori ? 'fuori casa' : sw ? 'cerca un cambio' : 'da fare'}</small></span>${d ? '' : canCover(x) ? coverBtn(x) : nudgeHtml(x)}</div>`;
@@ -860,7 +857,7 @@
     const dm = dmUnread(), msg = `${dm} ${dm === 1 ? 'messaggio' : 'messaggi'}`; // stesso conto del numerino in basso
     const all = {
       spesa: tile('data-go="lista"', 'purple', 'cart', miss.length, 'Spesa', miss.length ? `${miss.length} ${miss.length === 1 ? 'cosa' : 'cose'}` : 'A posto', miss.length ? miss.map(m => esc(m.item)).join(', ') : 'Non manca nulla'),
-      conti: tile('data-go="conti"', 'purple', 'grafico', c.devi || c.avere, 'Conti', c.devi || c.avere ? [c.devi ? `<i class="mv-no">−${euro(c.devi)}</i>` : '', c.avere ? `<i class="mv-si">+${euro(c.avere)}</i>` : ''].join('') : 'Pari', c.devi && c.avere ? 'Devi e ti devono' : c.devi ? 'Devi' : c.avere ? 'Ti devono' : 'Nessun debito'),
+      conti: tile('data-go="conti"', 'purple', 'grafico', c.devi || c.avere, 'Conti', Math.abs(c.avere - c.devi) >= 1 ? `<i class="${c.avere > c.devi ? 'mv-si' : 'mv-no'}">${segno(c.avere - c.devi)}</i>` : 'Pari', c.avere - c.devi >= 1 ? 'In tutto ti devono' : c.devi - c.avere >= 1 ? 'In tutto devi' : 'Nessun debito'),
       lav: tile(`data-lav="open" ${lav && !end ? `data-lvat="${lav.at}" data-lvfine="${lav.fine}"` : ''}`, 'sky', 'bolle', lav, 'Lavatrice', !lav ? 'Libera' : end ? 'Finita' : lvClock(lav.fine - Date.now()), !lav ? 'Tocca per avviarla' : `${lav.author === me() ? 'La tua' : `Di ${esc(nick(lav.author))}`}, ${hm(lav.fine)}`, lav && !end ? '1' : ''),
       bacheca: tile(rr ? `data-go="bacheca" data-post="${rr.p.id}" data-risp="1"` : 'data-go="bacheca"', 'blue', 'chat', nn || dm, 'Bacheca', nn ? `${nn} ${nn === 1 ? (rr ? 'nuova' : 'nuovo') : 'nuovi'}` : dm ? msg : 'Letto', rr ? `${esc(nick(rr.author))} ${rr.p.author === me() ? 'ti ha risposto' : 'ha risposto'}${homeOn('lastmsg') ? `: ${esc(rr.text)}` : ''}` : last ? (dm ? `${msg} in chat` : `${esc(nick(last.author))}${txt ? `: ${esc(txt)}` : ''}`) : dm ? 'In chat' : 'Niente di nuovo'),
     };
@@ -869,9 +866,6 @@
   }
   // la lavatrice della riga: la mia se gira, altrimenti la prima degli altri
   const homeLav = () => { const l = lavatrici(); return l.find(p => p.author === me() && Date.now() < p.fine) || l.find(p => p.author !== me()); };
-  const openTexts = new Set();
-  let whoFilter = null; // null = tutti, altrimenti l'id di una persona
-  let showPast = false;
   let daySel = null; // giorno aperto in Turni
 
 
@@ -1004,12 +998,6 @@
   }
 
   // motivo a righe oblique con l'icona, solo dentro la card in alto
-  function pattern(name) {
-    const p = window.ICONS[name];
-    const g = (x, y) => `<g transform="translate(${x} ${y}) scale(1.3)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</g>`;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120">${g(12, 12)}${g(72, 72)}</svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  }
 
   // ---------- Oggi ----------
   function renderOggi() {
@@ -1105,7 +1093,7 @@
                 ${mio('icona') ? `<span class="today-ic">${icon(ic)}</span>` : ''}
                 <div class="tt-txt"><p class="hero-kicker">${btn ? 'Oggi tocca a te' : `${helloWord()}, ${esc(nick(id))}`}</p>
                 <h1 class="hero-title">${title}</h1></div>
-                ${btn}${mode === 'done' ? `<span class="stk" aria-hidden="true">${partyFor(mine[0].kind).slice(0, 3).map(e => `<i>${e}</i>`).join('')}</span>` : ''}
+                ${btn}
               </div>
             </div>
           </div>
@@ -1186,7 +1174,7 @@
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const day0 = new Date(d); day0.setHours(0, 0, 0, 0);
     const diff = Math.round((day0 - today) / 864e5);
-    const giorno = diff === 0 ? 'oggi' : diff === 1 ? 'domani' : `${EVT_DAYS[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
+    const giorno = diff === 0 ? 'oggi' : diff === 1 ? 'domani' : `${EVT_DAYS[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
     return allDay ? giorno : `${giorno} alle ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
   const listNames = l => { const n = l.map(nick); return n.length > 1 ? `${n.slice(0, -1).join(', ')} e ${n[n.length - 1]}` : n[0]; };
@@ -1331,7 +1319,6 @@
       const c = el.querySelector('[data-lvclock]'); if (c) c.textContent = lvClock(fine - now);
       const pct = Math.min(100, (now - at) / (fine - at) * 100);
       const r = el.querySelector('.lvh-ring'); if (r) r.style.setProperty('--p', pct.toFixed(1));
-      const b = el.querySelector('.lvh-bar i'); if (b) b.style.width = pct.toFixed(1) + '%';
     });
     if (ended && !$('#sheet:not([hidden])')) render();
   }, 1000);
@@ -1672,10 +1659,6 @@
       ? `<span class="going">${going.map(u => av(u, 'av-xs')).join('')}<small>${going.length === IDS.length ? 'Tutta la casa' : going.map(nick).join(', ')}</small></span>`
       : '<span class="going"><small>Ancora nessuno</small></span>';
   }
-  function goingBtn(p) {
-    const on = !!(p.going || {})[me()];
-    return `<button class="btn btn-sm ${on ? 'btn-ok' : 'btn-purple'}" data-going="${p.id}" type="button" aria-pressed="${on}">${icon(on ? 'check' : 'plus')}${on ? 'Ci sono' : 'Ci sto'}</button>`;
-  }
   // che tipo di evento è, dal titolo: colore ed emoji
   function evtTheme(t) {
     const x = String(t || '').toLowerCase();
@@ -1796,11 +1779,6 @@
   function miniLeft(ms) {
     const p = cdParts(ms);
     return p[0] ? `${p[0]}g ${pad(p[1])}h ${pad(p[2])}m` : `${pad(p[1])}:${pad(p[2])}:${pad(p[3])}`;
-  }
-  function miniCd(ev) {
-    const end = Date.parse(ev.countdownTo);
-    const left = end - Date.now();
-    return `<span class="cd-mini" role="timer" aria-label="${esc(ev.titolo)}"><span class="cd-mini-t">${esc(ev.titolo)}</span><b ${left > 0 ? `data-cdmini="${end}" data-cd-end="${esc(ev.fineTesto || 'Ci siamo!')}"` : ''}>${left > 0 ? miniLeft(left) : esc(ev.fineTesto || 'Ci siamo!')}</b></span>`;
   }
   function eventsHtml() {
     const list = liveEvents().filter(e => e.tema !== 'stelle');
@@ -2003,15 +1981,14 @@
         </div>${w !== curW ? `<button class="tw-today" data-week="0" type="button">${icon('left')}Torna a questa settimana</button>` : ''}`)}
       ${lim ? netNote(`Turni aggiornati ${copyWhen()}. Per segnare “Fatto” serve la rete.`) : ''}
       <div class="grid" style="grid-template-rows:repeat(${people.length + 1},auto)" role="group" aria-label="Turni della settimana">${head}${rows}</div>
+      <div class="g-legend" aria-hidden="true">${Object.entries(KINDS).filter(([k, v]) => !v.off || days.some(t => tasksOn(t).some(x => x.kind === k))).map(([, k]) => `<span>${icon(k.icon)}${k.label}</span>`).join('')}${rows.includes('g-late') ? '<span class="lg-late"><u>!</u>Non fatto</span>' : ''}${rows.includes('is-ask') ? `<span class="lg-ask"><em>${icon('swap')}</em>Cerca un cambio</span>` : ''}${/<em class=""/.test(rows) ? `<span class="lg-swap"><em>${icon('swap')}</em>Scambiato</span>` : ''}${rows.includes('is-away') ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
       <section class="tsel ${sel === today ? 'is-oggi' : ''} ${newSel ? 'is-new' : ''}" aria-live="polite">
-        <header class="tsel-head"><small>${sel === today ? 'Oggi' : sel === today + DAY ? 'Domani' : sel === today - DAY ? 'Ieri' : sel < today ? 'Giorno passato' : 'Giorno scelto'}</small><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b><span class="tsel-n">${st.length ? `${st.filter(x => state.done[x.id]).length}/${st.length} fatti` : ''}</span></header>
+        <header class="tsel-head"><small>${sel === today ? 'Oggi' : sel === today + DAY ? 'Domani' : sel === today - DAY ? 'Ieri' : sel < today ? 'Giorno passato' : 'Giorno scelto'}</small><b>${cap(DOW_LONG[si])} ${dnum(sel)} ${MONTHS_LONG[new Date(sel).getUTCMonth()]}</b></header>
         ${st.length ? st.map(x => taskHtml(x)).join('') : `<p class="tsel-free">${icon('divano')}Nessun turno: giorno libero</p>`}
       </section>
-      ${lim ? '' : awayRow()}
-      <div class="g-legend" aria-hidden="true">${Object.entries(KINDS).filter(([k, v]) => !v.off || days.some(t => tasksOn(t).some(x => x.kind === k))).map(([, k]) => `<span>${icon(k.icon)}${k.label}</span>`).join('')}${rows.includes('g-late') ? '<span class="lg-late"><u>!</u>Non fatto</span>' : ''}${rows.includes('is-ask') ? `<span class="lg-ask"><em>${icon('swap')}</em>Cerca un cambio</span>` : ''}${/<em class=""/.test(rows) ? `<span class="lg-swap"><em>${icon('swap')}</em>Scambiato</span>` : ''}${rows.includes('is-away') ? '<span class="lg-away"><i></i>Fuori casa</span>' : ''}</div>
       ${faccendeHtml()}
-      <div class="tn-grp">${lim ? '' : `<button class="tw-manage tn-swap" data-new="cambio" type="button">${icon('swap')}Chiedi un cambio</button>`}<details class="legend-box">
-        <summary>${icon('alert')}Come funziona</summary>
+      <div class="tn-grp">${lim ? '' : `<button class="tw-manage tn-swap" data-new="cambio" type="button">${icon('swap')}Chiedi un cambio${icon('right')}</button>${awayRow()}`}<details class="legend-box">
+        <summary>${icon('lampadina')}Come funziona</summary>
         <div class="legend">
           ${Object.values(KINDS).filter(k => !k.off).map(k => `<div class="rule">${icon(k.icon)}<p><b>${k.label}</b>${k.help}</p></div>`).join('')}
           <div class="rule">${icon('check')}<p><b>Fatto</b>Quando hai pulito premi “Fatto”. Solo chi l'ha segnato può toglierlo.</p></div>
@@ -2019,7 +1996,7 @@
           <div class="rule">${icon('alert')}<p><b>Bagno saltato</b>Chi salta il bagno fa la scopa del giovedì.</p></div>
         </div>
       </details>
-      ${isManager(me()) ? `<button class="tw-manage" data-menu="gestione" type="button">${icon('calendario')}Gestisci i turni<small>gestore</small></button>` : ''}</div>
+      ${isManager(me()) ? `<button class="tw-manage" data-menu="gestione" type="button">${icon('calendario')}Gestisci i turni${icon('right')}</button>` : ''}</div>
     </div>`;
   }
 
@@ -2027,7 +2004,7 @@
   (() => {
     let x0 = null, y0 = 0;
     document.addEventListener('touchstart', e => {
-      if (screen !== 'turni' || !$('#sheet').hidden || e.target.closest('.nav, .team, input, textarea')) { x0 = null; return; }
+      if (screen !== 'turni' || !$('#sheet').hidden || e.target.closest('.nav, input, textarea')) { x0 = null; return; }
       x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
     }, { passive: true });
     document.addEventListener('touchend', e => {
@@ -2038,7 +2015,7 @@
       const nw = Math.max(weekMin(), weekShown + (dx < 0 ? 1 : -1));
       if (nw === weekShown) return;
       weekShown = nw;
-      showPast = false; daySel = null;
+      daySel = null;
       vaiY = 0;
       render(); fermaY();
     }, { passive: true });
@@ -2118,19 +2095,17 @@
     // presa almeno tre volte in giorni diversi: so ogni quanto la prendete, e quando è quasi ora sale in cima
     Object.values(c).forEach(x => { const n = x.g.length, ogni = n > 2 ? (x.g[0] - x.g[n - 1]) / (n - 1) / DAY : 0, da = (Date.now() - x.g[0]) / DAY; x.fin = ogni >= 4 && da >= ogni * .85 && da < ogni * 3 ? da / ogni : 0; });
     const l = Object.entries(c).filter(([k, x]) => x.n > 1 && !gia.includes(k)).map(([, x]) => x).sort((a, b) => b.fin - a.fin || b.n - a.n).slice(0, 6);
-    return l.length ? `<section class="conti sf"><div class="conti-head"><span class="sp-ttl"><b>Le prendete spesso</b></span><small>Tocca e va in lista</small></div>
-      <div class="sf-l">${l.map(x => `<button class="sf-b ${x.fin ? 'sf-f' : ''}" data-miss="${esc(x.i)}" type="button">${icon(iconFor(x.i))}<span>${esc(x.i)}${x.fin ? `<small>L'ultima ${giorniFa(x.g[0])}</small>` : ''}</span>${x.fin ? '<em>Sta per finire?</em>' : ''}</button>`).join('')}</div></section>` : '';
+    return l.length ? `<section class="blk"><div class="blk-h"><h2>Le prendete spesso</h2><small>Tocca e va in lista</small></div><div class="conti sf">
+      <div class="sf-l">${l.map(x => `<button class="sf-b ${x.fin ? 'sf-f' : ''}" data-miss="${esc(x.i)}" type="button">${icon(iconFor(x.i))}<span>${esc(x.i)}${x.fin ? `<small>L'ultima ${giorniFa(x.g[0])}</small>` : ''}</span>${x.fin ? '<em>Sta per finire?</em>' : ''}</button>`).join('')}</div></div></section>` : '';
   }
   function recentiHtml() {
-    const viste = new Set(), l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length).flatMap(b => b.items.map(i => ({ i, b })))
-      .filter(({ i }) => !/^(spesa|cena)$/i.test(i)).filter(({ i }) => { const k = i.toLowerCase(); return viste.has(k) ? false : viste.add(k); }); // la stessa cosa conta una volta: l'ultima
-    if (!l.length) return '';
-    return `<section class="conti rec"><div class="conti-head"><span class="sp-ttl"><b>Comprato da poco</b></span></div>
-      ${(recAll ? l : l.slice(0, 5)).map(({ i, b }) => {
-        const p = b.post, mia = p && (p.solvedBy === me() || p.markedBy === me());
-        return `<div class="rec-r"><span class="rec-ic">${icon(iconFor(i))}</span><span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small></span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${av(b.who)}</div>`;
+    const l = buys().filter(b => (b.k === 'spesa' || b.k === 'presa') && Date.now() - b.at < 30 * DAY && !amiciDi(b.x).length && !(b.items.length === 1 && /^cena$/i.test(b.items[0])));
+    return `<section class="blk"><div class="blk-h"><h2>Comprato da poco</h2>${lim ? '' : `<button class="bl-add" data-spadd="preso" type="button">${icon('plus')}Ho comprato</button>`}</div><div class="conti rec">
+      ${l.length ? '' : '<p class="blk-no">Qui vedi cosa avete preso nell\'ultimo mese</p>'}${(recAll ? l : l.slice(0, 5)).map(b => {
+        const i = b.items.join(', '), p = b.post, mia = p && (p.solvedBy === me() || p.markedBy === me());
+        return `<div class="rec-r">${av(b.who)}<span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small></span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${b.x ? `<span class="rec-p">${euro(b.x.amount)}</span>` : mia ? '' : '<small class="rec-n">Senza prezzo</small>'}</div>`;
       }).join('')}
-      ${l.length > 5 ? `<button class="btn-text st-all" data-recall="1" type="button" aria-expanded="${recAll}">${recAll ? 'Mostra meno' : `Vedi tutte (${l.length})`}</button>` : ''}</section>`;
+      ${l.length > 5 ? `<button class="btn-text st-all" data-recall="1" type="button" aria-expanded="${recAll}">${recAll ? 'Mostra meno' : `Vedi tutte (${l.length})`}</button>` : ''}</div></section>`;
   }
   // quanto si è speso in casa in un mese, e quanto toccava a me (come nello storico: niente rimborsi né favori a una persona sola)
   function meseConti(y, m) {
@@ -2138,14 +2113,17 @@
     return { nome: MONTHS_LONG[new Date(y, m, 1).getMonth()], tot: l.reduce((t, b) => t + b.eur, 0), mia: l.reduce((t, b) => t + quotaDi(b.x, me()), 0), chi: l.reduce((o, b) => { o[b.x.by] = (o[b.x.by] || 0) + b.eur; return o; }, {}) };
   }
   // il mese in corso; nei primi sette giorni quello appena finito, confrontato con quello prima
+  // le cose della casa stanno chiuse in una riga: si legge il succo, si tocca per il resto
+  const coOpen = new Set();
+  const piega = (k, ic, t, sub, val, body, cls = '', da = false) => { const on = coOpen.has(k) || (da && !coOpen.size); return `<div class="pg ${cls}" id="${k}"><button class="bl-top" data-coap="${k}" type="button" aria-expanded="${on}"><span class="bl-ic">${icon(ic)}</span><span class="now-t"><b>${t}</b><small>${sub}</small></span>${val ? `<span class="by-n"><b>${val}</b></span>` : ''}<span class="bl-ch">${icon('right')}</span></button>${on ? `<div class="pg-b">${body}</div>` : ''}</div>`; };
   function meseHtml() {
     const d = new Date(), y = d.getFullYear(), m = d.getMonth(), scorso = meseConti(y, m - 1), chiuso = d.getDate() <= 7 && scorso.tot > 0;
     const x = chiuso ? scorso : meseConti(y, m), prima = chiuso ? meseConti(y, m - 2) : scorso, diff = Math.round(x.tot - prima.tot);
     if (!x.tot && !prima.tot) return '';
-    return `<section class="conti ms"><div class="conti-head"><span class="sp-ttl"><b>${chiuso ? `Com'è andato ${x.nome}` : cap(x.nome)}</b></span>${chiuso ? '' : '<small>Fin qui</small>'}</div>
+    return piega('mese', 'calendario', chiuso ? `Com'è andato ${x.nome}` : cap(x.nome), chiuso ? 'Spesi in casa' : 'Spesi in casa fin qui', euro(x.tot), `
       <button class="ms-b" data-storico="1" type="button"><span><small>Spesi in casa</small><b>${euro(x.tot)}</b></span><span><small>La tua parte</small><b>${euro(x.mia)}</b></span></button>
       ${prima.tot ? `<p class="ms-p">${chiuso ? (Math.abs(diff) < 100 ? `Più o meno come ${prima.nome}` : `${euro(Math.abs(diff))} in ${diff > 0 ? 'più' : 'meno'} di ${prima.nome}`) : `In tutto ${prima.nome}: ${euro(prima.tot)}, la tua parte ${euro(prima.mia)}`}</p>` : ''}
-      ${x.tot ? `<button class="ms-go" data-mesefoto="${chiuso ? 'scorso' : 'ora'}" type="button">${icon('send')}<span>Manda il riepilogo</span></button>` : ''}</section>`;
+      ${x.tot ? `<button class="ms-go" data-mesefoto="${chiuso ? 'scorso' : 'ora'}" type="button">${icon('send')}<span>Manda il riepilogo</span></button>` : ''}`);
   }
   // quanto devo e quanto mi devono, in tutto
   function sumConti() {
@@ -2182,7 +2160,7 @@
   function renderSpesa() {
     const open = openMisses(), sum = sumConti();
     const tab = (k, ic, l, sub) => `<button class="sp-tab ${spTab === k ? 'on' : ''}" data-sptab="${k}" type="button" role="tab" aria-selected="${spTab === k}"><span class="spt-ic">${icon(ic)}</span><span class="spt-t"><b>${l}</b><small>${sub}</small></span></button>`;
-    const head = pageHead('spesa', spTab === 'conti' ? 'Conti' : 'Spesa', '', `<div class="sp-tabs" role="tablist">${tab('lista', 'cart', 'Lista', open.length ? `${open.length} da comprare` : 'Non manca nulla')}${tab('conti', 'grafico', 'Conti', spTab === 'conti' ? 'Soldi e bollette' : sum.devi && sum.avere ? `−${euro(sum.devi)}<br>+${euro(sum.avere)}` : sum.devi ? `Devi ${euro(sum.devi)}` : sum.avere ? `Ti devono ${euro(sum.avere)}` : 'Siete pari')}</div>`);
+    const head = pageHead('spesa', spTab === 'conti' ? 'Conti' : 'Spesa', '', `<div class="sp-tabs" role="tablist">${tab('lista', 'cart', 'Lista', open.length ? `${open.length} da comprare` : 'Non manca nulla')}${tab('conti', 'grafico', 'Conti', sum.avere - sum.devi >= 1 ? `+${euro(sum.avere - sum.devi)}` : sum.devi - sum.avere >= 1 ? `−${euro(sum.devi - sum.avere)}` : 'Siete pari')}</div>`);
     if (spTab === 'conti') return `<div class="screen spesa">${head}${contiHtml()}</div>`;
     return `<div class="screen spesa">
       ${head}
@@ -2215,30 +2193,41 @@
       <span class="now-t"><small>${s} · ${g}</small><b>${t}</b></span>
       ${x && x.foto ? `<button class="st-ph" data-scontrino="${esc(x.foto)}" type="button" aria-label="Guarda lo scontrino">${icon('doc')}</button>` : ''}${x ? `<span class="st-m"><b class="st-eur ${col}">${v === null ? euro(x.amount) : segno(v)}</b>${saldo ? (att ? '<small>in attesa</small>' : '') : v === null ? `<small>${amiciDi(x).length && x.by === me() ? 'la tua parte' : 'non ti riguarda'}</small>` : Math.round(Math.abs(v)) !== x.amount ? `<small>su ${euro(x.amount)}</small>` : ''}</span>` : '<small class="st-no">senza prezzo</small>'}${mio && x.type === 'spesa' && !x.pid.startsWith('bol_') ? `<button class="link-del pay-ed" data-payedit="${x.pid}" type="button" aria-label="Correggi: ${t}">${icon('matita')}</button>` : mio ? `<button class="link-del" data-delpay="${x.pid}" type="button" aria-label="Togli">${icon('x')}</button>` : ''}</div>`;
   }
-  // "Ho pagato io": chi compra scrive quanto ha speso, si divide per 4
+  // l'icona di una spesa, sull'angolo della letterina di chi ha pagato
+  const SP_IC = [[/pizz|sushi|cen[ae]\b|pranz|ristor|kebab|burger/, 'cena'], [/deters|puli|spugn|candegg/, 'spugna'], [/sapon/, 'sapone'], [/carta/, 'carta'], [/caff/, 'caffe'], [/luce|elettr/, 'lampadina'], [/gas|riscald/, 'fiamma'], [/acqua/, 'goccia'], [/internet|fibra|wi-?fi/, 'wifi'], [/affitt/, 'casa'], [/treno|tram|taxi|bigliett/, 'tram'], [/film|cinema|netflix/, 'film']];
+  const spIc = b => b.k === 'saldo' ? 'euro' : (SP_IC.find(([re]) => re.test([b.x.what, ...b.items].join(' ').toLowerCase())) || [0, b.k === 'bolletta' ? 'doc' : 'cart'])[1];
+  // un movimento: cosa, chi e quando, e a destra quanto tocca a me detto a parole
+  function movRow(b) {
+    const x = b.x, att = inAttesa(x), saldo = b.k === 'saldo', v = miaParte(x), tra = traDi(x), n = amiciDi(x).length;
+    const mio = (x.by === me() || x.addedBy === me()) && !x.ok, t = saldo ? (x.from === me() ? `Soldi a ${esc(nick(x.to))}` : 'Ti ha dato i soldi') : b.k === 'bolletta' ? esc(x.what || 'Bolletta') : b.items.map(esc).join(', ');
+    const per = saldo ? '' : x.type === 'per' ? `per ${x.for === me() ? 'te' : esc(nick(x.for))}` : n ? conAmici(x).slice(2) : tra.length === 1 ? `per ${tra[0] === me() ? 'te' : esc(nick(tra[0]))}` : `in ${tra.length}`;
+    const [c, l, q] = saldo ? [att ? '' : 'm-si', att ? 'Da confermare' : x.from === me() ? 'Dati' : 'Ricevuti', x.amount] : v === null ? ['', n && x.by === me() ? 'La tua parte' : 'Non ti riguarda', null] : v > 0 ? ['m-si', 'Ti tornano', v] : ['m-no', 'La tua parte', -v];
+    const ed = mio && x.type === 'spesa' && !x.pid.startsWith('bol_') ? `<button class="mv-ed" data-payedit="${x.pid}" type="button" aria-label="Correggi: ${t}">${icon('matita')}</button>` : mio && !att ? `<button class="mv-ed" data-delpay="${x.pid}" type="button" aria-label="Togli: ${t}">${icon('x')}</button>` : '';
+    return `<div class="mv"><span class="mv-av">${av(b.who)}<i>${icon(spIc(b))}</i></span>
+      <span class="mv-t"><b>${t}</b><small>${[`${chiE(b.who)}, ${giorniFa(b.at)}`, !saldo && x.type === 'spesa' && (n || tra.length < IDS.length) && Math.round(Math.abs(v || 0)) !== x.amount ? per : '', x.quote ? 'cifre diverse' : ''].filter(Boolean).join(' · ')}</small>${x.foto ? `<button class="mv-ph" data-scontrino="${esc(x.foto)}" type="button">${icon('doc')}Scontrino</button>` : ''}</span>
+      <span class="mv-m ${c}">${q === null ? '' : `<b>${saldo ? '' : v > 0 ? '+' : '−'}${euro(q)}</b>`}<small>${saldo || q === null ? l : Math.round(q) === x.amount ? per : `su ${euro(x.amount)}`}</small></span>${ed}</div>`;
+  }
   function contiHtml() {
-    const att = attese(), rows = Object.entries(balances()).filter(([p, v]) => Math.abs(v) >= 1 && !att.some(x => x.from === p || x.to === p));
+    const att = attese(), rows = Object.entries(balances()).filter(([p, v]) => Math.abs(v) >= 1 && !att.some(x => x.from === p || x.to === p)).sort((a, b) => a[1] - b[1]);
     const recent = buys().filter(vedo).filter(b => b.x).slice(0, 3);
-    const sum = sumConti();
+    const sum = sumConti(), casa = [bolletteHtml(), fisseHtml(), meseHtml()].join('');
     return `<div class="co-sum">
       <span class="${sum.devi ? 'co-no' : ''}"><small>Devi</small><b>${euro(sum.devi)}</b></span>
       <span class="${sum.avere ? 'co-si' : ''}"><small>Ti devono</small><b>${euro(sum.avere)}</b></span></div>
-    <section class="conti">
-      <div class="conti-head"><span class="sp-ttl"><b>${rows.length || att.length ? 'Chi deve a chi' : 'Tutto a posto'}</b></span></div>
+    <section class="sal">
+      ${rows.length || att.length ? '' : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
       ${att.map(x => x.to === me()
-        ? `<div class="conti-row is-att">${av(x.from)}<span class="conti-txt"><b>${esc(nick(x.from))}</b> dice di averti dato <b class="eur">${euro(x.amount)}</b>. Arrivati?</span>
+        ? `<div class="sal-r is-att">${av(x.from)}<span class="sal-t"><small>${esc(nick(x.from))} dice di averti dato</small><b>${euro(x.amount)}</b></span>
           <span class="att-b"><button class="act act-si" data-payok="${x.pid}" type="button"><span>Sì, arrivati</span></button><button class="act act-nn" data-payno="${x.pid}" type="button"><span>No</span></button></span></div>`
-        : `<div class="conti-row is-att">${av(x.to)}<span class="conti-txt">Hai dato <b class="eur">${euro(x.amount)}</b> a <b>${esc(nick(x.to))}</b><small>Aspetti la sua conferma</small></span>
+        : `<div class="sal-r is-att">${av(x.to)}<span class="sal-t"><small>Aspetti che ${esc(nick(x.to))} confermi</small><b>${euro(x.amount)}</b></span>
           <button class="act act-nn" data-delpay="${x.pid}" type="button"><span>Annulla</span></button></div>`).join('')}
-      ${rows.length ? rows.map(([p, v]) => `<div class="conti-row ${v > 0 ? 'is-plus' : 'is-minus'}">${av(p)}
-          <button class="conti-txt cc-op" data-contocon="${p}" type="button" aria-label="Tu e ${esc(nick(p))}: guarda da dove viene"><span>${v > 0 ? `<b>${esc(nick(p))}</b> ti deve <b class="eur">${euro(v)}</b>` : `Devi <b class="eur">${euro(-v)}</b> a <b>${esc(nick(p))}</b>`}</span><small>${(contoCon(p).rich || { x: {} }).x.to === me() ? 'Chiede di pareggiare' : 'Da dove viene'}${icon('right')}</small></button>
+      ${rows.map(([p, v]) => `<div class="sal-r ${v > 0 ? 'is-plus' : 'is-minus'}">
+          <button class="sal-o" data-contocon="${p}" type="button" aria-label="${v > 0 ? `${esc(nick(p))} ti deve ${euro(v)}` : `Devi ${euro(-v)} a ${esc(nick(p))}`}: guarda da dove viene">${av(p)}<span class="sal-t"><small>${v > 0 ? `${esc(nick(p))} ti deve` : `Devi a ${esc(nick(p))}`}${icon('right')}</small><b>${euro(Math.abs(v))}</b>${(contoCon(p).rich || { x: {} }).x.to === me() ? '<em>Chiede di pareggiare</em>' : ''}</span></button>
           <button class="act" data-settle="${p}" type="button"><span>${v > 0 ? 'Mi ha pagato' : 'Ho pagato'}</span></button>
-        </div>`).join('') : att.length ? '' : `<p class="conti-ok">${icon('check')}Siete pari</p>`}
+        </div>`).join('')}
     </section>
-    ${recent.length ? `<section class="conti"><div class="conti-head"><span class="sp-ttl"><b>Ultimi movimenti</b></span></div>${recent.map(buyRow).join('')}<button class="btn-text st-all" data-storico="1" type="button">Vedi tutti${icon('right')}</button></section>` : ''}
-    ${meseHtml()}
-    ${fisseHtml()}
-    ${bolletteHtml()}${!recent.length && buys().some(vedo) ? `<button class="btn-text st-all" data-storico="1" type="button">Tutti gli acquisti${icon('right')}</button>` : ''}`;
+    ${recent.length ? `<section class="blk"><div class="blk-h"><h2>Movimenti</h2><button class="blk-go" data-storico="1" type="button">Vedi tutti${icon('right')}</button></div><div class="conti mvs">${recent.map(movRow).join('')}</div></section>` : ''}
+    ${casa ? `<section class="blk"><div class="blk-h"><h2>La casa</h2></div><div class="conti pgs">${casa}</div></section>` : ''}${!recent.length && buys().some(vedo) ? `<button class="btn-text st-all" data-storico="1" type="button">Tutti gli acquisti${icon('right')}</button>` : ''}`;
   }
   // promemoria di un debito: uno ogni tre giorni al massimo
   const soldiNudge = (da, a) => Object.values(state.nudges || {}).filter(n => n && n.soldi > 0 && n.by === da && n.to === a && Date.now() - n.at < 3 * DAY).sort((x, y) => y.at - x.at)[0];
@@ -2315,11 +2304,9 @@
   function fisseHtml() {
     const l = fisse(), mgr = !lim && isManager(me());
     if (!l.length && !mgr) return '';
-    return `<section class="conti bl" id="fisse">
-      <div class="conti-head"><span class="sp-ttl"><b>Ogni mese</b><small>${l.length ? 'Ci penso io a ricordarle' : 'Affitto, fibra, abbonamenti'}</small></span>${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
-      ${l.map(x => { const q = quotaDi(x, me()), tag = mgr ? 'button' : 'div';
-        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, ${x.ognuno ? 'ognuno paga il suo' : `paga ${x.by === me() ? 'tu' : esc(nick(x.by))}`}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}>${fisQuoteHtml(x)}</div>`; }).join('')}
-    </section>`;
+    const mie = l.filter(x => { const q = fisQuote(x); return q && q.io && !q.mio; }), pros = [...l].sort((a, b) => fisPross(a) - fisPross(b))[0];
+    return piega('fisse', 'casa', 'Ogni mese', mie.length ? `Da pagare: ${mie.map(x => esc(x.nome)).join(', ')}` : pros ? `${esc(pros.nome)} il ${fmt(fisPross(pros))}` : 'Affitto, fibra, abbonamenti', l.length ? euro(l.reduce((t, x) => t + quotaDi(x, me()), 0)) : '', `${l.map(x => { const q = quotaDi(x, me()), tag = mgr ? 'button' : 'div';
+        return `<div class="bl-row"><${tag} class="bl-top" ${mgr ? `data-fissa="${x.id}" type="button"` : ''}><span class="bl-ic">${icon(fisIc(x.nome))}</span><span class="now-t"><b>${esc(x.nome)}</b><small>Il ${fmt(fisPross(x))}, ${x.ognuno ? 'ognuno paga il suo' : `paga ${x.by === me() ? 'tu' : esc(nick(x.by))}`}</small></span><span class="by-n"><b>${euro(x.amount)}</b><small>${q ? `tu ${euro(q)}` : 'non ti riguarda'}</small></span>${mgr ? `<span class="bl-ch">${icon('right')}</span>` : ''}</${tag}>${fisQuoteHtml(x)}</div>`; }).join('')}${mgr ? `<button class="bl-add" data-fissa="new" type="button">${icon('plus')}Aggiungi una spesa fissa</button>` : ''}`, '', mie.some(x => fisQuote(x).g - todayUtc() <= 3 * DAY));
   }
   const FISSE = [['Affitto', 'casa'], ['Fibra', 'wifi'], ['Luce e gas', 'lampadina'], ['Pulizie', 'spugna'], ['Abbonamento', 'film'], ['', 'matita']];
   const fisIc = n => (FISSE.find(([t]) => t && String(n).toLowerCase().startsWith(t.toLowerCase())) || ['', 'calendario'])[1];
@@ -2393,53 +2380,6 @@
       <div class="sto-r">${storicoCorpo()}</div></div>`;
   }
   function openStorico(who = '') { stWho = PEOPLE[who] ? who : ''; stOpen = new Set(); stQ = ''; $('#sheet').dataset.locked = '0'; openSheet(`${foglio('storico', 'Acquisti e conti')}${storicoInner()}`); }
-  // ---------- fogli a passi: una domanda per schermata ----------
-  // <form class="wz"> con dentro .wz-step (data-need = cosa serve per andare avanti) e wzFoot()
-  function wzFoot(n, goLabel, goCls = '') {
-    return `<div class="wz-foot">
-      <div class="wz-prog" aria-hidden="true">${Array.from({ length: n }, (_, k) => `<i class="${k === 0 ? 'on' : ''}"></i>`).join('')}<span class="wz-n">1 di ${n}</span></div>
-      <p class="login-err wz-err" role="alert"></p>
-      <div class="wz-btns">
-        <button class="wz-back" data-wz="prev" type="button" aria-label="Indietro" hidden>${icon('left')}</button>
-        <button class="btn btn-block wz-next" data-wz="next" type="button"><span>Avanti</span>${icon('right')}</button>
-        <button class="btn btn-block wz-go ${goCls}" type="submit" hidden>${icon('check')}<span data-wzgo>${goLabel}</span></button>
-      </div>
-    </div>`;
-  }
-  function wzCheck(f, step) {
-    const need = step.dataset.need;
-    if (need === 'turno' && !f.querySelector('input[name="turno"]:checked')) return 'Tocca il turno da cambiare';
-    if (need === 'titolo' && !f.titolo.value.trim()) return 'Scrivi cosa si fa, o tocca un\'idea';
-    if (need === 'giorno') {
-      const [y, mo, da] = (f.giorno.value || '').split('-').map(Number);
-      if (!y) return 'Scegli il giorno';
-      if (endOfDay(new Date(y, mo - 1, da, 12).getTime()) < Date.now()) return 'Questo giorno è già passato';
-    }
-    return '';
-  }
-  function wzGo(f, to) {
-    const steps = [...f.querySelectorAll('.wz-step')];
-    const cur = Number(f.dataset.step || 0);
-    to = Math.max(0, Math.min(steps.length - 1, to));
-    if (to > cur) {
-      const err = wzCheck(f, steps[cur]);
-      f.querySelector('.wz-err').textContent = err;
-      if (err) { steps[cur].classList.remove('wz-shake'); void steps[cur].offsetWidth; steps[cur].classList.add('wz-shake'); return; }
-    }
-    f.querySelector('.wz-err').textContent = '';
-    f.dataset.step = to;
-    steps.forEach((st, k) => { st.hidden = k !== to; st.classList.toggle('wz-in-r', k === to && to > cur); st.classList.toggle('wz-in-l', k === to && to < cur); });
-    f.querySelectorAll('.wz-prog i').forEach((d, k) => { d.classList.toggle('on', k <= to); });
-    f.querySelector('.wz-n').textContent = `${to + 1} di ${steps.length}`;
-    const last = to === steps.length - 1;
-    f.querySelector('.wz-back').hidden = to === 0;
-    f.querySelector('.wz-next').hidden = last;
-    f.querySelector('.wz-go').hidden = !last;
-    f.dispatchEvent(new CustomEvent('wzstep', { bubbles: true }));
-    const first = steps[to].querySelector('input:not([type=radio]):not([type=checkbox]), textarea');
-    if (first && !first.value && first.type !== 'date') setTimeout(() => first.focus({ preventScroll: true }), 220);
-    else if (document.activeElement && f.contains(document.activeElement)) document.activeElement.blur();
-  }
   document.addEventListener('wzstep', e => {
     const f = e.target;
     if (f.dataset.form !== 'evento') return;
@@ -2934,14 +2874,6 @@
   }
   // in Bacheca un evento è una riga: si apre toccandola
   // evento o cosa da fare insieme: riquadro colorato, si risponde da qui
-  function evRow(p) {
-    const ins = p.type === 'insieme', g = p.going || {}, y = IDS.filter(u => g[u] === true), m = g[me()];
-    return `<div class="pb ${ins ? 'pb-t' : 'pb-o'}">
-      <button class="pb-top" data-evopen="${p.id}" type="button"><span class="pb-ic">${icon(ins ? 'spugna' : evtTheme(p.titolo)[1])}</span><span class="pb-t"><b>${esc(p.titolo)}</b><small>${cap(whenLabel(p.quando, p.tuttoIlGiorno))}</small></span>${icon('right')}</button>
-      <div class="pb-who">${y.length ? `<span class="pb-avs">${y.map(u => av(u, 'av-xs')).join('')}</span>` : ''}<small>${!y.length ? 'Ancora nessuno' : y.length === IDS.length ? 'Ci siete tutti!' : `${y.length} su ${IDS.length}`}</small>${m !== undefined ? `<em>${icon(m ? 'check' : 'x')}${m ? (ins ? 'Ci stai' : 'Ci sei') : 'Non puoi'}</em>` : ''}</div>
-      ${m === undefined ? `<div class="pb-btns"><button class="pb-b" data-rsvp="${p.id}" data-v="si" type="button">${ins ? 'Ci sto' : 'Ci sono'}</button><button class="pb-b pb-no" data-rsvp="${p.id}" data-v="no" type="button">Non posso</button></div>` : ''}
-    </div>`;
-  }
   // una riga per cene, voti e cambi a cui ho già risposto (o che ho scritto io): si apre toccandola
   const openRows = new Set();
   function rowOf(p) {
@@ -2959,12 +2891,9 @@
     const past = p.type === 'evento' ? endOfDay(p.quando) < Date.now() : !insOpen(p);
     return [p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1], esc(p.titolo), past ? (p.solvedBy ? 'Fatto insieme' : 'Passato') : `${cap(whenLabel(p.quando, p.tuttoIlGiorno))} · ${m === true ? (y > 1 ? `ci siete in ${y}` : 'ci sei') : m === false ? 'non puoi' : y ? `${y} su ${IDS.length}` : 'ancora nessuno'}`];
   }
-  function postHtml(p) {
-    const mine = p.author === me(), riga = fissato(p) ? null : rowOf(p);
-    if (riga && !openRows.has(p.id)) {
-      const cc = Object.values(p.comments || {}), n = cc.length, nn = cc.some(c => c && c.at > seenMark && c.author !== me());
-      return `<button class="post br" id="post-${p.id}" data-brow="${p.id}" type="button" aria-expanded="false">${av(p.author)}<span class="now-t"><b>${riga[1]}</b><small>${riga[2]}</small></span>${n ? `<span class="br-n ${nn ? 'is-nn' : ''}">${icon('chat')}${n}</span>` : ''}<span class="br-ic">${icon(riga[0])}</span></button>`;
-    }
+  // cosa c'è dentro un post, secondo il tipo
+  function corpo(p) {
+    const mine = p.author === me();
     let body, kind = '';
     if (p.type === 'manca') {
       kind = p.solvedBy ? 'is-done' : 'is-miss';
@@ -2973,18 +2902,18 @@
     } else if (p.type === 'evento') {
       const past = endOfDay(p.quando) < Date.now();
       kind = past ? 'is-past' : '';
-      if (!past) body = evRow(p);
+      if (!past) body = locandina(p);
       else body = `<div class="post-tag">${icon('calendario')}Evento passato</div>
         <p class="post-text"><b>${esc(p.titolo)}</b><br><span class="evt-when">${past ? cap(whenLabel(p.quando, p.tuttoIlGiorno)) : whenFull(p)}</span></p>
         ${p.nota ? `<p class="task-note">${esc(p.nota)}</p>` : ''}
         ${goingHtml(p)}`;
     } else if (p.type === 'guasto') {
       kind = p.solvedBy ? 'is-done' : '';
-      body = `<div class="pb pb-t"><${p.solvedBy ? 'div' : `button data-evopen="${p.id}" type="button"`} class="pb-top"><span class="pb-ic">${icon(guaIc(p))}</span><span class="pb-t"><b>${esc(p.titolo)}</b><small>${guaChi(p)}</small></span>${p.solvedBy ? '' : icon('right')}</${p.solvedBy ? 'div' : 'button'}></div>${p.nota ? `<p class="task-note">${richText(p.nota)}</p>` : ''}${p.foto ? photoHtml(p.foto, p.at) : ''}`;
+      body = `<div class="pb pb-t"><${p.solvedBy ? 'div' : `button data-evopen="${p.id}" type="button"`} class="pb-top"><span class="pb-ic">${icon(guaIc(p))}</span><span class="pb-t"><b>${esc(p.titolo)}</b><small>${guaChi(p)}</small></span>${p.solvedBy ? '' : icon('right')}</${p.solvedBy ? 'div' : 'button'}></div>${p.nota ? `<p class="task-note">${richText(p.nota)}</p>` : ''}${p.foto ? photoHtml(p.foto, p.at) : ''}${p.solvedBy || p.markedBy ? '' : `<div class="pb-btns"><button class="pb-b" data-guachi="${p.id}" type="button">Ci penso io</button></div>`}`;
     } else if (p.type === 'insieme') {
       kind = p.solvedBy ? 'is-done' : '';
       const yes = IDS.filter(u => (p.going || {})[u] === true);
-      body = insOpen(p) ? evRow(p) : `<div class="post-tag">${icon(p.solvedBy ? 'check' : 'clock')}${p.solvedBy ? 'Fatto insieme' : 'Richiesta passata'}</div>
+      body = insOpen(p) ? locandina(p) : `<div class="post-tag">${icon(p.solvedBy ? 'check' : 'clock')}${p.solvedBy ? 'Fatto insieme' : 'Richiesta passata'}</div>
         <p class="post-text"><b>${esc(p.titolo)}</b></p>${yes.length ? goingHtml(p) : ''}${p.solvedBy === me() ? `<button class="link-btn" data-insundo="${p.id}" type="button">Non è ancora fatto</button>` : ''}`;
     } else if (p.type === 'sondaggio') {
       kind = 'is-poll';
@@ -2994,7 +2923,8 @@
       const opts = Array.isArray(p.opzioni) ? p.opzioni : Object.values(p.opzioni || {});
       const counts = opts.map((_, k) => voters.filter(u => votes[u] === k).length);
       const max = Math.max(0, ...counts);
-      body = `<p class="post-text"><b>${richText(p.domanda)}</b></p>
+      const quanti = voters.length === IDS.length ? 'Hanno votato tutti' : voters.length ? `${voters.length} su ${IDS.length} hanno votato` : 'Ancora nessun voto';
+      body = `<p class="post-text gm-q"><b>${richText(p.domanda)}</b></p>
         <div class="poll">${opts.map((o, k) => {
           const n = counts[k], pct = voters.length ? Math.round(n / voters.length * 100) : 0;
           return `<button class="poll-o ${mineV === k ? 'is-mine' : ''} ${n && n === max ? 'is-top' : ''}" data-vote="${p.id}" data-o="${k}" type="button" aria-pressed="${mineV === k}" ${chiuso ? 'disabled' : ''}>
@@ -3003,7 +2933,7 @@
             <span class="po-who">${voters.filter(u => votes[u] === k).map(u => av(u, 'av-xs')).join('')}${vedi ? `<b>${pct}%</b>` : ''}</span>
           </button>`;
         }).join('')}</div>
-        <p class="poll-foot">${chiuso ? `Voto chiuso · ${esc(votoEsito(p)[0])}` : `${voters.length === IDS.length ? 'Hanno votato tutti' : voters.length ? `${voters.length} su ${IDS.length} hanno votato` : 'Ancora nessun voto'}${p.fine ? ` · ${finoA(p.fine)}` : mineV === undefined ? ' · tocca per votare' : ' · puoi cambiare il voto'}`}</p>`;
+        <p class="poll-foot">${chiuso ? `Voto chiuso · ${esc(votoEsito(p)[0])}` : `${quanti}${p.fine ? ` · ${finoA(p.fine)}` : mineV === undefined ? ' · tocca per votare' : ' · puoi cambiare il voto'}`}</p>`;
     } else if (p.type === 'cambio') {
       kind = p.acceptedBy ? 'is-done' : 'is-swap';
       const can = cambioVivo(p) && !mine && (!p.to || p.to === me());
@@ -3014,45 +2944,141 @@
         ${p.acceptedBy === me() && canGiveBack(findTask(p.taskId)) ? `<div class="pb-btns"><button class="pb-b pb-no" data-giveback="${p.taskId}" type="button">Non posso più</button></div>` : !p.acceptedBy && mine && p.to ? `<div class="pb-btns"><button class="pb-b pb-no" data-swapall="${p.id}" type="button">Chiedi a tutti</button></div>` : ''}
       </div>`;
     } else {
-      body = `${p.text ? `<p class="post-text ${openTexts.has(p.id) ? '' : 'clamp'} ${!p.foto && p.text.length <= 70 && !p.text.includes('\n') ? 'big' : ''}" data-tid="${p.id}">${richText(p.text)}</p>` : ''}${p.foto ? photoHtml(p.foto, p.at) : ''}`;
+      body = `${p.foto ? photoHtml(p.foto, p.at) : ''}${p.text ? `<p class="sp-t">${richText(p.text)}</p>` : ''}`;
     }
-    const reacts = p.reacts || {};
-    let extra = '';
-    if (p.type === 'manca' && !p.solvedBy) extra = `<button class="btn btn-sm" data-solve="${p.id}" type="button">${icon('cart')}Preso</button>`;
-    const comments = Object.entries(p.comments || {}).map(([cid, c]) => ({ cid, ...c })).filter(c => PEOPLE[c.author]).sort((a, b) => a.at - b.at);
-    const open = openReplies.has(p.id);
-    const nuove = comments.filter(c => c.at > seenMark && c.author !== me()).length, vis = Math.max(2, nuove), shown = open ? comments : comments.slice(-vis);
-    const rs = rispA[p.id] ? (p.comments || {})[rispA[p.id]] : null; // il commento a cui rispondo
-    const replies = `<div class="replies">
-        ${!open && comments.length > vis ? `<button class="link-btn more-replies" data-replies="${p.id}" type="button">${comments.length - vis === 1 ? 'Vedi la prima risposta' : `Vedi le altre ${comments.length - vis}`}</button>` : ''}
-        ${shown.map(c => {
-          const cu = Object.keys(c.cuori || {}).filter(u => PEOPLE[u]), mio = c.author === me(), su = c.a && (p.comments || {})[c.a];
-          return `<div class="reply ${justReplied === c.cid ? 'is-new' : ''}" id="risp-${c.cid}">${av(c.author, 'av-xs')}<p>${su && PEOPLE[su.author] ? `<span class="rp-su"><b>${esc(nick(su.author))}</b> ${esc(su.text)}</span>` : ''}<b>${nick(c.author)}${c.at > seenMark && !mio ? ' <em class="new-dot">Nuova</em>' : ''}</b> ${richText(c.text)}<small>${ago(c.at)}<button class="rp-a" data-rispa="${p.id}" data-c="${c.cid}" type="button" aria-label="Rispondi a ${esc(nick(c.author))}">Rispondi</button></small></p><span class="rp-d">${mio ? `<button class="reply-del" data-delreply="${p.id}" data-c="${c.cid}" type="button" aria-label="Elimina risposta">${icon('x')}</button>` : ''}${mio && !cu.length ? '' : `<button class="rp-h ${cu.includes(me()) ? 'on' : ''}" ${mio ? 'disabled' : `data-cuore="${p.id}" data-c="${c.cid}" aria-pressed="${cu.includes(me())}"`} type="button" aria-label="${cu.length ? `Cuori: ${cu.map(u => esc(nick(u))).join(', ')}` : 'Metti un cuore'}">${icon('cuore')}${cu.length ? `<b>${cu.length}</b>` : ''}</button>`}</span></div>`;
-        }).join('')}
-        <form class="rf" data-form="reply" data-id="${p.id}">${av(me(), 'av-xs')}<div class="rf-box">${rs ? `<div class="rf-su"><span><b>${esc(nick(rs.author))}</b> ${esc(rs.text)}</span><button data-rispa="${p.id}" data-c="" type="button" aria-label="Non rispondere più a ${esc(nick(rs.author))}">${icon('x')}</button></div>` : ''}<textarea name="reply" rows="1" maxlength="300" placeholder="Rispondi…" aria-label="Rispondi a ${esc(nick(p.author))}" autocomplete="off" enterkeyhint="send"></textarea><div class="rf-b"><div><span>${rs ? `Rispondi a ${esc(nick(rs.author))}` : mine ? 'Sotto al tuo messaggio' : `Rispondi a ${esc(nick(p.author))}`}</span><button class="rf-go" type="submit">${icon('send')}Invia</button></div></div></div></form>
-      </div>`;
-    const isNew = p.at > seenMark && !mine;
-    if (!mine && mentionsIn(`${p.text || ''} ${Object.values(p.comments || {}).map(c => c.author !== me() ? c.text : '').join(' ')}`).includes(me())) kind += ' mentions-me';
-    return `<article class="post ${kind} ${isNew ? 'is-new' : ''}" id="post-${p.id}">
-      <div class="post-head p-${p.author}">${av(p.author)}<div><b>${nick(p.author)}${isNew ? ' <em class="new-dot">Nuovo</em>' : ''}${fissato(p) ? ` <em class="pin-dot">${icon(p.avviso ? 'alert' : 'pin')}${p.avviso ? 'Importante' : 'Fissato'}</em>` : ''}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></div>
-        ${riga ? `<button class="post-more br-up" data-brow="${p.id}" type="button" aria-expanded="true" aria-label="Chiudi">${icon('right')}</button>` : ''}
-        ${mine ? `<button class="del post-more" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : ''}</div>
-      ${body}
-      <div class="post-actions">
-        ${(() => {
-          const by = {};
-          Object.entries(reacts).forEach(([u, v]) => { if (PEOPLE[u] && v) (by[emo(v)] = by[emo(v)] || []).push(u); });
-          const used = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
-          const tot = used.reduce((n, e) => n + by[e].length, 0);
-          const mineE = reacts[me()] ? emo(reacts[me()]) : '';
-          return `<button class="react ra-b ra-like ${mineE ? 'on' : ''}" data-react="${p.id}" data-r="${mineE || '❤️'}" type="button" aria-pressed="${!!mineE}" aria-label="${mineE ? 'Togli la tua reazione' : 'Mi piace'}">${mineE ? `<i class="emo">${esc(mineE)}</i>` : icon('cuore')}</button>
-            <button class="ra-b" data-replies="${p.id}" type="button" aria-expanded="${open}" aria-label="Risposte: ${comments.length}">${icon('chat')}${comments.length ? `<b>${comments.length}</b>` : ''}</button>
-            <button class="ra-b" data-emopick="${p.id}" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Scegli un'altra reazione">${icon('faccina')}</button>
-            ${tot ? `<button class="ra-tot" data-whoreact="${p.id}" type="button" aria-label="Reazioni: ${used.map(e => `${esc(e)} ${by[e].map(nick).join(', ')}`).join('; ')}">${used.slice(0, 3).map(e => `<i class="emo">${esc(e)}</i>`).join('')}<b>${tot > 1 ? tot : by[used[0]][0] === me() ? 'Tu' : esc(nick(by[used[0]][0]))}</b></button>` : ''}`;
-        })()}
-        ${extra}
+    return { body, kind };
+  }
+  // finita (passata, chiusa, già presa): resta una riga, che si apre toccandola
+  const finita = p => p.type === 'evento' ? endOfDay(p.quando) < Date.now() : p.type === 'insieme' ? !insOpen(p) : p.type === 'sondaggio' ? votoChiuso(p) : p.type === 'cambio' ? !cambioVivo(p) : p.type === 'guasto' ? !!p.solvedBy : false;
+  // una cena o una cosa da fare insieme è una locandina: il giorno, il titolo grande e le facce di chi c'è
+  function locandina(p) {
+    const ins = p.type === 'insieme', g = p.going || {}, d = new Date(p.quando), io = g[me()], si = IDS.filter(u => g[u] === true);
+    const chi = !si.length ? 'Ancora nessuno' : si.length === IDS.length ? 'Ci siete tutti!' : si.length === 1 ? (si[0] === me() ? 'Per ora ci sei tu' : `${esc(nick(si[0]))} c'è`) : `${si.map(u => u === me() ? 'tu' : esc(nick(u))).sort(a => a === 'tu' ? 1 : -1).join(', ').replace(/, ([^,]*)$/, ' e $1')} ci ${si.includes(me()) ? 'siete' : 'sono'}`;
+    return `<button class="lo-t" data-evopen="${p.id}" type="button"><span class="lo-g"><small>${EVT_DAYS[d.getDay()].slice(0, 3)}</small><b>${d.getDate()}</b><small>${MONTHS[d.getMonth()].slice(0, 3)}</small></span><span class="lo-n"><b>${esc(p.titolo)}</b><small>${cap(p.tuttoIlGiorno ? whenLabel(p.quando, true) : whenLabel(p.quando).replace(/^\w+ \d+ \w+ /, ''))}</small></span></button>
+      <div class="lo-f">${IDS.map(u => `<span class="${g[u] === true ? 'si' : g[u] === false ? 'no' : ''}" title="${esc(nick(u))}">${av(u)}${g[u] === undefined ? '' : `<i>${icon(g[u] ? 'check' : 'x')}</i>`}</span>`).join('')}<small>${cap(chi)}</small></div>
+      ${io === undefined ? `<div class="lo-b"><button data-rsvp="${p.id}" data-v="si" type="button">${ins ? 'Ci sto' : 'Ci sono'}</button><button class="lo-no" data-rsvp="${p.id}" data-v="no" type="button">Non posso</button></div>` : ''}`;
+  }
+  // un commento sotto a un post
+  function commento(p, cid, c) {
+    const mio = c.author === me(), su = c.a && (p.comments || {})[c.a], cu = Object.keys(c.cuori || {}).filter(u => PEOPLE[u]), io = cu.includes(me());
+    return `<div class="cm" id="risp-${cid}">${av(c.author)}<div class="cm-b"><b>${mio ? 'Tu' : esc(nick(c.author))}</b><small>${ago(c.at)}</small>${su && PEOPLE[su.author] ? `<span class="cm-su">a ${su.author === me() ? 'te' : esc(nick(su.author))}: ${esc(su.text || '')}</span>` : ''}<p>${richText(c.text)}</p>
+      <div class="cm-f"><button data-rispa="${p.id}" data-c="${cid}" type="button" aria-label="Rispondi a ${mio ? 'te' : esc(nick(c.author))}">Rispondi</button>${mio ? `<button data-delreply="${p.id}" data-c="${cid}" type="button">Elimina</button>` : ''}</div>
+      ${mio && !cu.length ? '' : `<button class="cm-h ${io ? 'on' : ''}" ${mio ? 'disabled' : `data-cuore="${p.id}" data-c="${cid}" aria-pressed="${io}"`} type="button" aria-label="${cu.length ? `Cuori: ${cu.map(u => esc(nick(u))).join(', ')}` : 'Metti un cuore'}">${icon('cuore')}${cu.length ? `<b>${cu.length}</b>` : ''}</button>`}</div></div>`;
+  }
+  const tipoDi = p => { const n = (p.text || '').length; return p.type === 'post' ? (p.avviso ? 'sp-avviso' : p.foto ? 'sp-foto' : n <= 110 ? `sp-dice ${n <= 45 ? 'urla' : ''}` : 'sp-testo') : !finita(p) && (p.type === 'evento' || p.type === 'insieme') ? `sp-loca lo-${p.type === 'insieme' ? 'casa' : evtTheme(p.titolo)[0]}` : 'sp-cosa'; };
+  const testaDi = (p, fine, nuovo) => { const mio = p.author === me(); return `<header class="sp-h">${av(p.author)}<span><b>${mio ? 'Tu' : esc(nick(p.author))}</b><small>${ago(p.at)}${p.editedAt ? ' · modificato' : ''}</small></span>
+          ${nuovo ? '<em class="sp-new">Nuovo</em>' : ''}${fissato(p) ? `<em class="sp-pin">${icon(p.avviso ? 'alert' : 'pin')}${p.avviso ? 'Importante' : 'Fissato'}</em>` : ''}
+          ${fine}</header>`; };
+  function reazioniDi(p, campo = '') {
+    const di = {};
+    Object.entries(p.reacts || {}).forEach(([u, x]) => { if (PEOPLE[u] && x) (di[emo(x)] = di[emo(x)] || []).push(u); });
+    const l = Object.keys(di).sort((a, z) => di[z].length - di[a].length), cuore = !!(p.reacts || {})[me()] && emo(p.reacts[me()]) === emo('❤️');
+    return `<button class="sp-p gm-cuore ${cuore ? 'on' : ''}" data-react="${p.id}" data-r="❤️" type="button" aria-pressed="${cuore}" aria-label="${cuore ? 'Togli il cuore' : 'Mi piace'}">${icon('cuore')}</button>
+          <button class="sp-p" data-emopick="${p.id}" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Scegli una reazione">${icon('faccina')}</button>
+          ${campo}
+          ${l.length ? `<button class="sp-r" data-whoreact="${p.id}" type="button" aria-label="Reazioni: ${l.map(x => `${esc(x)} ${di[x].map(nick).join(', ')}`).join('; ')}">${l.slice(0, 3).map(x => `<i class="emo">${esc(x)}</i>`).join('')}${l.reduce((k, x) => k + di[x].length, 0) > 1 ? `<b>${l.reduce((k, x) => k + di[x].length, 0)}</b>` : ''}</button>` : ''}`;
+  }
+  // un post: ognuno con la sua faccia, secondo quello che racconta
+  const commentiDi = p => Object.entries(p.comments || {}).filter(([, c]) => c && PEOPLE[c.author] && c.text).sort((a, z) => a[1].at - z[1].at);
+  const campoCm = (p, ph) => `<form class="cmf" data-form="reply" data-id="${p.id}"><div class="cmf-b"><div class="cmf-q"></div><div class="cmf-r"><textarea name="reply" rows="1" maxlength="300" placeholder="${ph}" aria-label="Commenta il post di ${p.author === me() ? 'te' : esc(nick(p.author))}" autocomplete="off" enterkeyhint="send"></textarea><button class="cmf-go" type="submit" aria-label="Invia il commento">${icon('send')}</button></div></div></form>`;
+  // nella pagina un post mostra gli ultimi due commenti; toccandoli la scheda si allarga fino alla barra in basso e scorrono lì dentro
+  const cmsHtml = p => { const cc = commentiDi(p); return `<div class="cms" data-id="${p.id}">${cc.length ? cc.map(([cid, c]) => commento(p, cid, c)).join('') : '<p class="cms-no">Ancora nessun commento.</p>'}</div>`; };
+  let aperto = ''; // il post allargato
+  const apEl = document.createElement('section');
+  apEl.id = 'aperto'; apEl.hidden = true;
+  apEl.setAttribute('role', 'dialog'); apEl.setAttribute('aria-modal', 'true');
+  document.body.appendChild(apEl);
+  const forma = r => { // dal riquadro a tutto lo spazio: si muovono solo posizione e ritaglio, così resta fluido
+    const z = apEl.querySelector('.sp-card').getBoundingClientRect(), su = Math.max(r.top, z.top - 200), x = Math.max(0, r.left - z.left);
+    return { transform: `translateY(${su - z.top}px)`, clipPath: `inset(0 ${x}px ${Math.max(0, z.height - Math.min(r.height, z.height))}px ${x}px round 26px)` };
+  };
+  const intera = { transform: 'none', clipPath: 'inset(0 0 0 0 round 26px)' };
+  function mettiAperto() {
+    const main = document.querySelector('.muro').getBoundingClientRect(), st = document.documentElement.style;
+    st.setProperty('--ap-x', Math.max(6, main.left - 8) + 'px');
+    const vv = window.visualViewport, tasti = isField(document.activeElement) && vv && tastieraAperta(); // con la tastiera la scheda finisce lì sopra
+    st.setProperty('--ap-t', Math.max(document.querySelector('.top').offsetHeight + 4, tasti ? vv.offsetTop + 8 : 0) + 'px');
+    st.setProperty('--ap-b', (tasti ? Math.max(6, window.innerHeight - (vv.offsetTop + vv.height) + 6) : window.innerHeight - document.querySelector('.nav').offsetTop) + 'px');
+  }
+  window.visualViewport?.addEventListener('resize', () => { if (aperto) mettiAperto(); });
+  window.visualViewport?.addEventListener('scroll', () => { if (aperto) mettiAperto(); });
+  window.addEventListener('resize', () => { if (aperto) mettiAperto(); });
+  apEl.addEventListener('scroll', () => chiudiRb(), { capture: true, passive: true });
+  function openCommenti(id, cid) {
+    const p = state.posts[id] && { ...state.posts[id], id }, card = document.querySelector(`#post-${CSS.escape(id)} .sp-card`);
+    if (!p || !card) return toast('Quel post non c\'è più', 'alert', 'err');
+    delete rispA[id]; aperto = id;
+    const r0 = card.getBoundingClientRect(), bozza = card.querySelector('.cmf textarea')?.value;
+    apEl.getAnimations({ subtree: true }).forEach(a => a.cancel());
+    apEl.setAttribute('aria-label', `Commenti al post di ${p.author === me() ? 'te' : nick(p.author)}`);
+    apEl.innerHTML = `<div class="ap-bg" data-apchiudi="1"></div><article class="sp p-${p.author} ${tipoDi(p)}"><div class="sp-card">${testaDi(p, `<button class="sp-p ap-x" data-apchiudi="1" type="button" aria-label="Chiudi i commenti">${icon('x')}</button>`)}<div class="ap-s"><div class="ap-p"></div>${cmsHtml(p)}</div>${campoCm(p, 'Scrivi un commento…')}</div></article>`;
+    apEl.querySelector('.ap-p').innerHTML = apCorpo(p);
+    apEl.hidden = false;
+    document.body.classList.add('ap-su');
+    mettiAperto(); fillPhotos();
+    document.getElementById('post-' + id).classList.add('is-su');
+    if (bozza) { const t = apEl.querySelector('textarea'); t.value = bozza; cfAlta(t); }
+    const el = cid && document.getElementById('risp-' + cid);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('guarda'); }
+    if (moto()) {
+      apEl.querySelector('.sp-card').animate([forma(r0), intera], { duration: 420, easing: MOTO });
+      apEl.querySelector('.ap-bg').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+      [...apEl.querySelectorAll('.cm, .cmf')].slice(0, 12).forEach((x, i) => x.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 90 + i * 22, easing: MOTO, fill: 'backwards' }));
+    }
+    apEl.querySelector('.ap-x').focus({ preventScroll: true });
+  }
+  const apCorpo = p => `${corpo(p).body && (/sp-loca/.test(tipoDi(p)) ? `<span class="sp-orma" aria-hidden="true">${icon(p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1])}</span>` : '')}<div class="sp-b">${corpo(p).body}</div><div class="sp-a">${reazioniDi(p)}</div>`;
+  function chiudiAperto(subito) {
+    if (!aperto) return;
+    const casa = document.getElementById('post-' + aperto), card = casa && casa.querySelector('.sp-card'), t = apEl.querySelector('.cmf textarea'), dentro = card && card.querySelector('.cmf textarea');
+    if (dentro) { dentro.value = t.value; cfAlta(dentro); } // quello che stavi scrivendo resta nel post
+    delete rispA[aperto]; aperto = '';
+    if (apEl.contains(document.activeElement)) document.activeElement.blur();
+    document.body.classList.remove('ap-su');
+    const fine = () => { if (aperto) return; apEl.hidden = true; apEl.innerHTML = ''; document.querySelectorAll('.is-su').forEach(x => x.classList.remove('is-su')); };
+    if (subito || !card || !moto()) return fine();
+    apEl.querySelector('.ap-s').scrollTo({ top: 0 });
+    apEl.querySelector('.ap-bg').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' });
+    apEl.querySelector('.sp-card').animate([intera, forma(card.getBoundingClientRect())], { duration: 340, easing: MOTO, fill: 'forwards' }).onfinish = fine;
+    card.closest('.sp').querySelector('.cp')?.focus({ preventScroll: true });
+  }
+  // il post aperto segue i dati senza toccare la riga dove stai scrivendo
+  function aggiornaAperto() {
+    if (!aperto) return;
+    const p = state.posts[aperto] && { ...state.posts[aperto], id: aperto };
+    if (!p || screen !== 'bacheca' || lim) return chiudiAperto(true);
+    document.getElementById('post-' + aperto)?.classList.add('is-su');
+    const s = apEl.querySelector('.ap-s'), su = s.scrollTop, metti = (el, html) => { if (el._h !== html) { el.innerHTML = html; el._h = html; } };
+    metti(apEl.querySelector('.ap-p'), apCorpo(p));
+    metti(apEl.querySelector('.cms'), cmsHtml(p).replace(/^<div[^>]*>|<\/div>$/g, ''));
+    s.scrollTop = su; fillPhotos();
+    const mio = ultimaMia && document.getElementById('risp-' + ultimaMia);
+    if (mio) { mio.classList.add('arriva'); s.scrollTo({ top: s.scrollHeight, behavior: calm() ? 'auto' : 'smooth' }); ultimaMia = ''; }
+  }
+  // rispondere a un commento: la citazione compare sopra la riga dove si scrive
+  function rispondiA(id, cid) {
+    const f = apEl.querySelector('.cmf'), c = cid && ((state.posts[id] || {}).comments || {})[cid];
+    if (c) rispA[id] = cid; else delete rispA[id];
+    if (!f) return;
+    f.querySelector('.cmf-q').innerHTML = c ? `<div class="cmf-a"><span>A <b>${c.author === me() ? 'te' : esc(nick(c.author))}</b> ${esc(c.text || '')}</span><button data-nonrisp="${id}" type="button" aria-label="Non rispondere più a questo commento">${icon('x')}</button></div>` : '';
+    f.reply.focus({ preventScroll: true }); // subito, dentro al tocco: se no su iPhone la tastiera non sale
+  }
+  function post(p) {
+    const mio = p.author === me(), nuovo = p.at > seenMark && !mio, riga = finita(p) && rowOf(p), chiusa = riga && !openRows.has(p.id);
+    const cc = commentiDi(p);
+    const nuoviC = cc.filter(([, c]) => c.at > seenMark && c.author !== me()).length;
+    if (chiusa) return `<article class="sp sp-fin" id="post-${p.id}"><button class="sp-card" data-brow="${p.id}" type="button" aria-expanded="false"><span class="br-ic">${icon(riga[0])}</span><span class="now-t"><b>${riga[1]}</b><small>${riga[2]}</small></span>${cc.length ? `<span class="sp-nc">${icon('chat')}${cc.length}</span>` : ''}${icon('right')}</button></article>`;
+    const viva = !finita(p), tipo = tipoDi(p);
+    return `<article class="sp p-${p.author} ${tipo}" id="post-${p.id}">
+      <div class="sp-card">
+        ${viva && /sp-loca/.test(tipo) ? `<span class="sp-orma" aria-hidden="true">${icon(p.type === 'insieme' ? 'spugna' : evtTheme(p.titolo)[1])}</span>` : ''}
+        ${testaDi(p, mio ? `<button class="sp-i" data-postmenu="${p.id}" type="button" aria-label="Altro">${icon('more')}</button>` : riga ? `<button class="sp-i" data-brow="${p.id}" type="button" aria-label="Chiudi">${icon('x')}</button>` : '', nuovo)}
+        <div class="sp-b">${corpo(p).body}</div>
+        <div class="sp-a">
+          ${reazioniDi(p, campoCm(p, 'Commenta…'))}
+        </div>
+        ${cc.length ? `<button class="cp" data-commenti="${p.id}" type="button">${cc.slice(-2).map(([, c]) => `<span class="cp-r">${av(c.author)}<span class="cp-t"><b>${c.author === me() ? 'Tu' : esc(nick(c.author))}</b> ${esc(c.text)}</span></span>`).join('')}<span class="cp-f"><b>${cc.length > 2 ? `Vedi tutti i ${cc.length} commenti` : 'Rispondi'}</b>${nuoviC ? `<em>${nuoviC === 1 ? '1 nuovo' : `${nuoviC} nuovi`}</em>` : ''}</span></button>` : ''}
       </div>
-      ${comments.length || open ? replies : ''}
     </article>`;
   }
   // aspetta una mia risposta: cambi aperti di altri, eventi a cui non ho risposto
@@ -3065,13 +3091,16 @@
     if (p.type === 'post') return mentionsIn(p.text).includes(me()) && p.at > seenMark;
     return false;
   }
+  // richieste con una risposta da dare (sì o no, un voto, un cambio): la striscia in alto ci porta, le più urgenti prima
+  const aspetta = p => p.type !== 'post' && !fissato(p) && waitsForMe(p);
+  const entro = p => p.type === 'cambio' ? findTask(p.taskId).t : p.quando || p.fine || p.at + 3 * DAY;
   // due tocchi su un messaggio: ❤️
   let tapId = '', tapAt = 0;
   document.addEventListener('click', e => {
-    const a = e.target.closest?.('.bacheca .post');
+    const a = e.target.closest?.(':is(.bacheca, #aperto) .sp:not(.sp-fin) .sp-card')?.parentElement;
     if (!a || e.target.closest('button, a, input, textarea, form')) { tapId = ''; return; }
-    const id = a.id.slice(5), now = Date.now();
-    if (tapId === id && now - tapAt < 320) { tapId = ''; const b = a.querySelector('.ra-like:not(.on)'); if (b) b.click(); }
+    const id = a.id || 'aperto', now = Date.now();
+    if (tapId === id && now - tapAt < 320) { tapId = ''; const b = a.querySelector('.gm-cuore:not(.on)'); if (b) b.click(); }
     else { tapId = id; tapAt = now; }
   });
   function dayGroup(ms) {
@@ -3079,6 +3108,11 @@
     const t = new Date(); t.setHours(0, 0, 0, 0);
     const diff = Math.round((t - d) / 864e5);
     return diff <= 0 ? 'Oggi' : diff === 1 ? 'Ieri' : diff < 7 ? 'Questa settimana' : diff < 31 ? 'Questo mese' : 'Prima';
+  }
+  // nella chat ogni giorno ha il suo nome
+  function giornoChat(ms) {
+    const g = dayGroup(ms), d = new Date(ms);
+    return g === 'Oggi' || g === 'Ieri' ? g : cap(d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }));
   }
   const canEdit = p => p && p.author === me() && p.type === 'post' && !!p.text && Date.now() - p.at < 10 * 60000;
   function openPostMenu(id) {
@@ -3120,10 +3154,10 @@
     const lastMine = [...list].reverse().find(m => m.by === me());
     let html = '', lastG = '';
     list.forEach((m, i) => {
-      const g = dayGroup(m.at);
+      const g = giornoChat(m.at);
       if (g !== lastG) { html += `<h2 class="feed-day">${g}</h2>`; lastG = g; }
       const mine = m.by === me(), next = list[i + 1];
-      const tail = !next || next.by !== m.by || dayGroup(next.at) !== g;
+      const tail = !next || next.by !== m.by || giornoChat(next.at) !== g;
       html += `<div class="msg ${mine ? 'mine' : 'theirs'} p-${m.by} ${tail ? 'tail' : ''} ${m.foto ? 'has-photo' : ''}">
         ${m.foto ? photoHtml(m.foto, m.at) : ''}${m.text ? `<p>${richText(m.text)}</p>` : ''}
         ${tail ? `<small>${hhmm(m.at)}</small>` : ''}
@@ -3132,53 +3166,48 @@
       </div>`;
     });
     return `<div class="screen chat-screen">
-      ${pageHead('bacheca', esc(nick(p)), `${icon('lock')}Solo voi due`, chatRow(p))}
+      ${pageHead('bacheca', `${esc(nick(p))}, solo voi due`, '', chatRow(p))}
       <div class="chat">${html || `<div class="card empty">${av(p, 'av-xl')}<p>Scrivi a ${esc(nick(p))}: lo leggete solo voi due.<br><small>Puoi mandare anche una foto: sparisce dopo ${PHOTO_DAYS} giorni.</small></p></div>`}</div>
     </div>`;
   }
+  let ordine = null; // l'ordine dei post resta fermo finché guardi la pagina
   const rispA = {}; // post → commento a cui sto rispondendo
-  const openPins = new Set(), rnVisti = new Set(); // risposte nuove già toccate
-  let feedN = 60; // quanti messaggi si vedono: i più vecchi a richiesta
+  let ultimaMia = '', attesaK = 0, pinK = 0;
+  let feedN = 30; // quanti messaggi si vedono: i più vecchi a richiesta
   const bachecaPosts = () => posts().filter(p => p.type !== 'manca' && !LIVE_TYPES.includes(p.type));
   // risposte arrivate dopo "seen" che mi riguardano: sotto un mio messaggio, dove ho scritto anch'io, o se mi chiamano con @
   const rispNuove = seen => bachecaPosts().flatMap(p => {
     const l = Object.entries(p.comments || {}).map(([cid, c]) => ({ cid, p, ...c })), mio = p.author === me() || l.some(c => c.author === me());
     return l.filter(c => c.author !== me() && PEOPLE[c.author] && c.text && c.at > seen && (mio || mentionsIn(c.text).includes(me())));
   }).sort((a, b) => b.at - a.at);
-  function rispHtml() {
-    const visti = new Set(), l = rispNuove(seenMark).filter(c => !rnVisti.has(c.p.id) && !visti.has(c.p.id) && visti.add(c.p.id));
-    return l.slice(0, 3).map(c => `<button class="rn-row" data-go="bacheca" data-post="${c.p.id}" data-risp="1" type="button">${av(c.author)}<span class="now-t"><small>${c.p.author === me() ? 'Ti ha risposto' : 'Ha risposto'} ${esc(nick(c.author))}</small><b>${esc(c.text)}</b></span>${icon('right')}</button>`).join('');
+  // i post, i più vivi in cima: conta quando è stato scritto o l'ultimo commento di un altro
+  function inOrdine() {
+    if (!ordine) ordine = {};
+    const l = bachecaPosts();
+    l.forEach(p => { if (!ordine[p.id]) ordine[p.id] = Math.max(p.at, ...Object.values(p.comments || {}).filter(c => c && c.author !== me()).map(c => c.at || 0)); });
+    return l.sort((a, z) => ordine[z.id] - ordine[a.id]);
   }
+  const attesa = () => bachecaPosts().filter(aspetta).sort((a, z) => entro(a) - entro(z));
   function renderBacheca() {
+    if (lastScreen !== 'bacheca') ordine = null;
     if (lastScreen !== 'bacheca') seenMark = Number(localStorage.getItem(LS_SEEN) || 0);
     localStorage.setItem(LS_SEEN, String(Date.now()));
-    const tutti = bachecaPosts(), pinned = tutti.filter(fissato), list = tutti.slice(0, feedN).filter(p => !fissato(p)), risp = rispHtml();
-    let html = '', lastG = '', wasNew = null;
-    list.forEach(p => {
-      const g = dayGroup(p.at), isNew = p.at > seenMark && p.author !== me();
-      if (wasNew === true && !isNew) html += `<div class="feed-sep sep-read"><span>Già letti</span></div>`;
-      if (g !== lastG) { html += `<h2 class="feed-day">${g}</h2>`; lastG = g; }
-      html += postHtml(p);
-      wasNew = isNew;
-    });
+    const tutti = inOrdine(), list = tutti.slice(0, feedN), pin = bachecaPosts().filter(fissato), att = attesa().length, f = pin[pinK % (pin.length || 1)];
+    const fresco = p => (p.at > seenMark && p.author !== me()) || Object.values(p.comments || {}).some(c => c && c.author !== me() && c.at > seenMark), visto = list.map(fresco).lastIndexOf(true) + 1; // dopo l'ultima novità
+    const html = list.map((p, i) => (i && i === visto ? `<p class="sp-pari">${icon('check')}<span>Da qui li hai già visti</span></p>` : '') + post(p)).join('');
+    const vai = att ? `<button class="gs gs-att" data-vaiatt="1" type="button"><b>${att}</b><span>${att === 1 ? 'aspetta te' : 'aspettano te'}</span></button>` : '', conChat = chatsOn();
+    const striscia = pin.length || (att && conChat) ? `<div class="gm-str">
+      ${pin.length ? `<button class="gs gs-pin" data-pinopen="${f.id}" type="button" aria-label="Messaggio fissato: ${esc(f.text || 'Foto')}">${icon(f.avviso ? 'alert' : 'pin')}<span>${esc(f.text || 'Foto')}</span></button>` : ''}
+      ${conChat ? vai : ''}
+    </div>` : '';
     return `<div class="screen bacheca">
-      ${pageHead('bacheca', 'Bacheca', chatsOn() ? '' : 'Tutta la casa', chatRow('tutti'))}
-      <section class="composer">
-        <button class="cp-in" data-write="1" type="button">${av(me())}<span>Che succede in casa?</span></button>
-        <button class="cp-b" data-pickphoto="casa" type="button" aria-label="Manda una foto">${icon('camera')}</button>
-        <button class="cp-b" data-poll="1" type="button" aria-label="Fai un sondaggio">${icon('grafico')}</button>
-      </section>
-      ${risp ? `<section class="rn">${risp}</section>` : ''}
-      ${pinned.length ? `<section class="pinned">${pinned.map(p => openPins.has(p.id) ? postHtml(p) : `<button class="pin-row" data-pinopen="${p.id}" type="button">${icon('pin')}<span><b>${esc(nick(p.author))}</b> ${esc(p.text || 'Foto')}</span>${icon('right')}</button>`).join('')}</section>` : ''}
-      <div class="feed">
-        ${html || `<div class="card empty">${icon('chat', 'ic-xl')}<p>Ancora silenzio. Rompi il ghiaccio!</p></div>`}
+      ${pageHead('bacheca', 'Bacheca', conChat ? '' : vai, chatRow('tutti') + striscia)}
+      <div class="muro">
+        ${html || `<div class="sp-vuoto">${icon('chat')}<b>La bacheca è tutta vostra</b><p>Racconta qualcosa, manda una foto o fai un sondaggio.</p></div>`}
+        ${tutti.length > feedN ? '<button class="btn-text st-all" data-feedpiu="1" type="button">Mostra i più vecchi</button>' : ''}
       </div>
-      ${tutti.length > feedN ? `<button class="btn-text st-all" data-feedpiu="1" type="button">Mostra i più vecchi</button>` : ''}
     </div>`;
   }
-
-
-  // testata colorata attaccata alla barra in alto (colore della lettera della pagina)
   function pageHead(kind, title, sub, inner = '') {
     return `<section class="phead ph-${kind}" data-l="${{ turni: 'E', spesa: 'M', bacheca: 'K' }[kind] || ''}"><div class="ph-in">
       <div class="ph-row"><h1 class="ph-title">${title}</h1>${sub ? `<p class="ph-sub">${sub}</p>` : ''}</div>
@@ -3586,11 +3615,9 @@
       </div>`;
     };
     if (!bills.length && !mgr) return '';
-    return `<section class="conti bl" id="bollette">
-      <div class="conti-head"><span class="sp-ttl"><b>Bollette</b><small>${todo.length ? `${todo.length} da pagare` : 'Niente da pagare'}</small></span>${mgr ? `<button class="bl-add" data-ibill="new" type="button">${icon('plus')}Aggiungi</button>` : ''}</div>
-      ${todo.map(billRow).join('')}
-      ${old.length ? `<button class="btn-text st-all" data-billold="1" type="button" aria-expanded="${billsOpen}">${billsOpen ? 'Nascondi le pagate' : `Già pagate (${old.length})`}</button>${billsOpen ? old.map(billRow).join('') : ''}` : ''}
-    </section>`;
+    const oggi = keyOf(todayUtc()), pr = todo[0], giu = pr && pr.scad ? `, ${pr.scad < oggi ? 'scaduta' : 'scade'} il ${new Date(pr.scad + 'T12:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}` : '';
+    return piega('bollette', 'doc', 'Bollette', todo.length ? `${todo.length} da pagare${giu}` : 'Niente da pagare', todo.length ? euro(todo.reduce((t, b) => t + (b.importo || 0), 0)) : '', `${todo.map(billRow).join('')}
+      ${old.length ? `<button class="btn-text st-all" data-billold="1" type="button" aria-expanded="${billsOpen}">${billsOpen ? 'Nascondi le pagate' : `Già pagate (${old.length})`}</button>${billsOpen ? old.map(billRow).join('') : ''}` : ''}${mgr ? `<button class="bl-add" data-ibill="new" type="button">${icon('plus')}Aggiungi una bolletta</button>` : ''}`, pr && pr.scad && pr.scad < oggi ? 'is-late' : '');
   }
   const notaIc = n => /contator|luce|quadro|salvavita|corrente/i.test(n) ? 'lampadina' : /chiav|porton|citofon|cancell/i.test(n) ? 'porta' : /caldaia|gas|termosif/i.test(n) ? 'fiamma' : /acqua|rubinett/i.test(n) ? 'goccia' : /carta|plastica|vetro|umido|spazzatur|rifiut|raccolta/i.test(n) ? 'trash' : 'casa';
   function renderInfo() {
@@ -3832,8 +3859,8 @@
     return d;
   }
   // quello che si vede entra a scaletta: prima i riquadri, poi le righe che hanno dentro
-  const GRUPPI_P = '.alerts, .ht-grid, .gm-grid, .feed, .waiting';
-  const RIGHE_P = '.g-who, .g-cell:not(.is-empty), .miss, .rec-r, .conti-row, .st-row, .set-row, .nu-row, .fo-row, .g-kind, .g-person, .g-tog';
+  const GRUPPI_P = '.alerts, .ht-grid, .gm-grid';
+  const RIGHE_P = '.g-who, .g-cell:not(.is-empty), .miss, .rec-r, .sal-r, .st-row, .set-row, .nu-row, .fo-row, .g-kind, .g-person, .g-tog';
   const TESTA_P = '.ph-title, .ph-sub, .tn-next, .week-pill, .sp-tab, .cr, .pf-top > div, .pf-n > *, .today-date, .today-task, .hh > *:not(.today-txt), .wk, .od';
   function entraPagina(sc, verso, d, stessa) {
     const H = window.innerHeight, dentro = x => { const q = x.getBoundingClientRect(); return q.height && q.top < H && q.bottom > 0; };
@@ -3866,22 +3893,18 @@
   const fermaY = () => { if (vaiY !== null) { window.scrollTo({ top: vaiY }); vaiY = null; } };
   let justDone = false;
 
-  // La casella delle risposte in Bacheca: chiusa è una riga, toccandola si apre e cresce con quello che scrivi
-  const rfApri = (f, on) => { f.classList.toggle('on', on); if (!on) f.querySelector('textarea').style.height = ''; };
-  const rfAlta = t => { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 160)}px`; t.form.classList.toggle('has-text', !!t.value.trim()); };
-  document.addEventListener('focusin', e => { if (!e.target.matches?.('.rf textarea')) return; rfApri(e.target.form, true); rfAlta(e.target);
-    setTimeout(() => { const f = document.activeElement?.closest?.('.rf'), v = window.visualViewport; if (!f) return; const z = f.getBoundingClientRect(), giu = v ? v.offsetTop + v.height : innerHeight; if (z.bottom > giu - 16) window.scrollBy({ top: z.bottom - giu + 24, behavior: calm() ? 'auto' : 'smooth' }); }, 450); });
-  document.addEventListener('focusout', e => { const f = e.target.closest?.('.rf'); if (f) setTimeout(() => { if (f.isConnected && !f.contains(document.activeElement) && !f.reply.value.trim()) { f.reply.value = ''; f.classList.remove('has-text'); rfApri(f, false); } }, 120); });
-  document.addEventListener('input', e => { if (e.target.matches?.('.rf textarea')) rfAlta(e.target); });
-  document.addEventListener('pointerdown', e => { if (e.target.closest?.('.rf-b')) e.preventDefault(); });
-  document.addEventListener('click', e => { if (e.target.matches?.('.rf, .rf .av')) e.target.closest('.rf').reply.focus(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches?.('.rf textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+  // la casella dei commenti cresce con quello che scrivi; Invio manda
+  const cfAlta = t => { t.style.height = 'auto'; if (t.value) t.style.height = Math.min(t.scrollHeight, 130) + 'px'; t.form.classList.toggle('has-text', !!t.value.trim()); };
+  document.addEventListener('input', e => { if (e.target.matches?.('.cmf textarea')) cfAlta(e.target); });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches?.('.cmf textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+  document.addEventListener('pointerdown', e => { if (e.target.closest?.('.cmf-go')) e.preventDefault(); }); // il tasto non chiude la tastiera prima di mandare
   let keptDrafts = {};
   let lastSig = '', pendingRender = false, chatCount = 0;
   function render() {
     if (!me()) { const g = $('#gate'); if (!g || g.hidden) openGate('who'); return; }
     const id = me();
     refreshSheet();
+    aggiornaAperto();
     $('#meChip').innerHTML = `${av(id)}<span>${esc(nick(id))}</span>`;
     const drafts = { ...keptDrafts };
     document.querySelectorAll('main form [name]').forEach(el => { if (el.value) drafts[`${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`] = el.value; });
@@ -3890,6 +3913,7 @@
     const selKey = fEl && document.activeElement.selectionStart !== undefined ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const focusKey = fEl ? `${fEl.dataset.form}|${fEl.dataset.id || ''}|${document.activeElement.name}` : null;
     const view = $('#view');
+    const fermo = screen === 'bacheca' && lastScreen === screen && window.scrollY > 40 ? [...view.querySelectorAll('.sp')].find(x => x.getBoundingClientRect().bottom > 200) : null, fermoY = fermo && fermo.getBoundingClientRect().top;
     // mentre la home si "spacchetta" non si ridisegna niente: i dati nuovi arrivano subito dopo, senza far ripartire le animazioni
     if (document.body.classList.contains('unboxing') && lastScreen === screen) { pendingRender = true; return; }
     const html = screen === 'profilo' ? renderProfilo() : lim ? limHtml() : ready ? SCREENS[screen]() : waitHtml();
@@ -3928,24 +3952,23 @@
     document.querySelectorAll('main form [name]').forEach(el => {
       const k = `${el.form.dataset.form}|${el.form.dataset.id || ''}|${el.name}`;
       if (drafts[k]) { el.value = drafts[k]; delete keptDrafts[k]; }
-      if (el.form.matches('.rf') && (el.value || k === focusKey)) { // la casella resta aperta com'era, senza ripartire
-        el.form.classList.add('subito'); rfApri(el.form, true); rfAlta(el);
-        requestAnimationFrame(() => requestAnimationFrame(() => el.form?.classList.remove('subito')));
-      }
+      if (el.value && el.closest('.cmf')) cfAlta(el);
       if (k === focusKey) { el.focus({ preventScroll: true }); if (selKey) try { el.setSelectionRange(...selKey); } catch (e) {} }
     });
     // piccole animazioni dopo un'azione
-    // messaggi lunghi: "Leggi tutto" solo se il testo è davvero tagliato
-    view.querySelectorAll('.post-text.clamp').forEach(el => {
-      if (el.scrollHeight > el.clientHeight + 2) el.insertAdjacentHTML('afterend', `<button class="read-more" data-moretext="${el.dataset.tid}" type="button">Leggi tutto</button>`);
-      else el.classList.remove('clamp');
-    });
     fillPhotos();
     updateSirio();
     if (screen === 'chat') { const n = view.querySelectorAll('.msg').length; if (screenChanged || n !== chatCount) window.scrollTo({ top: document.body.scrollHeight }); chatCount = n; }
+    if (screen === 'bacheca') { // se arriva un post nuovo, quello che stai leggendo resta dov'è
+      document.documentElement.style.setProperty('--testa', view.querySelector('.phead').offsetHeight + 'px');
+      const ora = !screenChanged && fermo && document.getElementById(fermo.id);
+      if (ora) window.scrollBy({ top: ora.getBoundingClientRect().top - fermoY });
+      const mia = ultimaMia && document.getElementById('post-' + ultimaMia);
+      if (mia) { mia.classList.add('arriva'); window.scrollTo({ top: 0 }); ultimaMia = ''; }
+    }
+    aggiornaAperto();
     if (poppedReact) { document.querySelector(`[data-react="${poppedReact[0]}"][data-r="${CSS.escape(poppedReact[1])}"]`)?.classList.add('pop'); document.querySelector(`[data-whoreact="${poppedReact[0]}"]`)?.classList.add('pop'); poppedReact = null; }
     if (justDoneTask) { document.querySelectorAll(`[data-done="${justDoneTask}"]`).forEach(el => el.closest('.task')?.classList.add('just-done-row')); justDoneTask = null; }
-    justReplied = null;
     document.querySelectorAll('.nav-item[data-go]').forEach(b => {
       const on = b.dataset.go === (screen === 'chat' ? 'bacheca' : screen);
       const was = b.classList.contains('active');
@@ -3963,18 +3986,19 @@
     if (!lim && 'setAppBadge' in navigator) { const tot = n + unread; (tot ? navigator.setAppBadge(tot) : navigator.clearAppBadge()).catch(() => {}); }
   }
   // esplosione di emoji, caotica come su Instagram
-  function emoBurst(from, e) {
+  function emoBurst(from, e, n = 24) { // n: 24 riempie la pagina (post), meno per un commento
     if (calm() || !from) return;
     const r = from.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    for (let i = 0; i < 16; i++) {
+    const W = innerWidth, piena = n > 20, largo = Math.min(W, 640), cx = piena ? W / 2 + (Math.random() - .5) * 40 : x;
+    for (let i = 0; i < n; i++) {
       const s = document.createElement('i');
       s.className = 'emo-fly';
       s.textContent = e;
-      s.style.fontSize = `${i % 4 ? 20 + Math.random() * 22 : 54 + Math.random() * 30}px`; // qualcuna grande, tante piccole
+      s.style.fontSize = `${piena ? (i % 4 ? 24 + Math.random() * 24 : 60 + Math.random() * 36) : 14 + Math.random() * 16}px`; // qualcuna grande, tante piccole
       s.style.left = x + 'px'; s.style.top = y + 'px';
       document.body.appendChild(s);
-      const dx = (Math.random() - .5) * 220, dy = -80 - Math.random() * 260, rot = (Math.random() - .5) * 120, sc = .9 + Math.random() * .4;
+      const dx = piena ? cx - x + ((i + .5) / n - .5) * largo * .95 * (i % 2 ? 1 : -1) : (Math.random() - .5) * 130, dy = piena ? -90 - Math.random() * Math.max(260, Math.min(y - 60, innerHeight * .6)) : -40 - Math.random() * 130, rot = (Math.random() - .5) * 120, sc = .9 + Math.random() * .4;
       s.animate([
         { transform: 'translate(-50%,-50%) scale(.2) rotate(0deg)', opacity: 1 },
         { transform: `translate(calc(-50% + ${dx * .6}px), calc(-50% + ${dy * .6}px)) scale(${sc}) rotate(${rot * .6}deg)`, opacity: 1, offset: .55 },
@@ -4044,7 +4068,7 @@
     if (metti) { poppedReact = [id, e]; navigator.vibrate?.(12); }
     setPath(`posts/${id}/reacts/${me()}`, metti ? e : null);
     if (!metti) return;
-    const cuore = () => document.querySelector(`.ra-like[data-react="${id}"]`), c = cuore();
+    const cuore = () => document.querySelector(`${aperto ? '#aperto ' : ''}.gm-cuore[data-react="${id}"]`), c = cuore();
     if (!c || calm()) return;
     if (!r0 || !da.classList.contains('rb-e')) return emoBurst(c, e);
     const z = c.getBoundingClientRect(), f = document.createElement('i'), x = r0.left + r0.width / 2, y = r0.top + r0.height / 2, dx = z.left + z.width / 2 - x, dy = z.top + z.height / 2 - y;
@@ -4065,15 +4089,15 @@
   // ---------- tenendo premuto il cuore esce la barretta delle emoji ----------
   let pressT = null, pressFired = false;
   document.addEventListener('pointerdown', e => {
-    const b = e.target.closest('.ra-like');
+    const b = e.target.closest('.gm-cuore');
     pressFired = false;
     if (!b || rb) return;
     clearTimeout(pressT);
     pressT = setTimeout(() => { pressFired = true; navigator.vibrate?.(10); apriReazioni(b, b.dataset.react); }, 380);
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => document.addEventListener(t, () => clearTimeout(pressT), true));
-  document.addEventListener('click', e => { if (pressFired && e.target.closest('.react[data-react]')) { e.stopPropagation(); e.preventDefault(); pressFired = false; } }, true);
-  document.addEventListener('contextmenu', e => { if (e.target.closest('.react[data-react]')) e.preventDefault(); });
+  document.addEventListener('click', e => { if (pressFired && e.target.closest('.gm-cuore')) { e.stopPropagation(); e.preventDefault(); pressFired = false; } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.gm-cuore')) e.preventDefault(); });
 
   // ---------- tasto fluttuante di Spesa e Bacheca, fratello di quello del Sirio ----------
   const fabEl = document.createElement('button');
@@ -4081,49 +4105,45 @@
   document.body.appendChild(fabEl);
   let fabKind = '';
   function updateFab() {
-    const k = !me() || !ready || lim ? '' : screen === 'spesa' ? (spTab === 'conti' ? 'paga' : 'lista') : screen === 'bacheca' ? 'post' : '';
+    const k = !me() || !ready || lim ? '' : screen === 'spesa' ? (spTab === 'conti' ? 'paga' : 'lista') : screen === 'bacheca' ? 'scrivi' : '';
     fabEl.hidden = !k;
     document.body.classList.toggle('has-fab', !!k);
     if (!k) { fabKind = ''; return; }
-    const nav = document.querySelector('.nav');
-    fabEl.style.bottom = (nav ? window.innerHeight - nav.getBoundingClientRect().top + 12 : 100) + 'px';
     if (k !== fabKind) {
       fabKind = k;
-      const [attr, ic, t] = { lista: ['spadd', 'plus', 'Aggiungi'], paga: ['pay', 'plus', 'Ho pagato io'], post: ['write', 'matita', 'Scrivi'] }[k];
+      const [attr, ic, t] = { lista: ['spadd', 'plus', 'Aggiungi'], paga: ['pay', 'plus', 'Nuova spesa'], scrivi: ['write', 'matita', 'Scrivi'] }[k];
       delete fabEl.dataset.spadd; delete fabEl.dataset.pay; delete fabEl.dataset.write;
       fabEl.dataset[attr] = attr === 'pay' ? 'new' : '1';
       fabEl.className = 'fab-' + k;
+      fabEl.setAttribute('aria-label', t);
       fabEl.innerHTML = `<span class="fab-ic">${icon(ic)}</span><b>${t}</b>`;
     }
-    fabLate();
   }
-  // in Bacheca in alto c'è già "Che succede in casa?": il tasto arriva quando quello esce dallo schermo
-  function fabLate() {
-    const c = fabKind === 'post' && document.querySelector('.composer');
-    fabEl.classList.toggle('off', !!c && c.getBoundingClientRect().bottom > 90);
-  }
-  window.addEventListener('scroll', fabLate, { passive: true });
   window.addEventListener('resize', updateFab);
 
   // ---------- riga per scrivere, fissa sopra la barra in basso (chat private) ----------
   let dockMode = null;
-  let dockKeep = null; // testo scritto quando è caduta la rete
+  const bozze = {}; // quello che stavi scrivendo, per ogni chat: torna quando ci torni
+  let dockDi = '';
   function updateDock() {
-    const mode = !me() ? '' : screen === 'profilo' ? 'esci' : !lim && screen === 'chat' ? 'dm:' + chatWith : ''; // chat private: la riga per scrivere; profilo: Esci
+    const mode = !me() ? '' : screen === 'profilo' ? 'esci' : lim ? '' : screen === 'chat' ? 'dm:' + chatWith : ''; // chat: la riga per scrivere; profilo: Esci
     updateFab();
     const d = $('#dock');
     if (!d || mode === dockMode) return placeDock();
     const inp = d.querySelector('.dock-in');
-    if (lim && dockMode && inp && inp.value) dockKeep = { mode: dockMode, v: inp.value };
+    if (dockMode && inp) { if (inp.value.trim()) bozze[dockDi + dockMode] = inp.value; else delete bozze[dockDi + dockMode]; }
+    dockDi = me() || '';
     dockMode = mode;
     d.hidden = !mode;
     document.body.classList.toggle('has-dock', !!mode);
     d.dataset.form = mode.startsWith('dm:') ? 'dm' : mode;
     d.innerHTML = mode.startsWith('dm:')
-      ? `<button class="dock-side dock-cam" data-pickphoto="${chatWith}" type="button" aria-label="Manda una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="1000" placeholder="Scrivi a ${esc(nick(chatWith))}…" aria-label="Scrivi a ${esc(nick(chatWith))}" enterkeyhint="send"></textarea>
+      ? `<button class="dock-side dock-cam" data-pickphoto="${chatWith}" type="button" aria-label="Manda una foto">${icon('camera')}</button><textarea class="dock-in" name="text" rows="1" maxlength="1000" placeholder="Scrivi solo a ${esc(nick(chatWith))}…" aria-label="Scrivi a ${esc(nick(chatWith))}" enterkeyhint="send"></textarea>
          <button class="dock-send" type="submit" aria-label="Invia">${icon('send')}</button>`
       : mode === 'esci' ? `<button class="pf-esci" data-menu="logout" type="button">${icon('logout')}Esci</button>` : '';
-    if (mode && dockKeep && dockKeep.mode === mode) { const i2 = d.querySelector('.dock-in'); i2.value = dockKeep.v; dockKeep = null; i2.dispatchEvent(new Event('input', { bubbles: true })); }
+    d.classList.remove('has-text');
+    const v = bozze[dockDi + mode], i2 = d.querySelector('.dock-in');
+    if (v && i2) { i2.value = v; i2.dispatchEvent(new Event('input', { bubbles: true })); }
     placeDock();
   }
   // sopra la barra in basso; con la tastiera aperta, appena sopra la tastiera
@@ -4194,11 +4214,13 @@
   function go(s, day) {
     s = toScreen(s);
     if (!SCREENS[s]) return;
+    chiudiAperto(s !== 'bacheca');
+    if (s === 'bacheca' && screen === s && lastScreen === s) { ordine = null; render(); return void window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); }
     if (!ready) { startPage = startPost = ''; startChat = null; } // ha già scelto dove andare: la notifica non lo sposta più
     if (!SOTTO.includes(s)) via = [];
     else if (s !== screen) { const i = via.findIndex(x => x.s === s); if (i >= 0) via.length = i; else via.push({ s: screen, y: window.scrollY }); }
     screen = s;
-    if (s === 'turni') { weekShown = weekOf(day || todayUtc()); showPast = false; daySel = day || null; }
+    if (s === 'turni') { weekShown = weekOf(day || todayUtc()); daySel = day || null; }
     vaiY = 0;
     render(); fermaY();
   }
@@ -4208,20 +4230,25 @@
     if (!p) return go('bacheca'); // intanto l'hanno tolto
     if (p.type === 'manca') return go('lista');
     if (LIVE_TYPES.includes(p.type)) return go('oggi');
-    if (fissato(p)) openPins.add(id); else openRows.add(id);
-    if (risp) { openReplies.add(id); rnVisti.add(id); }
-    feedN = Math.max(feedN, bachecaPosts().findIndex(x => x.id === id) + 1);
-    go('bacheca');
-    const el = document.getElementById('post-' + id), rr = risp && el ? [...el.querySelectorAll('.reply')].pop() : null;
-    (rr || el)?.scrollIntoView({ block: 'center' });
+    const nuova = risp && rispNuove(Number(localStorage.getItem(LS_SEEN) || 0)).find(c => c.p.id === id);
+    if (screen !== 'bacheca') go('bacheca');
+    const ult = risp && Object.entries(p.comments || {}).sort((a, z) => a[1].at - z[1].at).pop();
+    vaiMsg(id, nuova ? nuova.cid : ult ? ult[0] : '', true);
+  }
+  // porta su un messaggio della conversazione e lo fa notare
+  function vaiMsg(id, cid, subito) {
+    const p = (state.posts || {})[id];
+    if (!p) return toast('Quel messaggio non c\'è più', 'alert', 'err');
+    const i = inOrdine().findIndex(x => x.id === id);
+    feedN = Math.max(feedN, i + 1); if (finita(p)) openRows.add(id);
+    render();
+    const el = document.getElementById('post-' + id);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: subito || calm() ? 'auto' : 'smooth' });
+    document.querySelectorAll('.guarda').forEach(x => x.classList.remove('guarda')); void el.offsetWidth; el.classList.add('guarda');
+    if (cid) openCommenti(id, cid);
   }
   // in Turni si arriva già sul giorno che serve (oggi, o quello toccato in Oggi)
-  function scrollToDay(t) {
-    const el = document.getElementById('d-' + keyOf(t));
-    if (!el) return;
-    const y = el.getBoundingClientRect().top + window.scrollY - (document.querySelector('.top')?.offsetHeight || 0) - 12;
-    if (y > 200) setTimeout(() => window.scrollTo({ top: y, behavior: calm() ? 'auto' : 'smooth' }), 120);
-  }
 
   // ---------- Foglio dal basso ----------
   let lastFocus = null;
@@ -4422,7 +4449,7 @@
   function flyLogo(g) {
     document.body.classList.add('logo-flying', 'logo-flown');
     unbox();
-    const D = 720, ease = 'cubic-bezier(.55,0,.15,1)';
+    const D = 420, ease = 'cubic-bezier(.55,0,.15,1)';
     const pairs = [['.logo-roof', '.logo-roof'], ['.logo-house', '.logo-house']];
     [1, 2, 3, 4].forEach(n => pairs.push([`.logo-tiles i:nth-child(${n})`, `.logo-tiles i:nth-child(${n})`]));
     const layer = document.createElement('div');
@@ -4441,7 +4468,7 @@
       el.animate([
         { transform: `translate(${dx}px, ${dy}px) scale(${sc})`, color: c1.color, backgroundColor: c1.backgroundColor },
         { transform: 'none', color: c2.color, backgroundColor: c2.backgroundColor }
-      ], { duration: D, delay: k > 1 ? (k - 2) * 35 : 0, easing: ease, fill: 'both' });
+      ], { duration: D, delay: k > 1 ? (k - 2) * 20 : 0, easing: ease, fill: 'both' });
       layer.appendChild(el);
     });
     g.classList.add('flying');
@@ -4450,7 +4477,7 @@
       g.classList.remove('flying', 'splash');
       document.body.classList.remove('gate-open', 'logo-flying');
       layer.remove();
-    }, D + 160);
+    }, D + 80);
   }
   // la home si "spacchetta": testata, blocchi e barra arrivano uno alla volta
   function unbox() {
@@ -4467,8 +4494,8 @@
     setTimeout(() => {
       document.body.classList.remove('unboxing', 'logo-flown');
       if (pendingRender) { pendingRender = false; render(); }
-    }, calm() ? 0 : 2400);
-    setTimeout(maybeNews, calm() ? 300 : 2700);
+    }, calm() ? 0 : 900);
+    setTimeout(maybeNews, calm() ? 300 : 1200);
   }
   // aperta da una notifica di chat privata (?chat=nome): dopo l'apertura si va dritti in quella chat
   let startChat = new URLSearchParams(location.search).get('chat');
@@ -4491,7 +4518,7 @@
   function boot() {
     if (calm()) { me() ? unbox() : primoAccesso(); return; }
     openGate('splash');
-    const t0 = Date.now(), min = me() ? 1800 : 1600;
+    const t0 = Date.now(), min = 700;
     // il logo resta finché arrivano i dati, al massimo 6 secondi (o finché si tocca)
     const go2 = e => {
       if (!e && me() && !ready && !lim && Date.now() - t0 < 6000) return;
@@ -4729,7 +4756,7 @@
   }
   // i pezzi salgono uno dopo l'altro, poi si muove quello di cui si parla
   function nvScena(x) {
-    x.querySelectorAll('.nx-r, .nx-2 > *, .nx-9 > *, .nx-w, .nx-g > .av, .nx-q, .nx-p > *, .nx-s').forEach((y, k) => y.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 60 + k * 35, easing: MOTO, fill: 'backwards' }));
+    x.querySelectorAll('.nx-r').forEach((y, k) => y.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 60 + k * 35, easing: MOTO, fill: 'backwards' }));
     x.querySelectorAll('.nx-hit').forEach(y => y.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: .4 }, { transform: 'scale(1)' }], { duration: 480, delay: 750, easing: 'ease-in-out' }));
   }
   function nvVai(i) {
@@ -4826,6 +4853,7 @@
           <textarea class="textarea" name="text" maxlength="500" rows="4" placeholder="Scrivi qui… usa @ per chiamare qualcuno" aria-label="Messaggio per la casa">${esc(prefill)}</textarea>
           <div class="smart" data-smart></div>
           <button class="lv-step mk-bar mk-scrivi" data-pickphoto="casa" type="button"><span>Aggiungi una foto</span><i class="lv-go">${icon('camera')}Foto</i></button>
+          <button class="lv-step mk-bar mk-scrivi" data-poll="1" type="button"><span>Fai scegliere gli altri</span><i class="lv-go">${icon('grafico')}Sondaggio</i></button>
           <button class="mk-go" type="submit">${icon('send')}<span>Scrivi a tutti</span></button>
           <p class="field-help" data-lung hidden><span data-count>${prefill.length}</span>/500</p>
         </form>`);
@@ -4981,16 +5009,11 @@
   document.body.appendChild(sirioEl);
   let sirioSig = '';
   // in cima alla Home è intero; appena si scorre restano l'icona e tra quanto passa
-  const miniSirio = () => sirioEl.classList.toggle('mini', window.scrollY > 24);
-  window.addEventListener('scroll', miniSirio, { passive: true });
   function updateSirio() {
     const n = !!me() && screen === 'oggi' && !lim && homeOn('sirio') && mio('sirio') ? sirioNext('emi') : null; // durante l'ingresso lo nasconde il CSS (gate-open)
     sirioEl.hidden = !n;
     document.body.classList.toggle('has-sirio', !!n);
     if (!n) return;
-    miniSirio();
-    const nav = document.querySelector('.nav');
-    sirioEl.style.bottom = (nav ? window.innerHeight - nav.getBoundingClientRect().top + 12 : 100) + 'px';
     const soon = n.k === 0 && n.wait <= 3;
     const sig = `${n.t}|${n.k}|${sirioWait(n)}`;
     if (sig === sirioSig) return;
@@ -4999,8 +5022,7 @@
     sirioEl.classList.toggle('soon', soon);
     sirioEl.setAttribute('aria-label', `Sirio verso Emiciclo ${sirioWhen(n)}${sirioWait(n) ? ', ' + sirioWait(n) : ''}. Tocca per tutti gli orari`);
 const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tra ', ''));
-    const mini = n.k !== 0 || n.wait >= 60 ? n.t : n.wait <= 0 ? 'Ora' : `${n.wait} min`;
-    sirioEl.innerHTML = `<span class="sr-ic">${icon('tram')}</span><span class="sr-txt"><b>${w || cap(sirioWhen(n)).replace(' alle', '')}</b><small>${w ? `Sirio alle ${n.t}${n.after ? '' : ', è l\'ultimo'}` : 'Prossimo Sirio'}</small></span><span class="sr-min">${mini}</span>`;
+    sirioEl.innerHTML = `<span class="sr-ic">${icon('tram')}</span><span class="sr-txt"><b>${w || cap(sirioWhen(n)).replace(' alle', '')}</b><small>${w ? `Sirio alle ${n.t}${n.after ? '' : ', è l\'ultimo'}` : 'Prossimo Sirio'}</small></span>`;
     if (changed && !calm()) { sirioEl.classList.remove('flip'); void sirioEl.offsetWidth; sirioEl.classList.add('flip'); }
   }
   setInterval(() => { if (!document.hidden) updateSirio(); }, 15000);
@@ -5079,10 +5101,10 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
 
     if (d.undo) { const fn = undoFn; undoFn = null; $('#toast').classList.remove('show'); if (fn) fn(); return; }
     if (d.netretry) return retryNet(b);
-    if (lim && (d.done || d.nudge || d.rsvp || d.going)) return waitToast();
+    if (lim && (d.done || d.nudge || d.rsvp)) return waitToast();
     if (d.go) {
       if (d.post) return vaiPost(d.post, !!d.risp);
-      if (d.blgo) billOpen = d.blgo; // dalla Home: la bolletta scaduta si trova già aperta
+      if (d.blgo) { billOpen = d.blgo; coOpen.add('bollette'); } // dalla Home: la bolletta scaduta si trova già aperta
       go(d.go, d.day ? Number(d.day) : undefined);
       if (d.blgo) document.getElementById('bollette')?.scrollIntoView({ block: 'center' });
       return;
@@ -5254,7 +5276,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return;
     }
     if (d.chat) { if (!chatsOn()) return; chatWith = d.chat; return go('chat'); }
-    if (d.pinopen) { openPins.add(d.pinopen); return render(); }
+    if (d.pinopen) { vaiMsg(d.pinopen); pinK++; return; }
     if (d.pickphoto) return pickPhoto(d.pickphoto);
     if (d.photo) return openPhoto(d.photo);
     if (d.dmdel) {
@@ -5278,6 +5300,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (d.payper) { const w = b.closest('form').what; w.value = w.value === d.payper ? '' : d.payper; w.dispatchEvent(new Event('input', { bubbles: true })); return; }
     if (d.pay === 'new') return openPaySheet();
+    if (d.pay === 'foto') { openPaySheet(); return payIn.click(); }
     if (d.dvapri) return dvApri(b.closest('form'));
     if (d.dvfatto) return dvFatto(b.closest('form'));
     if (d.dvamico) { const f = b.closest('form'); dvAmico(f); return f.amico.focus({ preventScroll: true }); }
@@ -5319,8 +5342,9 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return void setPath(`prefs/${me()}/visti`, { ...v, [d.ricvisto]: true }).catch(() => {});
     }
     if (d.brow) { openRows.has(d.brow) ? openRows.delete(d.brow) : openRows.add(d.brow); return render(); }
-    if (d.feedpiu) { feedN += 60; return render(); }
+    if (d.feedpiu) { feedN += 30; render(); return; }
     if (d.recall) { recAll = !recAll; return render(); }
+    if (d.coap) { const era = b.getAttribute('aria-expanded') === 'true'; coOpen.clear(); coOpen.add(era ? '-' : d.coap); return render(); } // una per volta: la pagina resta corta
     if (d.billold) { billsOpen = !billsOpen; return render(); }
     if (d.super) {
       if (liveSuper().some(p => p.author === me())) { if (b.closest('#sheet')) closeSheet(); return go('spesa'); }
@@ -5482,23 +5506,10 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       if (cur !== want) toast(want ? `Ci sei: ${p.titolo}` : 'Ok, segnato che non ci sei', want ? 'check' : 'x');
       return;
     }
-    if (d.going) {
-      const p = state.posts[d.going];
-      if (!p) return;
-      const on = !!(p.going || {})[me()];
-      setPath(`posts/${d.going}/going/${me()}`, on ? null : true);
-      toast(on ? 'Ok, non ci sei' : `Ci sei: ${p.titolo}`, on ? 'x' : 'check');
-      return;
-    }
-    if (d.new === 'back') {
-      // in un foglio a passi la freccia torna prima al passo di prima
-      const f = $('#sheet .wz'), st = f ? Number(f.dataset.step || 0) : 0;
-      return st ? wzGo(f, st - 1) : openNewSheet();
-    }
+    if (d.new === 'back') return openNewSheet();
     if (d.new === 'post') return mkOpen('post');
 
     if (d.poll) {
-      if (b.closest('#dock')) { const t = $('#dock textarea'); if (t) { t.value = ''; t.style.height = ''; } const sb = $('#dock [data-smart]'); sb.innerHTML = ''; sb.classList.remove('on'); $('#dock').classList.remove('has-text'); }
       return mkOpen('voto', d.poll === '1' ? '' : d.poll);
     }
     if (d.mention) return insertMention(b.closest('form')?.querySelector('textarea'), d.mention, !!d.replace);
@@ -5520,8 +5531,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       el.value = d.val;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       b.parentElement.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
-      if (d.wznext) { wzGo(f, Number(f.dataset.step || 0) + 1); return; }
-      if ((d.fill === 'text' || d.fill === 'titolo') && !b.closest('.pick')) el.focus();
+      if (d.fill === 'text' || d.fill === 'titolo') el.focus();
       return;
     }
     if (b.id === 'meChip') return openProfile();
@@ -5559,11 +5569,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.week) {
       weekShown = d.week === '0' ? weekOf(todayUtc()) : Math.max(weekMin(), weekShown + Number(d.week));
       daySel = null;
-      showPast = false;
       return render();
     }
-    if (d.who) { whoFilter = whoFilter === d.who || d.who === 'all' ? null : d.who; return render(); }
-    if (d.past) { showPast = !showPast; return render(); }
 
     if (d.done) {
       if (b.closest('#sheet')) closeSheet();
@@ -5656,30 +5663,21 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (d.gsave) return saveDraft();
     if (d.greset) { gDraft = null; return render(); }
-    if (d.wz) { const f = b.closest('form'); return wzGo(f, Number(f.dataset.step || 0) + (d.wz === 'next' ? 1 : -1)); }
     if (d.solve) {
       return takeItems(d.solve === '*' ? openMisses().map(m => m.id) : [d.solve]);
     }
-    if (d.replies) {
-      const campo = () => document.querySelector(`[data-form="reply"][data-id="${d.replies}"] textarea`), n = Object.keys(state.posts[d.replies]?.comments || {}).length;
-      if (b.classList.contains('more-replies')) { openReplies.add(d.replies); return render(); } // vuole leggere, non scrivere
-      if (openReplies.has(d.replies) && (n > 2 || !n) && !campo()?.value) { openReplies.delete(d.replies); return render(); }
-      openReplies.add(d.replies);
-      render();
-      campo()?.focus(); // subito, dentro al tocco: se no su iPhone la tastiera non sale
-      return;
+    if (d.rispa || d.nonrisp) {
+      const id = d.rispa || d.nonrisp;
+      return rispondiA(id, d.rispa ? d.c : '');
     }
-    if (d.rispa) {
-      if (d.c) { rispA[d.rispa] = d.c; openReplies.add(d.rispa); } else delete rispA[d.rispa];
-      render();
-      document.querySelector(`[data-form="reply"][data-id="${d.rispa}"] textarea`)?.focus(); // subito, dentro al tocco
-      return;
-    }
+    if (d.commenti) return openCommenti(d.commenti);
+    if (d.apchiudi) return chiudiAperto();
+    if (d.vaiatt) { const l = attesa(); if (l.length) vaiMsg(l[attesaK++ % l.length].id); return; }
     if (d.cuore) {
       const c = state.posts[d.cuore]?.comments?.[d.c];
       if (!c || c.author === me()) return;
       const on = !(c.cuori || {})[me()];
-      if (on && !calm()) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+      if (on) { emoBurst(b, '❤️', 9); navigator.vibrate?.(12); }
       return void setPath(`posts/${d.cuore}/comments/${d.c}/cuori/${me()}`, on ? true : null).catch(() => {});
     }
     if (d.delreply) {
@@ -5697,7 +5695,6 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       setPath(`posts/${d.pin}/pinned`, p.pinned ? null : true).then(() => toast(p.pinned ? 'Tolto dai fissati' : 'Fissato in Bacheca e in Home', 'check')).catch(() => {});
       return;
     }
-    if (d.moretext) { openTexts.add(d.moretext); render(); return; }
     if (d.emopick) return apriReazioni(b, d.emopick);
     if (d.rbpiu) return allargaRb(d.rbpiu);
     if (d.whoreact) return apriChi(b, d.whoreact);
@@ -5733,10 +5730,6 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     e.preventDefault();
     if (f.dataset.form !== 'login' && (!ready || lim)) return waitToast(); // senza rete quello che hai scritto resta lì
     if (f.classList.contains('is-dv')) return dvFatto(f); // Invio dalla schermata "Chi divide?"
-    if (f.classList.contains('wz')) {
-      const n = f.querySelectorAll('.wz-step').length, cur = Number(f.dataset.step || 0);
-      if (cur < n - 1) return wzGo(f, cur + 1);
-    }
     if (f.closest('#sheet')) sheetDrafts = {};
     if (f.dataset.form === 'login') {
       const id = f.dataset.id;
@@ -5992,13 +5985,14 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       return openPaySheet(ids);
     }
     if (f.dataset.form === 'reply') {
-      const v = f.reply.value.trim();
-      if (!v || !state.posts[f.dataset.id]) return;
-      const cid = uid(), a = rispA[f.dataset.id], su = a && (state.posts[f.dataset.id].comments || {})[a] ? { a } : {};
-      delete rispA[f.dataset.id];
-      justReplied = cid;
-      f.reply.value = ''; f.reply.blur(); rfApri(f, false);
-      setPath(`posts/${f.dataset.id}/comments/${cid}`, { author: me(), text: v, at: Date.now(), ...su }).catch(() => { if (su.a) rispA[f.dataset.id] = su.a; keptDrafts[`reply|${f.dataset.id}|reply`] = v; lastSig = ''; render(); }); // non salvata: il testo torna nella casella
+      const v = f.reply.value.trim(), p = state.posts[f.dataset.id], id = uid(), a = rispA[f.dataset.id];
+      if (!v) return;
+      if (!p) return toast('Quel post non c\'è più', 'alert', 'err');
+      delete rispA[p.id || f.dataset.id];
+      const nelFoglio = apEl.contains(f);
+      f.reply.value = ''; f.reply.blur(); cfAlta(f.reply); f.querySelector('.cmf-q').innerHTML = ''; ultimaMia = id;
+      setPath(`posts/${f.dataset.id}/comments/${id}`, { author: me(), text: v, at: Date.now(), ...(a && (p.comments || {})[a] ? { a } : {}) })
+        .catch(() => { if (nelFoglio && f.isConnected) { if (!f.reply.value) { f.reply.value = v; cfAlta(f.reply); if (a) rispondiA(f.dataset.id, a); } return; } keptDrafts[`reply|${f.dataset.id}|reply`] = v; lastSig = ''; render(); }); // non salvato: il testo torna nella casella
       return;
     }
     if (f.dataset.form === 'photo') {
@@ -6006,7 +6000,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const v = f.text.value.trim(), data = pendingPhoto;
       f.querySelector('[type="submit"]').disabled = true;
       savePhoto(data, 'casa').then(fid => setPath(`posts/${uid()}`, { type: 'post', ...(v ? { text: v } : {}), foto: fid, author: me(), at: Date.now() }))
-        .then(() => { pendingPhoto = null; photoText = ''; const dt = $('#dock textarea'); if (dt && screen === 'bacheca') { dt.value = ''; dt.style.height = ''; $('#dock').classList.remove('has-text'); } closeSheet(); if (screen !== 'bacheca') go('bacheca'); toast('Foto pubblicata in Bacheca', 'camera'); })
+        .then(() => { pendingPhoto = null; photoText = ''; closeSheet(); if (screen !== 'bacheca') go('bacheca'); toast('Foto pubblicata in Bacheca', 'camera'); })
         .catch(() => { f.querySelector('[type="submit"]').disabled = false; toast('Foto non pubblicata, riprova', 'alert', 'err'); });
       return;
     }
@@ -6025,7 +6019,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       f.text.style.height = '';
       f.classList.remove('has-text');
       const sb = f.querySelector('[data-smart]'); if (sb) { sb.innerHTML = ''; sb.classList.remove('on'); }
-      setPath(`posts/${uid()}`, { type: 'post', text: v, author: me(), at: Date.now() }).then(() => toast('Pubblicato in Bacheca', 'send')).catch(() => openPostSheet(v));
+      ultimaMia = uid();
+      setPath(`posts/${ultimaMia}`, { type: 'post', text: v, author: me(), at: Date.now() }).then(() => toast('Pubblicato in Bacheca', 'send')).catch(() => openPostSheet(v));
       if (f.closest('#sheet')) { closeSheet(); if (screen !== 'bacheca') go('bacheca'); }
     }
   });
@@ -6055,15 +6050,15 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   // Android, app installata: il tasto Indietro del telefono chiude il foglio o torna alla pagina prima, invece di uscire dall'app
   if (isAndroid && isInstalled()) {
     const foto = () => document.querySelector('.lightbox'), foglioSu = () => $('#sheet').classList.contains('open') && $('#sheet').dataset.locked !== '1';
-    const segna = () => { if ((foto() || foglioSu() || (state.config && screen !== 'oggi')) && !(history.state || {}).demk) history.pushState({ demk: 1 }, ''); };
+    const segna = () => { if ((foto() || foglioSu() || aperto || (state.config && screen !== 'oggi')) && !(history.state || {}).demk) history.pushState({ demk: 1 }, ''); };
     document.addEventListener('click', () => setTimeout(segna, 60));
     window.addEventListener('popstate', () => {
       if ((history.state || {}).demk) return;
-      if (foto()) foto().remove(); else if (foglioSu() && $('#sheet').classList.contains('su-dv')) dvPasso($('#sheet form'), false); else if (foglioSu()) closeSheet(); else if (document.body.classList.contains('has-back')) indietro(); else if (screen !== 'oggi') go('oggi');
+      if (foto()) foto().remove(); else if (foglioSu() && $('#sheet').classList.contains('su-dv')) dvPasso($('#sheet form'), false); else if (foglioSu()) closeSheet(); else if (aperto) chiudiAperto(); else if (document.body.classList.contains('has-back')) indietro(); else if (screen !== 'oggi') go('oggi');
       segna();
     });
   }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const lb = document.querySelector('.lightbox'); if (lb) return lb.remove(); document.querySelector('.burst')?.click(); closeSheet(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const lb = document.querySelector('.lightbox'); if (lb) return lb.remove(); document.querySelector('.burst')?.click(); if (aperto && $('#sheet').hidden) return chiudiAperto(); closeSheet(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
   // ogni minuto: lavatrice, supermercato e orari "da X min" restano aggiornati (la pagina cambia solo se serve)
   setInterval(() => { if (!document.hidden && me() && $('#gate')?.hidden !== false) render(); }, 60000);
@@ -6142,7 +6137,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
   });
   // Invio porta al campo dopo; all'ultimo salva
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.isComposing || !e.target.matches?.('#sheet input.input') || e.target.closest('.wz')) return;
+    if (e.key !== 'Enter' || e.isComposing || !e.target.matches?.('#sheet input.input')) return;
     const n = dopo(e.target);
     if (n) { e.preventDefault(); n.focus(); }
   });
