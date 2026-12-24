@@ -362,6 +362,9 @@
   function listenChats() {
     dmRefs.forEach(r => r.off()); dmRefs = []; dmState = {}; dmSeen = {};
     if (!db || !me()) return;
+    const mio = pairOf(me(), me()), rm = db.ref('dm/' + mio);
+    rm.on('value', sn => { dmState[mio] = sn.val() || {}; updateFab(); }, () => {});
+    dmRefs.push(rm);
     IDS.filter(p => p !== me()).forEach(p => {
       const pair = pairOf(me(), p);
       const r = db.ref('dm/' + pair).limitToLast(300);
@@ -372,6 +375,8 @@
       dmRefs.push(r, s2);
     });
   }
+  // la lista della spesa personale è una chat con me stesso (dm/{io}_{io}): le regole del database la aprono solo a me
+  const miaDove = () => `dm/${pairOf(me(), me())}`, mia = () => chatOf(pairOf(me(), me()));
   const chatOf = pair => Object.entries((db ? dmState[pair] : (state.dm || {})[pair]) || {}).map(([id, m]) => ({ id, ...m })).filter(m => m && m.at).sort((a, b) => a.at - b.at);
   const LS_DMREAD = 'casaDemk.dmread';
   const dmRead = () => { try { return JSON.parse(localStorage.getItem(LS_DMREAD) || '{}'); } catch (e) { return {}; } };
@@ -814,7 +819,18 @@
     ['Candeggina', 'candeggina'], ['Sale', 'sale'], ['Caffè', 'caffe'],
     ['Spugne', 'spugna'], ['Detersivo lavatrice', 'bucato'], ['Pasta', 'pasta']
   ];
-  const iconFor = name => (ITEMS.find(([n]) => n.toLowerCase() === String(name).toLowerCase()) || [0, 'pacco'])[1];
+  const iconFor = name => (ITEMS.find(([n]) => n.toLowerCase() === String(name).toLowerCase()) || COSE.find(([re]) => re.test(String(name).toLowerCase())) || [0, 'busta'])[1];
+  // cosa c'è scritto → il disegno giusto
+  const COSE = [[/shampoo|balsamo|bagnos|docciaschiuma|bagnoschiuma|crema|struccant/, 'shampoo'], [/spazzolin|dentifr|collutt|filo interd/, 'spazzolino'], [/lamett|rasoi|barba/, 'rasoio'], [/deodor|lacca|profum|spray|insettic/, 'spray'], [/sapon/, 'sapone'], [/detersiv|ammorbid|smacchia|sgrassa/, 'piatti'], [/pastigli.*lav|lavastov/, 'piatti'], [/spugn|panni\b/, 'spugna'], [/carta igien/, 'carta'], [/scottex|tovagliol|fazzolett/, 'scottex'], [/sacch|spazzatur/, 'sacchi'],
+    [/gatt|\bcane\b|crocchett|lettiera/, 'zampa'], [/medicin|tachipir|aspirin|moment|cerott|vitamin|farmac/, 'medicina'], [/calz[ie]/, 'calzino'], [/\bpil[ae]\b|batteri/, 'pila'], [/lampad/, 'lampadina'], [/regal/, 'regalo'],
+    [/cereal|biscott|ciocc|merend|nutell|brioche|cornett|cookie|snack|barrett/, 'biscotto'], [/patatin|chips|popcorn|nachos/, 'patatine'], [/gelat|ghiacciol/, 'gelato'], [/pizz/, 'pizza'], [/caff|(^|\s)th?[eè](\s|$)|tisan|ginseng/, 'caffe'], [/birr/, 'birra'], [/\bvin[oi]\b|spritz|prosecc|aperol|\bgin\b|vodka|\brum\b|amaro/, 'vino'], [/\blatte\b|yogurt|panna/, 'latte'], [/acqua|succ[ho]|\bcola\b|coca|fanta|bibit|estath|energy|monster/, 'acqua'],
+    [/\bpan[ei]\b|panin|piadin|toast|cracker|grissin|focacci|farin/, 'pane'], [/past[ae]\b|spaghett|penne|\bris[oi]\b|gnocch|lasagn|cous/, 'pasta'], [/\buov/, 'uovo'], [/formagg|mozzarell|parmig|grana|\bburro\b|ricott|stracchin|philadelph/, 'formaggio'], [/tonn|pesc[ei]\b|salmon|gamber|sushi/, 'pesce'], [/\bcarn|\bpoll|hamburg|salsicc|bistecc|prosciutt|salam|bresaol|wurstel|macinat|pancett|tacchin/, 'coscia'],
+    [/carot|insalat|verdur|zucchin|pomodor|patat[ae]\b|cipoll|\bagli|melanzan|peperon|broccol|spinac|legum|fagiol|ceci/, 'carota'], [/\bmel[ae]\b|frutt|banan|aranc|limon|\bper[ae]\b|fragol|\buva\b|kiwi|mandarin|avocado|ananas/, 'mela'], [/\bsale\b|zuccher|spezi|\bpepe\b/, 'sale'], [/\boli[oi]\b|aceto/, 'olio']];
+  // ogni famiglia ha il suo colore, uguale nella lista di tutti e nella mia
+  const COL_COSE = { '#c01f6c': ['shampoo', 'spray', 'rasoio', 'sapone', 'regalo'], '#0b71aa': ['spazzolino', 'latte', 'acqua', 'pesce', 'bucato', 'piatti', 'candeggina', 'spugna'], '#cf3a1a': ['mela', 'pizza', 'coscia', 'medicina'], '#a85a00': ['biscotto', 'pane', 'caffe', 'uovo', 'pasta', 'birra', 'patatine', 'formaggio', 'olio', 'lampadina'], '#2b8000': ['carota', 'pila', 'sacchi'], '#8a4be0': ['vino', 'gelato', 'calzino', 'carta', 'scottex'] };
+  const colCosa = name => { const ic = iconFor(name); return (Object.entries(COL_COSE).find(([, l]) => l.includes(ic)) || ['#46506b'])[0]; };
+  // un'inclinazione sempre uguale per la stessa cosa: disordine sì, ma che non balla a ogni aggiornamento
+  const caso = id => { let h = [...String(id)].reduce((a, x) => Math.imul(a ^ x.charCodeAt(0), 16777619), 2166136261); h = Math.imul(h ^ h >>> 15, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); return (h ^ h >>> 16) >>> 0; };
 
   const nascosti = () => ((state.config && state.config.bacheca) || {}).via || {}; // quelli che il gestore ha nascosto a tutti
   const posts = () => Object.entries(state.posts || {}).filter(([id]) => !nascosti()[id]).map(([id, p]) => ({ id, ...p })).sort((a, b) => b.at - a.at);
@@ -2357,7 +2373,7 @@
     const plus = Object.keys(m.plus || {}).length;
     const txt = `<span class="miss-body"><b>${esc(m.item)}${plus ? `<span class="plus1">+${plus}</span>` : ''}</b><small>${nick(m.author)} · ${ago(m.at)}</small></span>`;
     // in lista: si tocca la riga e la cosa è presa
-    return `<div class="miss">
+    return `<div class="miss" data-riga="${m.id}" style="--c:${colCosa(m.item)};--gi:${caso(m.id) % 13 - 6}deg">
       <button class="miss-tap" data-solve="${m.id}" type="button" aria-label="Segna preso: ${esc(m.item)}"><span class="miss-box" aria-hidden="true">${icon('check')}</span><span class="miss-ic">${icon(iconFor(m.item))}</span>${txt}</button>
       ${m.author === me() ? `<button class="del" data-delmiss="${m.id}" type="button" aria-label="Togli ${esc(m.item)}">${icon('trash')}</button>` : ''}
     </div>`;
@@ -2429,7 +2445,7 @@
     return `<section class="blk"><div class="blk-h"><h2>Comprato da poco</h2>${lim ? '' : `<button class="bl-add" data-spadd="preso" type="button">${icon('plus')}Ho comprato</button>`}</div><div class="conti rec">
       ${l.length ? '' : '<p class="blk-no">Qui vedi cosa avete preso nell\'ultimo mese</p>'}${(recAll ? l : l.slice(0, 5)).map((b, n) => {
         const i = b.items.join(', '), p = b.post, mia = p && (p.solvedBy === me() || p.markedBy === me());
-        return `<div class="rec-r" style="--k:${[-1, 1.3, -.6, 1, -1.4][n % 5]}"><span class="rec-a">${av(b.who)}${iconFor(b.items[0]) === 'pacco' ? '' : `<i>${icon(iconFor(b.items[0]))}</i>`}</span><span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small>${b === caro ? '<em class="rec-s">La più cara</em>' : giorniFa(b.at) === 'oggi' ? '<em class="rec-s is-oggi">Appena presa</em>' : ''}</span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${b.x ? `<span class="rec-p">${euro(b.x.amount)}</span>` : mia ? '' : '<small class="rec-n">Senza prezzo</small>'}</div>`;
+        return `<div class="rec-r" style="--k:${[-1, 1.3, -.6, 1, -1.4][n % 5]}"><span class="rec-a">${av(b.who)}${iconFor(b.items[0]) === 'busta' ? '' : `<i>${icon(iconFor(b.items[0]))}</i>`}</span><span class="now-t"><b>${esc(i)}</b><small>${b.who === me() ? 'Tu' : esc(nick(b.who))}, ${giorniFa(b.at)}</small>${b === caro ? '<em class="rec-s">La più cara</em>' : giorniFa(b.at) === 'oggi' ? '<em class="rec-s is-oggi">Appena presa</em>' : ''}</span>${mia ? `<button class="rec-x" data-unsolve="${p.id}" type="button" aria-label="${esc(i)}: rimetti in lista">Rimetti</button>` : ''}${b.x ? `<span class="rec-p">${euro(b.x.amount)}</span>` : mia ? '' : '<small class="rec-n">Senza prezzo</small>'}</div>`;
       }).join('')}
       ${l.length > 5 ? `<button class="btn-text st-all" data-recall="1" type="button" aria-expanded="${recAll}">${recAll ? 'Mostra meno' : `Vedi tutte (${l.length})`}</button>` : ''}</div></section>`;
   }
@@ -5258,9 +5274,107 @@
   adFab.id = 'fabAd'; adFab.type = 'button'; adFab.hidden = true; adFab.dataset.adapri = '1';
   adFab.setAttribute('aria-label', 'Adesivi'); adFab.innerHTML = icon('adesivo');
   document.body.appendChild(adFab);
+  // la mia lista: capsula a sinistra, del suo colore e col lucchetto, per non confonderla con quella di tutti
+  const miaEl = document.createElement('button');
+  miaEl.id = 'mia'; miaEl.type = 'button'; miaEl.hidden = true; miaEl.dataset.mia = '1';
+  document.body.appendChild(miaEl);
+  let miaSig = '';
+  // ogni riga è storta a modo suo, sempre uguale: lo decide il suo codice
+  const MIA_EV = ['#ffe45c', '#c9f58a', '#ffc4de', '#bfe0ff'];
+  const miaRiga = x => {
+    const h = caso(x.id);
+    return `<button class="miss-tap mia-r ${h % 3 ? '' : 'mia-ev'}" data-miaok="${esc(x.id)}" type="button" aria-label="Preso: ${esc(x.text)}" style="--c:${colCosa(x.text)};--e:${MIA_EV[(h >>> 5) % 4]};--g:${((h >>> 7) % 25 - 12) / 10}deg;--gi:${(h >>> 9) % 17 - 8}deg;--x:${3 + (h >>> 13) % 10}px">
+      <span class="miss-box" aria-hidden="true">${icon('check')}</span><span class="miss-ic">${icon(iconFor(x.text))}</span><b><span>${esc(x.text)}</span></b></button>`;
+  };
+  const miaRighe = l => l.length ? l.map(miaRiga).join('') : '<p class="mia-no"><b>Vuota. Sospetto.</b>Scrivi qui sotto quello che serve solo a te.</p>';
+  function updateMia(si) {
+    miaEl.hidden = !si;
+    if (!me()) return;
+    const l = mia(), n = l.length, sig = me() + nick(me()) + l.map(x => x.id + x.text).join('|'), box = $('#miaL');
+    if (sig !== miaSig || !miaEl.innerHTML) {
+      miaSig = sig;
+      miaEl.innerHTML = `<span class="mia-io">${av(me())}<i>${icon('lock')}</i></span><span class="sr-txt"><b>La mia lista</b><small>${n ? `${n} ${n === 1 ? 'cosa' : 'cose'}, solo tu` : 'La vedi solo tu'}</small></span>`;
+    }
+    if (box && box._sig !== sig) {
+      // le righe che restano scivolano al posto nuovo, quelle nuove compaiono
+      const prima = box._sig === undefined ? null : Object.fromEntries([...box.children].map(x => [x.dataset.miaok || '', x.offsetTop]));
+      box._sig = sig; box.innerHTML = miaRighe(l);
+      if (!moto()) return;
+      let k = 0;
+      [...box.children].forEach(x => {
+        const id = x.dataset.miaok || '';
+        if (!prima) return;
+        if (prima[id] === undefined) return miaScritta(x, k++ * 60);
+        const d = prima[id] - x.offsetTop;
+        if (d) x.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 260, easing: MOTO });
+      });
+    }
+  }
+  const miaScritta = (x, dopo) => x.animate([{ translate: '0 -8px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 220, delay: dopo, easing: 'ease-out', fill: 'backwards' });
+  function openMia() {
+    openSheet(`<div class="ps mia-h" data-kind="mia">${av(me())}<div class="ps-t"><h2 id="sheetTitle">La mia lista</h2></div><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
+      <div class="mia-w p-${me()}"><i class="mia-sotto"></i><i class="mia-sotto due"></i>
+        <div class="notepad mia-pad">
+          <span class="mia-ad">${icon('lock')}La vedi solo tu</span>
+          <div id="miaL"></div>
+          <form class="mia-f" data-form="mia"><input name="t" maxlength="120" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Scrivi qui…" aria-label="Aggiungi alla tua lista"><button type="submit" aria-label="Aggiungi">${icon('plus')}</button></form>
+        </div>
+      </div>`);
+    updateMia(!miaEl.hidden);
+    if (moto()) $('#sheet .mia-pad').animate([{ transform: 'rotate(-4deg)' }, {}], { duration: 420, delay: 80, easing: MOTO, fill: 'backwards' });
+  }
+  // "latte, uova" sono due cose
+  function miaMetti(f) {
+    if (!ready || lim) return waitToast();
+    const cose = f.t.value.split(',').map(x => cap(x.trim()).slice(0, 60)).filter(Boolean), at = Date.now();
+    if (!cose.length) return f.t.focus();
+    if (mia().length + cose.length > 100) return toast('Lista piena: togli qualcosa', 'alert');
+    f.t.value = '';
+    Promise.all(cose.map((text, i) => setPath(`${miaDove()}/${uid()}`, { by: me(), at: at + i, text }, true, true))).catch(() => { if (!f.t.value) f.t.value = cose.join(', '); });
+    updateFab(); f.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); f.t.focus({ preventScroll: true }); // col foglio aperto la pagina sotto non si ridisegna: l'elenco si aggiorna da qui
+  }
+  // presa: un tratto di penna la cancella e la riga scivola via
+  function miaPresa(b, id) {
+    if (!ready || lim) return waitToast();
+    const x = mia().find(y => y.id === id);
+    if (!x || b.classList.contains('via')) return;
+    const p = `${miaDove()}/${id}`, ultima = mia().length === 1, m = moto();
+    b.classList.add('via');
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+    tratto(b.querySelector('b span'));
+    if (m) miaVia(b);
+    setTimeout(() => {
+      setPath(p, null, true, true).then(() => {
+        updateFab();
+        toast(`Preso: ${x.text.toLowerCase()}`, 'check', 'ok', () => setPath(p, { by: x.by, at: x.at, text: x.text }, true, true).then(updateFab).catch(() => {}));
+        if (ultima) setTimeout(() => colpo(null, 'Finita!', 'check', 26), 420);
+      }).catch(() => { b.classList.remove('via'); b.querySelector('.mia-sg')?.remove(); b.getAnimations().forEach(a => a.cancel()); });
+    }, m ? 420 : 0);
+  }
+  const miaVia = (b, dopo = 0) => b.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(40px)', opacity: 0 }], { duration: 200, delay: 220 + dopo, easing: 'ease-in', fill: 'forwards' });
+  // la penna rossa passa sopra la scritta
+  function tratto(t) {
+    const w = t.offsetWidth + 10, h = t.offsetHeight;
+    t.insertAdjacentHTML('beforeend', `<svg class="mia-sg" viewBox="0 0 ${w} ${h}" style="width:${w}px;height:${h}px" aria-hidden="true"><path pathLength="1" d="M2 ${h * .58}Q${w * .5} ${h * .42} ${w - 2} ${h * .54}"/></svg>`);
+    if (moto()) t.querySelector('.mia-sg path').animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 180, easing: 'ease-out' });
+  }
+  // lo stesso nella lista di tutti, poi le righe sotto salgono al loro posto
+  function presaDiTutti(b, ids) {
+    const righe = [...document.querySelectorAll('.notepad [data-riga]')].filter(x => ids.includes(x.dataset.riga)).map(x => x.querySelector('.miss-tap')), da = b.querySelector('.miss-box') || b;
+    if (!ready || lim || !moto() || !righe.length) return takeItems(ids, da);
+    if (righe.some(x => x.classList.contains('via'))) return;
+    righe.forEach((x, i) => { x.classList.add('via'); tratto(x.querySelector('.miss-body b')); miaVia(x, Math.min(i, 5) * 40); });
+    b.style.pointerEvents = 'none';
+    setTimeout(() => {
+      const era = Object.fromEntries([...document.querySelectorAll('.notepad [data-riga]')].map(x => [x.dataset.riga, x.getBoundingClientRect().top]));
+      takeItems(ids, da);
+      requestAnimationFrame(() => document.querySelectorAll('.notepad [data-riga]').forEach(x => { const d = era[x.dataset.riga] - x.getBoundingClientRect().top; if (d > 1) x.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], { duration: 260, easing: MOTO }); }));
+    }, 420 + Math.min(righe.length - 1, 5) * 40);
+  }
   let fabKind = '';
   function updateFab() {
     const k = !me() || !ready || lim ? '' : screen === 'spesa' ? (spTab === 'conti' ? 'paga' : 'lista') : screen === 'bacheca' ? 'scrivi' : '';
+    updateMia(k === 'lista');
     fabEl.hidden = !k; adFab.hidden = k !== 'scrivi' || !adPosso();
     document.body.classList.toggle('has-fab', !!k);
     if (!k) { fabKind = ''; return; }
@@ -6062,7 +6176,7 @@
   const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
     pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], installa: ['scarica', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
     premio: ['corona', 'rosa'], riquadro: ['stella', 'blu'], adesivo: ['adesivo', 'rosa'], pensiero: ['chat', 'blu'],
-    sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
+    mia: ['lock', 'mia'], sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
   const PLUS = { manca: 'carta', super: 'cart', lav: 'bolle', evento: 'festa', voto: 'grafico', insieme: 'spugna', post: 'chat', ospiti: 'utenti', fuori: 'valigia', cambio: 'swap', guasto: 'attrezzi', avviso: 'alert', paga: 'euro', bolletta: 'doc', esci: 'logout', chiave: 'lock', uscita: 'porta', ruota: 'ruota' };
@@ -6620,6 +6734,8 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     }
     if (d.annuncia) return annuncia(b);
     if (d.ruopiu) { const f = $('#ruo .ruo-a'); f.hidden = !f.hidden; if (!f.hidden) f.n.focus({ preventScroll: false }); return; }
+    if (d.mia) return openMia();
+    if (d.miaok) return miaPresa(b, d.miaok);
     if (d.nwpiu) return nwAvanti();
     if (d.nvgo) { closeSheet(); return go(d.nvgo); }
     if (d.gtab === 'info') return go('info');
@@ -7072,6 +7188,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.gsave) return saveDraft();
     if (d.greset) { gDraft = null; return render(); }
     if (d.solve) {
+      if (b.closest('.notepad')) return presaDiTutti(b, d.solve === '*' ? openMisses().map(m => m.id) : [d.solve]);
       return takeItems(d.solve === '*' ? openMisses().map(m => m.id) : [d.solve], b.querySelector('.miss-box') || b);
     }
     if (d.rispa || d.nonrisp) {
@@ -7171,6 +7288,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     const f = e.target;
     e.preventDefault();
     if (f.dataset.form === 'ruoq') return f.q.blur();
+    if (f.dataset.form === 'mia') return miaMetti(f);
     if (f.dataset.form === 'ruoa') { // un amico nuovo entra subito in gioco, e resta tra i nomi per la prossima volta
       const n = cap(f.n.value.trim().slice(0, 14));
       if (!n || ruo.gira) return;

@@ -2261,7 +2261,7 @@ body.lim .tsel button, body.lim .tw-manage { opacity: .4; filter: grayscale(1); 
 #fab b { font-weight: 600; }
 .fab-ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #fff; color: var(--fb, #8a4be0); }
 .fab-ic .ic { width: 24px; height: 24px; stroke-width: 3; }
-body.gate-open :is(#fab, #fabAd), body.typing :is(#fab, #fabAd) { display: none; }
+body.gate-open :is(#fab, #fabAd, #mia), body.typing :is(#fab, #fabAd, #mia) { display: none; }
 body.has-fab .screen { padding-bottom: 76px; }
 
 /* ================= Spesa ================= */
@@ -3850,11 +3850,11 @@ body.unboxing .nav { animation: navFade .3s .1s ease both; }
 .pg-b .st-all { margin: 0; }
 
 /* tasti fluttuanti: una forma sola, un posto solo. Compaiono con una dissolvenza e basta */
-#fab, #sirio { bottom: calc(max(10px, env(safe-area-inset-bottom) - 8px) + 86px); min-height: 56px; border-radius: 28px; animation: fabQui .22s ease-out; transition: transform .12s, box-shadow .12s; }
+#fab, #sirio, #mia { bottom: calc(max(10px, env(safe-area-inset-bottom) - 8px) + 86px); min-height: 56px; border-radius: 28px; animation: fabQui .22s ease-out; transition: transform .12s, box-shadow .12s; }
 #sirio.soon::before, #sirio.soon::after { border-radius: 28px; }
 @keyframes fabQui { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  #fab, #sirio { animation: none; }
+  #fab, #sirio, #mia { animation: none; }
 }
 
 /* il cartellino del prezzo, come sullo scaffale: nei Conti invece le cifre sono verdi o rosse */
@@ -4335,7 +4335,7 @@ body.ad-porta .ad-box { translate: 0 115%; }
 .ad-3 { background: #b4ec51; color: #1f3300; }
 .ad-4 { background: #e8441f; color: #fff; }
 .ad-mano { z-index: 72; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-body:is(.ad-su, .ad-porta) :is(.nav, #fab, #fabAd) { visibility: hidden; }
+body:is(.ad-su, .ad-porta) :is(.nav, #fab, #fabAd, #mia) { visibility: hidden; }
 body.ad-su .screen { padding-bottom: 330px; }
 .muro > * { transition: opacity .25s; }
 .ad-box { position: fixed; z-index: 67; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; background: var(--card); box-shadow: 0 -8px 30px rgba(10, 16, 34, .3); color: var(--text); }
@@ -4448,7 +4448,7 @@ body.ad-su .screen { padding-bottom: 330px; }
 #aperto[hidden] { display: none; }
 .ap-bg { position: absolute; inset: 0; background: rgba(4, 8, 16, .62); }
 :root[data-theme="day"] .ap-bg { background: rgba(20, 26, 38, .42); }
-body.ap-su :is(#fab, #fabAd) { visibility: hidden; }
+body.ap-su :is(#fab, #fabAd, #mia) { visibility: hidden; }
 .sp.is-su { visibility: hidden; }
 #aperto .sp-card { position: absolute; top: var(--ap-t); right: var(--ap-x); bottom: var(--ap-b); left: var(--ap-x); display: flex; flex-direction: column; width: auto; padding: 16px 0 0; box-shadow: none; }
 #aperto .sp-h { flex: none; padding: 0 16px 12px; }
@@ -4800,7 +4800,7 @@ body:has(.screen.prof) #meChip { visibility: hidden; }
 /* ================= BARRA E TASTI FLUTTUANTI: una misura sola (--nb), così stanno sempre alla stessa distanza su ogni telefono ================= */
 :root { --nb: calc(max(env(safe-area-inset-bottom) - 12px, 8px) + 4px); }
 .nav { bottom: var(--nb); }
-#fab, #sirio { bottom: calc(var(--nb) + 88px); }
+#fab, #sirio, #mia { bottom: calc(var(--nb) + 88px); }
 body { padding-bottom: calc(var(--nb) + 92px); }
 .g-save.on { bottom: calc(var(--nb) + 84px); }
 /* quello che passa sotto la barra sfuma, non resta mezzo tagliato */
@@ -5076,8 +5076,8 @@ body.top-swap .top, body.top-swap .top::after, body.top-swap .top .logo, body.to
 @media (max-width: 345px) { .ad-cc button { min-width: 36px; } .ad-ee button { padding: 0 6px; font-size: 14px; } .ad-az button { padding: 0 8px; } }
 
 /* risposte ai tasti */
-:where(button:not(.nav-item, #plusBtn, #sirio, :disabled)) { transition: scale .22s cubic-bezier(.3, 1.7, .5, 1); }
-:where(button:not(.nav-item, #plusBtn, #sirio, .ad, :disabled)):active { scale: .965; transition-duration: .06s; }
+:where(button:not(.nav-item, #plusBtn, #sirio, #mia, :disabled)) { transition: scale .22s cubic-bezier(.3, 1.7, .5, 1); }
+:where(button:not(.nav-item, #plusBtn, #sirio, #mia, .ad, :disabled)):active { scale: .965; transition-duration: .06s; }
 .cori { position: fixed; z-index: 9997; pointer-events: none; }
 .tim { position: fixed; z-index: 9999; display: flex; align-items: center; gap: 9px; padding: 11px 18px 12px 14px; border: 4px solid #fff; border-radius: 18px; background: #2b8000; color: #fff; font: 600 23px/1 var(--fd); white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); pointer-events: none; }
 .tim b { font-weight: inherit; }
@@ -5089,3 +5089,41 @@ body.top-swap .top, body.top-swap .top::after, body.top-swap .top .logo, body.to
 .tim-g .ic { width: 34px; height: 34px; }
 .nelc { position: fixed; z-index: 9999; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; background: #8a4be0; color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); pointer-events: none; }
 .nelc .ic { width: 30px; height: 30px; }
+
+/* la mia lista: capsula come quella del Sirio, ma fucsia come l'adesivo «La vedi solo tu», e a sinistra */
+#mia { --s: #c01f6c; --sd: #8d1450; position: fixed; left: 14px; z-index: 40; display: flex; align-items: center; gap: 9px; padding: 6px 16px 6px 7px; border: 0; background: var(--s); color: #fff; box-shadow: 0 5px 0 var(--sd); text-align: left; }
+#mia[hidden] { display: none; }
+#mia:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--sd); }
+#mia .sr-txt b { font-size: 17px; }
+@media (max-width: 350px) { #mia { left: 10px; gap: 7px; padding-right: 12px; } #mia .mia-io .av { width: 36px; height: 36px; } #mia .sr-txt b { font-size: 15px; } #mia .sr-txt small { font-size: 12px; } #fab.fab-lista { right: 10px; padding-right: 14px; gap: 7px; font-size: 16px; } }
+#mia .mia-io { position: relative; flex: none; }
+#mia .mia-io .av { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; font-size: 19px; rotate: -7deg; }
+#mia .mia-io i { position: absolute; right: -6px; bottom: -5px; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: #ffd21f; color: #2f2400; }
+#mia .mia-io .ic { width: 13px; height: 13px; stroke-width: 3; }
+/* il blocchetto: come quello della spesa di tutti, ma storto, coi fogli del mio colore e gli evidenziatori */
+#sheet[data-kind="mia"] { overflow-x: hidden; }
+.mia-h .av { flex: none; width: 44px; height: 44px; border-radius: 15px; font-size: 21px; rotate: -7deg; }
+.mia-w { position: relative; margin: 26px 4px 12px; }
+.mia-sotto { position: absolute; inset: 0 2px -6px; border-radius: 8px 8px 20px 20px; background: var(--p); transform: rotate(2.6deg); }
+.mia-sotto.due { background: #ffd21f; transform: rotate(-2.8deg); }
+.mia-pad.notepad.notepad { margin: 0; padding: 34px 14px 8px 42px; transform: rotate(-.7deg); box-shadow: 0 5px 0 rgba(0, 0, 0, .16); }
+.mia-ad { position: absolute; z-index: 2; right: -6px; top: -17px; display: flex; align-items: center; gap: 7px; padding: 8px 13px 9px; border: 3px solid #fff; border-radius: 13px; background: #c01f6c; color: #fff; font: 600 16px/1 var(--fd); transform: rotate(4deg); box-shadow: 0 3px 8px rgba(0, 0, 0, .3); }
+.mia-ad .ic { width: 16px; height: 16px; stroke-width: 3; }
+.mia-r { width: calc(100% + 56px); min-height: 60px; margin: 0 -14px 0 -42px; padding: 6px 14px 6px 42px; border-bottom: 1px solid rgba(90, 130, 210, .35); }
+.miss-tap.miss-tap .miss-ic { width: 40px; height: 40px; margin-left: var(--x, 0); border-radius: 13px; background: var(--c, #46506b); color: #fff; rotate: var(--gi, 0deg); }
+.miss-tap.miss-tap .miss-ic .ic { width: 25px; height: 25px; }
+.mia-r b { min-width: 0; font: 600 19px/1.25 var(--fd); color: #1e2430; overflow-wrap: anywhere; rotate: var(--g); transform-origin: 0 50%; }
+.mia-r b span { position: relative; display: inline-block; }
+.mia-r.mia-ev b span { padding: 1px 8px 2px; margin-left: -4px; border-radius: 5px 12px 7px 10px; background: var(--e); }
+.miss-tap.via { pointer-events: none; }
+.miss-tap.via .miss-box { background: #2b8000; box-shadow: none; color: #fff; }
+.notepad .miss-body b { position: relative; width: fit-content; }
+.mia-sg { position: absolute; left: -5px; top: 0; overflow: visible; pointer-events: none; }
+.mia-sg path { fill: none; stroke: #e8322b; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.mia-f { display: flex; align-items: center; gap: 8px; min-height: 64px; }
+.mia-f input { flex: 1; min-width: 0; height: 52px; padding: 0; border: 0; outline: 0; background: none; color: #1e2430; caret-color: #d6247a; font: 600 19px var(--fd); }
+.mia-f input::placeholder { color: #6b7385; opacity: 1; }
+.mia-f button { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 15px; background: var(--p); color: var(--on, #fff); box-shadow: 0 4px 0 var(--pd); rotate: 5deg; }
+.mia-f button .ic { width: 22px; height: 22px; stroke-width: 3; }
+.mia-no { margin: 0; padding: 10px 0 14px; border-bottom: 1px solid rgba(90, 130, 210, .35); color: #4d5568; font: 700 16px/1.4 var(--f); }
+.mia-no b { display: block; margin-bottom: 3px; color: #1e2430; font: 600 21px/1.2 var(--fd); }
