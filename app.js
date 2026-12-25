@@ -391,11 +391,11 @@
   const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const photoCache = {};
   const photoOld = at => Date.now() - at > PHOTO_DAYS * DAY;
-  async function shrinkPhoto(file) {
+  async function shrinkPhoto(file, lato = 1280) {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
-      for (const [max, q] of [[1280, 0.72], [1024, 0.6], [800, 0.5]]) {
+      for (const [max, q] of [[1280, 0.72], [1024, 0.6], [800, 0.5]].filter(l => l[0] <= lato)) {
         const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
         const c = document.createElement('canvas');
         c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
@@ -423,9 +423,9 @@
     adRiempi();
     document.querySelectorAll('img[data-fid]:not([src])').forEach(img => {
       const id = img.dataset.fid;
-      if (photoCache[id] === 'x') { img.closest('.photo')?.classList.add('gone'); return; }
+      if (photoCache[id] === 'x') { img.closest('.photo, .rq-f')?.classList.add('gone'); return; }
       if (photoCache[id] instanceof Promise) return;
-      const done = v => { photoCache[id] = v || 'x'; document.querySelectorAll(`img[data-fid="${id}"]`).forEach(el => { if (v) { el.src = v; el.closest('.photo')?.classList.add('ok'); } else el.closest('.photo')?.classList.add('gone'); }); };
+      const done = v => { photoCache[id] = v || 'x'; document.querySelectorAll(`img[data-fid="${id}"]`).forEach(el => { if (v) { el.src = v; el.closest('.photo')?.classList.add('ok'); } else el.closest('.photo, .rq-f')?.classList.add('gone'); }); };
       if (!db) return done((state.foto || {})[id]?.data);
       photoCache[id] = db.ref(`foto/${id}/data`).once('value').then(sn => done(sn.val())).catch(() => done(null));
     });
@@ -449,7 +449,8 @@
     photoIn.value = '';
     if (!file) return;
     let data;
-    try { data = await shrinkPhoto(file); } catch (e) { return toast('Questa foto non riesco ad aprirla', 'alert', 'err'); }
+    try { data = await shrinkPhoto(file, photoFor === 'griq' ? 1024 : 1280); } catch (e) { return toast('Questa foto non riesco ad aprirla', 'alert', 'err'); }
+    if (photoFor === 'griq') return riqFoto(uid(), data);
     pendingPhoto = data;
     if (photoFor === 'guasto') { if (mk && mk.t === 'guasto') { mk.foto = data; mkPaint('foto'); } }
     else if (photoFor === 'casa') openPhotoSheet();
@@ -513,7 +514,7 @@
     const on = isField(document.activeElement) && tastieraAperta();
     if (on === document.body.classList.contains('typing')) return;
     document.body.classList.toggle('typing', on);
-    placeDock(); if (aperto) mettiAperto();
+    placeDock(); mettiFoglio(); if (aperto) mettiAperto();
   }
   const riguarda = ms => { clearTimeout(tastT); tastT = setTimeout(guardaTastiera, ms); };
   tastieraAperta();
@@ -1296,17 +1297,18 @@
         ${btn && !fuori ? `<button class="tm-done" data-done="${undone[0].id}" type="button" tabindex="-1">${icon('check')}<span>Fatto</span></button>` : ''}
       </div>
 
+      ${riqHome('cima')}
       ${awayCard || presi || instCard() ? `<div class="alerts al-away">${instCard()}${awayCard}${presi}</div>` : ''}
       ${vuotaHtml()}
       ${sapereHtml()}
-      ${riqHome(true)}
+      ${riqHome('alto')}
       ${alerts.length ? `<h2 class="section-title">Aspettano te <span class="count">${alerts.length}</span></h2><div class="alerts">${(alAll ? alerts : alerts.slice(0, alN)).join('')}${alerts.length > alN ? `<button class="al-more" data-alall type="button" aria-expanded="${alAll}">${alAll ? 'Mostra meno' : `Vedi le altre ${alerts.length - alN}`}</button>` : ''}</div>` : ''}
 
       ${lavatrici().filter(p => p.author === me() && Date.now() >= p.fine).map(lavHomeHtml).join('')}
       ${mio('adesso') ? nowHtml() : ''}
       ${mio('breve') && homeTiles() ? `<h2 class="section-title">La casa in breve</h2>${homeTiles()}` : ''}
 
-      ${riqHome(false)}
+      ${riqHome('fondo')}
 
       ${eventsHtml()}
 
@@ -1316,7 +1318,8 @@
 
   // "Stasera ci sono / No": uno per riga, si azzera ogni giorno
   // ---------- I riquadri della Home: li fa il gestore, li vedono tutti ----------
-  // config/riquadri/{id} = { on, tipo: 'conto' | 'passati' | 'cartello', titolo, sub, to, da, rec, fine, col, ad, dritto, su, at }.
+  // config/riquadri/{id} = { on, tipo: 'conto' | 'passati' | 'cartello', titolo, sub, to, da, rec, fine, col, ad, dritto, su, at, foto, fby, sf, cen, gr }.
+  // su: 'cima' (sopra tutto), true (in alto) o false (in fondo). foto sta in foto/{id}, fby chi l'ha messa, sf se fa da sfondo, cen testo al centro, gr testo grande
   // Il primo conto alla rovescia sta in config/countdown (id 'cd'): se non c'è vale quello di config.js. ad è l'adesivo: 't:parola' oppure 'f:foto'
   const CD_COLS = [['notte', 'Notte'], ['blu', 'Blu'], ['viola', 'Viola'], ['rosa', 'Rosa'], ['rosso', 'Rosso'], ['arancio', 'Arancio'], ['giallo', 'Giallo'], ['verde', 'Verde']];
   const RIQ_TIPI = { conto: ['clock', 'Conto alla rovescia', 'Quanto manca a una festa, un viaggio, un esame'], passati: ['calendario', 'Da quanto tempo', 'Es. giorni senza rompere un bicchiere, col record'], cartello: ['matita', 'Cartello', 'Una scritta per tutti, grande e colorata'] };
@@ -1329,17 +1332,20 @@
   const riqFine = x => x.tipo === 'conto' ? Date.parse(x.to) + DAY : x.tipo === 'cartello' && x.to ? Date.parse(x.to + 'T23:59:59') : Infinity;
   const riqVivo = x => x.on !== false && !(x.tipo === 'conto' && isNaN(Date.parse(x.to))) && Date.now() < riqFine(x);
   const giorniDa = ymd => Math.max(0, Math.round((todayUtc() - ymdToUtc(ymd)) / DAY));
-  const riqHome = su => { const l = riquadri().filter(x => riqVivo(x) && !!x.su === su && (x.tipo === 'cartello' || mio('conto'))); return l.length ? `<div class="rqs">${l.map(x => riqHtml(x)).join('')}</div>` : ''; };
+  const riqDove = x => x.su === 'cima' ? 'cima' : x.su ? 'alto' : 'fondo';
+  const riqHome = dove => { const l = riquadri().filter(x => riqVivo(x) && riqDove(x) === dove && (dove === 'cima' || x.tipo === 'cartello' || mio('conto'))); return l.length ? `<div class="rqs">${l.map(x => riqHtml(x)).join('')}</div>` : ''; };
   function riqAdesivo(ad, dentro) {
     const v = String(ad || '').slice(2), foto = /^f:\w+$/.test(ad || '');
     if (!v || (!foto && !/^t:/.test(ad))) return '';
-    return `<span class="ad ${adTipo(v, foto ? v : '')} ${dentro || ''}">${foto ? adImg(v) : esc(v)}</span>`;
+    return `<span class="ad ${adTipo(v, foto ? v : '')} ${dentro || ''}">${adDentro(v, foto ? v : '')}</span>`;
   }
   function riqHtml(x, prova) {
     const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'notte', ad = riqAdesivo(x.ad), g = x.dritto ? 0 : (seme(x.id + x.titolo) % 2 ? 1 : -1) * 1.1;
     const end = x.tipo === 'conto' ? Date.parse(x.to) : 0, manca = end - Date.now(), d = new Date(end - 1), n = x.tipo === 'passati' ? giorniDa(x.da || ymdOf(new Date())) : 0, rec = Math.max(Number(x.rec) || 0, n);
-    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
-      <div class="cdy-head"><span class="cdy-t"><b>${esc(x.titolo || 'Senza titolo')}</b></span>${x.tipo === 'conto' ? `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>` : ''}</div>
+    const foto = /^\w+$/.test(x.foto || '') ? x.foto : '', src = photoCache[foto], img = foto && `<img data-fid="${foto}" alt="" ${typeof src === 'string' && src !== 'x' ? `src="${src}"` : ''}>`;
+    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${foto ? x.sf ? 'con-sf' : 'con-fo' : ''} ${x.cen ? 'cen' : ''} ${x.gr ? 'gr' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+      ${!foto ? '' : x.sf ? `<div class="rq-f">${img}</div>` : `<button class="rq-f" ${prova ? 'tabindex="-1"' : `data-photo="${foto}"`} type="button" aria-label="Apri la foto">${img}</button>`}
+      <div class="cdy-head"><span class="cdy-t">${x.titolo || prova && !foto ? `<b>${esc(x.titolo || 'Senza titolo')}</b>` : ''}</span>${x.tipo === 'conto' ? `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>` : ''}</div>
       ${x.sub ? `<p class="cdy-sub">${richText(x.sub)}</p>` : ''}
       ${x.tipo === 'conto' ? cdTimerHtml({ countdownTo: x.to, fineTesto: x.fine }) : x.tipo === 'passati' ? `<div class="rq-n"><b>${n}</b><span>${n === 1 ? 'giorno' : 'giorni'}<small>${n >= rec && n > 0 ? 'È il record!' : `Record: ${rec}`}</small></span></div>` : ''}
       ${ad ? `<button class="rq-ad" data-riqad="${esc(x.id)}" type="button" aria-label="Fai festa">${ad}</button>` : ''}
@@ -3330,18 +3336,26 @@
   const adFacce = () => { const l = Object.values(cfgAd().facce || {}).filter(Boolean).map(String); return l.length ? l : AD_FACCE; };
   const adAccesi = () => cfgAd().on !== false, adPosso = () => adAccesi() && !(cfgAd().no || {})[me()];
   const seme = t => [...String(t)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const adDi = p => p.type === 'manca' || !adAccesi() ? [] : Object.entries(p.plus || {}).flatMap(([u, l]) => !PEOPLE[u] || !l || typeof l !== 'object' ? [] : Object.entries(l).filter(([k, a]) => a && typeof a.t === 'string' && a.t && !(cfgAd().viaP || {})[k] && !(a.f && (cfgAd().viaF || {})[a.f])).map(([k, a]) => ({ k, u, t: a.t.slice(0, 16), x: Math.min(.95, Math.max(.05, Number(a.x) || 0)), y: Math.max(14, Number(a.y) || 0), r: Math.max(-40, Math.min(40, Number(a.r) || 0)), at: Number(a.at) || 0, f: typeof a.f === 'string' && /^\w+$/.test(a.f) ? a.f : '', s: a.s > 1 ? 1.6 : 1, c: a.c, m: a.m }))).sort((a, z) => a.at - z.at);
+  const adDi = p => p.type === 'manca' || !adAccesi() ? [] : Object.entries(p.plus || {}).flatMap(([u, l]) => !PEOPLE[u] || !l || typeof l !== 'object' ? [] : Object.entries(l).filter(([k, a]) => a && typeof a.t === 'string' && a.t && !(cfgAd().viaP || {})[k] && !(a.f && (cfgAd().viaF || {})[a.f])).map(([k, a]) => ({ k, u, t: a.t.slice(0, 16), x: Math.min(.95, Math.max(.05, Number(a.x) || 0)), y: Math.max(14, Number(a.y) || 0), r: Math.max(-40, Math.min(40, Number(a.r) || 0)), at: Number(a.at) || 0, f: typeof a.f === 'string' && /^\w+$/.test(a.f) ? a.f : '', s: adMis(a.s), c: a.c, m: a.m, h: a.h }))).sort((a, z) => a.at - z.at);
   // colore ed effetto: quelli scelti per quell'adesivo, se no quelli decisi dal gestore per quella parola
-  const AD_COL = ['Giallo', 'Rosa', 'Nero', 'Verde', 'Rosso', 'Blu', 'Bianco'], AD_EFF = { '': 'Fermo', balla: 'Balla', batte: 'Batte', salta: 'Salta', neon: 'Neon' };
+  const AD_COL = ['Giallo', 'Rosa', 'Nero', 'Verde', 'Rosso', 'Blu', 'Bianco', 'Viola', 'Arancio', 'Azzurro'], AD_EFF = { '': 'Fermo', balla: 'Balla', batte: 'Batte', salta: 'Salta', trema: 'Trema', gira: 'Gira', neon: 'Neon' };
+  // la forma di una parola, e gli adesivi disegnati: hanno come testo 'i:nome dell'icona'
+  const AD_FORME = { etichetta: 'Etichetta', fumetto: 'Fumetto', timbro: 'Timbro', nastro: 'Nastro', scoppio: 'Scoppio' };
+  const AD_FORMA = { bugia: 'etichetta', leggenda: 'scoppio', verissimo: 'timbro', 'no vabbè': 'fumetto', reato: 'timbro', iconico: 'nastro', cringe: 'etichetta', scandalo: 'scoppio', 'ti amo': 'fumetto', 'chi paga?': 'fumetto' };
+  const AD_DIS = { corona: 0, fantasma: 7, fiamma: 4, cuore: 1, pizza: 8, birra: 0, ride: 3, bleah: 3, bagno: 9, scopa: 3, euro: 0, divano: 7, luna: 2, caffe: 4, festa: 1, zampa: 8, casa: 5, busta: 6 };
+  const adIco = t => { const n = /^i:\w+$/.test(t) ? String(t).slice(2) : ''; return n in AD_DIS ? n : ''; };
+  const adNome = t => adIco(t) || t;
+  const adDentro = (t, f) => f ? adImg(f) : adIco(t) ? icon(adIco(t)) : esc(t);
+  const adMis = s => Math.min(2.4, Math.max(.7, Number(s) || 1)); // quanto è grande un adesivo
   const adKey = a => a.f || 's' + seme(String(a.t).toLowerCase()); // le parole possono avere punti e barre, che nel database non si possono usare
-  const adStile = a => ({ ...((cfgAd().stili || {})[adKey(a)] || {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}) });
+  const adStile = a => ({ ...((cfgAd().stili || {})[adKey(a)] || {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}), ...(a.h ? { h: a.h } : {}) });
   const adEff = () => Object.entries(AD_EFF).filter(([k]) => !k || k === 'neon' || cfgAd().mossi !== false);
-  const adBase = t => (AD_PAROLE.includes(t) ? AD_PAROLE.indexOf(t) : seme(t.toLowerCase())) % 5; // il colore di una parola se nessuno l'ha scelto
+  const adBase = t => adIco(t) ? AD_DIS[adIco(t)] : (AD_PAROLE.includes(t) ? AD_PAROLE.indexOf(t) : seme(t.toLowerCase())) % 5; // il colore di una parola se nessuno l'ha scelto
   function adTipo(t, f = '', a = {}) {
-    const o = adStile({ t, f, ...a }), c = AD_COL[o.c] ? Number(o.c) : -1, w = !f && firstEmoji(t) !== t;
-    return `${f ? 'ad-img' : w ? 'ad-w' : 'ad-e'} ${w || c >= 0 ? `ad-${c >= 0 ? c : adBase(t)}` : ''} ${c >= 0 ? 'ad-tinta' : ''} ${o.m && adEff().some(([k]) => k === o.m) ? 'ef-' + o.m : ''}`;
+    const o = adStile({ t, f, ...a }), c = AD_COL[o.c] ? Number(o.c) : -1, i = !f && adIco(t), w = !f && !i && firstEmoji(t) !== t;
+    return `${f ? 'ad-img' : i ? 'ad-i' : w ? 'ad-w fo-' + (AD_FORME[o.h] ? o.h : AD_FORMA[t] || 'etichetta') : 'ad-e'} ${w || i || c >= 0 ? `ad-${c >= 0 ? c : adBase(t)}` : ''} ${c >= 0 ? 'ad-tinta' : ''} ${o.m && adEff().some(([k]) => k === o.m) ? 'ef-' + o.m : ''}`;
   }
-  const adHtml = (p, su = 0) => { const l = adDi(p); return l.length ? `<div class="ads">${l.map(a => `<i class="ad ${adTipo(a.t, a.f, a)} ${a.s > 1 ? 'grande' : ''} ${a.u === me() ? 'mio' : ''}" data-ad="${a.k}" data-u="${a.u}" data-at="${a.at}" role="img" aria-label="Adesivo ${esc(a.t)}, di ${a.u === me() ? 'te' : esc(nick(a.u))}" style="left:${(a.x * 100).toFixed(1)}%;top:min(${Math.max(14, Math.round(a.y - su))}px, calc(100% - 22px));--r:${a.r}deg">${a.f ? adImg(a.f) : esc(a.t)}</i>`).join('')}</div>` : ''; };
+  const adHtml = (p, su = 0) => { const l = adDi(p); return l.length ? `<div class="ads">${l.map(a => `<i class="ad ${adTipo(a.t, a.f, a)} ${a.u === me() ? 'mio' : ''}" data-ad="${a.k}" data-u="${a.u}" data-at="${a.at}" role="img" aria-label="Adesivo ${esc(adNome(a.t))}, di ${a.u === me() ? 'te' : esc(nick(a.u))}" style="left:${(a.x * 100).toFixed(1)}%;top:min(${Math.max(14, Math.round(a.y - su))}px, calc(100% - 22px));--r:${a.r}deg;--g:${a.s}">${adDentro(a.t, a.f)}</i>`).join('')}</div>` : ''; };
   // il commento più amato esce dal riquadro, come una nuvoletta attaccata sotto
   const cuoriDi = c => Object.keys(c.cuori || {}).filter(u => PEOPLE[u]).length;
   const votato = p => { if (cfgBa().top === false) return null; const l = commentiDi(p).filter(([, c]) => cuoriDi(c) > 1).sort((a, z) => cuoriDi(z[1]) - cuoriDi(a[1])); return l[0] || null; };
@@ -3672,6 +3686,7 @@
     if (!gTab) return gestMenu();
     if (gTab === 'home') return gestHome();
     if (gTab === 'ades') return gestAdes();
+    if (gTab === 'nov') return gestNov();
     if (gTab === 'bacheca') return gestBacheca();
     if (gTab === 'faccende') return gestFaccende();
     if (gTab === 'premi') {
@@ -3747,6 +3762,7 @@
       ['faccende', 'red', 'swap', 'Faccende', fac.length ? `${esc(fac[0].c.nome)}, ${facWhen(fac[0])}` : 'Ancora nessuna', fac.length ? facce([fac[0].who]) : ''],
       ['membri', 'purple', 'utenti', 'Coinquilini', `${IDS.length} in casa`, facce(IDS.slice(0, 4))],
       ['premi', 'gold', 'corona', 'Premi', !premiOn() ? 'Spenti' : `${premi().filter(x => !x.off).length} ogni mese`, primo ? facce(primo.chi) : ''],
+      ['nov', 'teal', 'regalo', 'Novità', nvCambiata() ? 'Bozza da pubblicare' : `${nvAttive().schede.length} schede`, ''],
       ['info', 'ink', 'doc', 'Info casa', 'Wifi, numeri, contratto', '']];
     return `<div class="screen gestione">
       ${pageHead('gest', 'Gestione casa', 'Solo per i gestori')}
@@ -3784,7 +3800,7 @@
       <button class="g-add" data-gperson="new" type="button">${icon('plus')}Aggiungi un coinquilino</button>
       <section class="g-card g-cosa">
         <h2 class="g-h g-h-ic">${icon('corona')}Cosa può fare un gestore</h2>
-        <ul>${['Cambia turni, faccende e coinquilini', 'Fissa e nasconde i messaggi di tutti', 'Fa i riquadri in Oggi', 'Decide su adesivi e premi'].map(t => `<li>${icon('check')}${t}</li>`).join('')}</ul>
+        <ul>${['Cambia turni, faccende e coinquilini', 'Fissa e nasconde i messaggi di tutti', 'Fa i riquadri in Oggi', 'Decide su adesivi e premi', 'Riscrive le Novità'].map(t => `<li>${icon('check')}${t}</li>`).join('')}</ul>
         <p class="g-hint g-hint-low">Per farne un altro, toccalo qui sopra e accendi Gestore.</p>
       </section>
     </div>`;
@@ -3863,6 +3879,88 @@
       </section>
     </div>`;
   }
+  // ---------- Gestione: le Novità, riscritte dal gestore ----------
+  function gestNov() {
+    const n = nvBozza(), diversa = nvCambiata();
+    return `<div class="screen gestione">
+      ${pageHead('gest', 'Novità', 'Gestione casa')}
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('regalo')}Le schede</h2>
+        <p class="g-hint">${diversa ? 'È una bozza: gli altri non vedono ancora le modifiche.' : 'Sono quelle che vedono tutti.'}</p>
+        <div class="g-people">
+          <button class="g-person" data-gnvtit="1" type="button"><span class="gr-ic nv-qui" style="--c:#1b2030">${icon('matita')}</span><span class="gp-txt"><b>${esc([n.titolo, n.ver].filter(Boolean).join(' ') || 'Senza titolo')}</b><small>Il titolo in alto</small></span></button>
+          ${n.schede.map((x, i) => `<div class="g-riga"><button class="g-person" data-gnv="${i}" type="button"><span class="gr-ic nv-qui" style="--c:${NV_COL[x.c][0]}">${icon(NV_PEZZI[x.p][0])}</span><span class="gp-txt"><b>${esc(x.t || 'Senza titolo')}</b><small>${NV_PEZZI[x.p][1]}</small></span></button>${i ? `<button class="g-su" data-gnvsu="${i}" type="button" aria-label="Sposta ${esc(x.t)} più su">${icon('right')}</button>` : ''}</div>`).join('')}
+        </div>
+        ${n.schede.length < NV_MAX ? `<button class="g-add" data-gnv="new" type="button">${icon('plus')}Nuova scheda</button>` : ''}
+      </section>
+      <button class="btn btn-block nv-ved" data-gnvvedi="1" type="button">${icon('eye')}Guarda come viene</button>
+      ${diversa ? `<button class="btn btn-block nv-pub" data-gnvpub="1" type="button">${icon('check')}Pubblica</button>
+      <button class="btn btn-block nv-pub is-avv" data-gnvpub="2" type="button">${icon('send')}Pubblica e avvisa tutti</button>` : ''}
+      ${JSON.stringify(n) !== JSON.stringify(nvPartenza()) ? '<button class="btn-text g-reset" data-gnvbase="1" type="button">Rimetti quelle di partenza</button>' : ''}
+    </div>`;
+  }
+  const nvSalva = (n, t) => { const prima = cfg().novitaB ? copyOf(cfg().novitaB) : null; return setPath('config/novitaB', n).then(() => { render(); nvPulisci(prima); toast(t, 'check', 'ok', putBack('config/novitaB', prima)); }).catch(() => {}); };
+  // le foto che non stanno più né nella bozza né in quelle pubblicate si cancellano
+  function nvPulisci(prima) {
+    if (!prima) return;
+    setTimeout(() => { const usa = [cfg().novita, cfg().novitaB].flatMap(n => n ? nvPuliti(n).schede.map(x => x.foto) : []); nvPuliti(prima).schede.filter(x => x.foto && x.fby === me() && !usa.includes(x.foto)).forEach(x => setPath(`foto/${x.foto}`, null, true, true).catch(() => {})); }, 9000);
+  }
+  function openNovSheet(id) {
+    const n = nvBozza(), nuova = id === 'new', x = nuova ? { c: n.schede.length % NV_COL.length, t: '', x: '', v: '', p: 'messaggio', a: NV_PEZZI.messaggio[2][1], b: NV_PEZZI.messaggio[3][1], foto: '', fby: '' } : n.schede[Number(id)];
+    if (!x) return;
+    $('#sheet').dataset.locked = '0';
+    riqF = { id: x.foto, data: '', by: x.fby };
+    openSheet(`${foglio('novita', nuova ? 'Nuova scheda' : 'Cambia la scheda')}
+      <form class="sheet-form" data-form="gnov" data-id="${id}">
+        <div id="nvP" class="nv-prova"></div>
+        <label class="field"><span>Titolo</span><input class="input" name="t" maxlength="40" value="${esc(x.t)}" placeholder="Es. Si può votare il film" autocomplete="off"></label>
+        <label class="field"><span>Testo</span><textarea class="input textarea" name="x" maxlength="160" rows="3" placeholder="Spiegalo come lo diresti a loro">${esc(x.x)}</textarea></label>
+        <p class="g-lbl">Pezzo di interfaccia</p>
+        <div class="nv-pz">${Object.entries(NV_PEZZI).map(([k, [ic, t]]) => `<label><input type="radio" name="p" value="${k}" ${k === x.p ? 'checked' : ''}><span>${icon(ic)}${t}</span></label>`).join('')}</div>
+        <div id="nvAB" class="nv-ab"></div>
+        <div class="rq-fo ${x.foto ? 'ha' : ''}" id="rqF"><button class="rq-fb" data-pickphoto="griq" type="button">${icon('camera')}<span>${x.foto ? 'Cambia foto' : 'Aggiungi una foto'}</span></button><button class="rq-fv" data-griqvia="1" type="button">${icon('trash')}Togli</button></div>
+        <p class="g-lbl">Colore</p>
+        <div class="rq-cols">${NV_COL.map(([h, l], i) => `<label style="--b:${h};--o:#fff"><input type="radio" name="c" value="${i}" aria-label="${l}" ${i === x.c ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>
+        <p class="g-lbl">Toccandola apre</p>
+        <div class="nv-pz nv-vai">${Object.entries(NV_VAI).map(([k, t]) => `<label><input type="radio" name="v" value="${k}" ${k === x.v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva nella bozza</button>
+        ${nuova || n.schede.length < 2 ? '' : `<div class="ad-az"><button data-gnvdel="${id}" type="button">${icon('trash')}Elimina</button></div>`}
+      </form>`);
+    nvCampi(x); nvProva();
+  }
+  // le scritte che servono al pezzo scelto
+  function nvCampi(x) {
+    const f = $('#sheet [data-form="gnov"]'), [, , a, b] = NV_PEZZI[x.p], campo = (n, l, v) => l ? `<label class="field"><span>${l[0]}</span><input class="input" name="${n}" maxlength="40" value="${esc(v)}" autocomplete="off"></label>` : '';
+    const ades = [...new Set([...(x.p === 'adesivi' && x.b ? [x.b] : []), ...Object.keys(AD_DIS).map(t => 't:i:' + t), ...adFatti().map(y => 'f:' + y.f), ...adParole().map(t => 't:' + t), ...adFacce().map(t => 't:' + t)])];
+    $('#nvAB').innerHTML = campo('a', a, x.a) + (x.p === 'adesivi' ? `<p class="g-lbl">Adesivo</p><div class="rq-ads">${ades.map(t => `<label><input type="radio" name="b" value="${esc(t)}" ${t === x.b ? 'checked' : ''}><span>${riqAdesivo(t)}</span></label>`).join('')}</div>` : campo('b', b, x.b));
+    f.dataset.p = x.p; $('#rqF').hidden = x.p !== 'foto'; adRiempi();
+  }
+  const nvDaForm = f => ({ c: Number(f.c.value) || 0, t: f.t.value.trim(), x: f.x.value.trim(), v: f.v.value, p: f.p.value, a: f.a ? f.a.value.trim() : '', b: f.b ? f.b.value.trim() : '', ...(f.p.value === 'foto' && riqF.id ? { foto: riqF.id, fby: riqF.by } : { foto: '', fby: '' }) });
+  function nvProva() {
+    const f = $('#sheet [data-form="gnov"]');
+    if (!f) return;
+    const x = nvDaForm(f);
+    $('#nvP').innerHTML = nvScheda({ ...x, t: x.t || 'Il titolo', x: x.x || 'Qui va il testo.' }, 'div'); fillPhotos();
+  }
+  document.addEventListener('input', e => {
+    const f = e.target.closest?.('[data-form="gnov"]');
+    if (!f) return;
+    if (f.p.value !== f.dataset.p) { const P = NV_PEZZI[f.p.value]; nvCampi({ p: f.p.value, a: P[2] ? P[2][1] : '', b: P[3] ? P[3][1] : '' }); nvProva(); if (moto()) nwScena($('#nvP'), 0); return; }
+    nvProva();
+  });
+  function nvPubblica(avvisa) {
+    const n = nvBozza();
+    if (!n.schede.length) return toast('Serve almeno una scheda', 'info', 'info');
+    conferma({ ic: 'regalo', t: 'Pubblicare le Novità?', s: avvisa ? 'Si aprono a tutti appena entrano. In più arrivano un avviso in Oggi e una notifica.' : 'Si aprono a tutti appena entrano nell\'app.', si: 'Pubblica' }).then(ok => {
+      if (!ok) return;
+      const pub = Date.now(), prima = cfg().novita ? copyOf(cfg().novita) : null;
+      setPath('config/novita', { ...n, pub, base: NEWS_VER }).then(() => {
+        localStorage.setItem(LS_NOVCASA, String(pub)); render(); nvPulisci(prima);
+        if (avvisa) setPath(`posts/v${pub}`, { type: 'post', avviso: true, pinned: true, text: 'Ci sono novità in casa DEMK!', author: me(), at: pub }).catch(() => {});
+        colpo(null, 'Pubblicate!', 'regalo', 30);
+      }).catch(() => {});
+    });
+  }
   function gestAdes() {
     const fatti = adFatti(true), via = cfgAd().viaF || {}, on = adAccesi();
     const lista = (k, l, t, ph, n) => `<section class="g-card"><h2 class="g-h g-h-ic">${icon(k === 'parole' ? 'matita' : 'faccina')}${t}</h2>
@@ -3875,7 +3973,7 @@
         <h2 class="g-h g-h-ic">${icon('adesivo')}Regole</h2>
         ${gTog('data-gad="on"', on, 'Adesivi', on ? 'Accesi in Bacheca' : 'Spenti: non si vedono neanche quelli già attaccati')}
         ${on ? `${gTog('data-gad="foto"', cfgAd().foto !== false, 'Farli con le foto', 'Il tasto Crea')}
-        ${gTog('data-gad="mossi"', cfgAd().mossi !== false, 'Effetti che si muovono', 'Balla, Batte e Salta')}
+        ${gTog('data-gad="mossi"', cfgAd().mossi !== false, 'Effetti che si muovono', 'Balla, Batte, Salta, Trema e Gira')}
         <div class="g-row"><span>A testa per ogni messaggio</span><div class="g-step"><button data-gadmax="-1" type="button" aria-label="Di meno">–</button><b>${adMax()}</b><button data-gadmax="1" type="button" aria-label="Di più">+</button></div></div>
         <p class="g-lbl">Chi li può attaccare</p>
         <div class="g-ppl">${IDS.map(p => { const si = !(cfgAd().no || {})[p]; return `<button class="g-p ${si ? 'on' : ''}" data-gadno="${p}" type="button" aria-pressed="${si}">${av(p, 'av-xs')}${esc(nick(p))}</button>`; }).join('')}</div>` : ''}
@@ -3898,30 +3996,53 @@
     if (!x) return;
     const dt = x.tipo === 'conto' && x.to ? new Date(Date.parse(x.to)) : new Date(Date.now() + 7 * DAY), ora = x.to && x.tipo === 'conto' ? hhmm(dt) : '20:00';
     const scelta = (n, l, v) => `<div class="pr-v">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
-    const ades = ['', ...(x.ad && ![...adFacce(), ...adParole()].includes(x.ad.slice(2)) && !adFatti().some(a => 'f:' + a.f === x.ad) ? [x.ad] : []), ...adFatti().map(a => 'f:' + a.f), ...adFacce().map(t => 't:' + t), ...adParole().map(t => 't:' + t)];
+    const ades = ['', ...(x.ad && ![...adFacce(), ...adParole()].includes(x.ad.slice(2)) && !adIco(x.ad.slice(2)) && !adFatti().some(a => 'f:' + a.f === x.ad) ? [x.ad] : []), ...adFatti().map(a => 'f:' + a.f), ...Object.keys(AD_DIS).map(t => 't:i:' + t), ...adFacce().map(t => 't:' + t), ...adParole().map(t => 't:' + t)];
+    riqF = { id: x.foto || '', data: '', by: x.fby || '' };
     openSheet(`${foglio('riquadro', nuovo ? RIQ_TIPI[x.tipo][1] : 'Cambia il riquadro')}
       <form class="sheet-form" data-form="griq" data-id="${esc(id)}" data-tipo="${x.tipo}">
         <div id="rqP" class="rq-prova"></div>
-        <label class="field"><span>${x.tipo === 'cartello' ? 'Scritta grande' : 'Titolo'}</span><input class="input" name="titolo" maxlength="${x.tipo === 'cartello' ? 60 : 30}" required value="${esc(x.titolo || '')}" placeholder="${{ conto: 'Es. Capodanno', passati: 'Es. Senza rompere bicchieri', cartello: 'Es. Sabato si pulisce tutti!' }[x.tipo]}" autocomplete="off"></label>
+        <div class="rq-fo ${x.foto ? 'ha' : ''}" id="rqF"><button class="rq-fb" data-pickphoto="griq" type="button">${icon('camera')}<span>${x.foto ? 'Cambia foto' : 'Aggiungi una foto'}</span></button><button class="rq-fv" data-griqvia="1" type="button">${icon('trash')}Togli</button>
+          ${scelta('sf', [['no', 'Foto sopra'], ['si', 'Foto sfondo']], x.sf ? 'si' : 'no')}</div>
+        <label class="field"><span>${x.tipo === 'cartello' ? 'Scritta grande' : 'Titolo'}</span><input class="input" name="titolo" maxlength="60" value="${esc(x.titolo || '')}" placeholder="${{ conto: 'Es. Capodanno', passati: 'Es. Senza rompere bicchieri', cartello: 'Es. Sabato si pulisce tutti!' }[x.tipo]}" autocomplete="off"></label>
         ${x.tipo === 'conto' ? `<div class="field-row"><label class="field"><span>Giorno</span><input class="input" name="day" type="date" required value="${ymdOf(dt)}"></label><label class="field"><span>Ora</span><input class="input" name="time" type="time" required value="${ora}"></label></div>` : ''}
         ${x.tipo === 'passati' ? `<label class="field"><span>Ultima volta</span><input class="input" name="day" type="date" required max="${ymdOf(new Date())}" value="${esc(x.da)}"></label>${nuovo ? '' : `<button class="btn btn-block rq-succ" data-griqzero="${esc(id)}" type="button">${icon('swap')}È successo di nuovo: riparti da zero</button>`}` : ''}
-        <label class="field"><span>Scritta piccola <em>se vuoi</em></span><input class="input" name="sub" maxlength="90" value="${esc(x.sub || '')}" autocomplete="off"></label>
+        <label class="field"><span>Testo <em>se vuoi</em></span><textarea class="input textarea" name="sub" maxlength="400" rows="3" placeholder="Scrivi quello che vuoi, anche a capo">${esc(x.sub || '')}</textarea></label>
+        ${scelta('gr', [['no', 'Testo normale'], ['si', 'Testo grande']], x.gr ? 'si' : 'no')}
+        ${scelta('cen', [['no', 'A sinistra'], ['si', 'Al centro']], x.cen ? 'si' : 'no')}
         ${x.tipo === 'conto' ? `<label class="field"><span>Quando arriva a zero</span><input class="input" name="fine" maxlength="40" value="${esc(x.fine || '')}" placeholder="Ci siamo!" autocomplete="off"></label>` : ''}
         ${x.tipo === 'cartello' ? `<label class="field"><span>Toglilo da solo dopo il <em>se vuoi</em></span><input class="input" name="day" type="date" min="${ymdOf(new Date())}" value="${esc(x.to || '')}"></label>` : ''}
+        <p class="g-lbl">Dove sta nella Home</p>
+        ${scelta('su', [['cima', 'Sopra tutto'], ['alto', 'In alto'], ['fondo', 'In fondo']], riqDove(x)).replace('pr-v', 'pr-v in3')}
         <p class="g-lbl">Colore</p>
         <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === (x.col || 'notte') ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>
         <p class="g-lbl">Adesivo</p>
         <div class="rq-ads">${ades.map(a => `<label><input type="radio" name="ad" value="${esc(a)}" ${a === (x.ad || '') ? 'checked' : ''}><span>${a ? riqAdesivo(a) : 'Senza'}</span></label>`).join('')}</div>
+        <input class="input" name="adt" maxlength="16" autocomplete="off" placeholder="Oppure scrivilo tu" aria-label="Scrivi il tuo adesivo">
         ${scelta('storto', [['si', 'Storto'], ['no', 'Dritto']], x.dritto ? 'no' : 'si')}
-        ${scelta('su', [['si', 'In alto'], ['no', 'In fondo']], x.su ? 'si' : 'no')}
         <button class="btn btn-block" type="submit">${icon('check')}${nuovo ? 'Mettilo in Oggi' : 'Salva'}</button>
         ${nuovo ? '' : `<div class="ad-az"><button data-griqon="${esc(id)}" type="button">${icon(x.on === false ? 'eye' : 'eyeoff')}${x.on === false ? 'Mostra' : 'Nascondi'}</button><button data-griqdel="${esc(id)}" type="button">${icon('trash')}Elimina</button></div>`}
       </form>`);
     riqProva(); adRiempi();
   }
+  // la foto scelta nel foglio: si carica solo quando si salva
+  let riqF = { id: '', data: '', by: '' };
+  function riqFoto(id, data) {
+    const box = $('#rqF');
+    if (!box) return;
+    riqF = { id, data, by: id ? me() : '' };
+    if (id) photoCache[id] = data;
+    box.classList.toggle('ha', !!id);
+    box.querySelector('.rq-fb span').textContent = id ? 'Cambia foto' : 'Aggiungi una foto';
+    riqProva(); nvProva();
+  }
+  // una foto che non serve più si cancella, ma solo chi l'ha caricata può farlo
+  function riqFotoVia(x) {
+    if (x && x.foto && x.fby === me()) setTimeout(() => { if (!riquadri().some(y => y.foto === x.foto)) setPath(`foto/${x.foto}`, null, true, true).catch(() => {}); }, 7000);
+  }
   function riqDaForm(f) {
     const tipo = f.dataset.tipo, v = n => f[n] ? f[n].value : '', old = riquadri().find(y => y.id === f.dataset.id) || {};
-    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('ad'), dritto: v('storto') === 'no', su: v('su') === 'si', at: old.at || (old.id ? 0 : Date.now()) };
+    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('adt').trim() ? 't:' + v('adt').trim() : v('ad'), dritto: v('storto') === 'no', su: v('su') === 'cima' ? 'cima' : v('su') === 'alto', ...(riqF.id ? { foto: riqF.id, fby: riqF.by, sf: v('sf') === 'si' } : {}), cen: v('cen') === 'si', gr: v('gr') === 'si', at: old.at || (old.id ? 0 : Date.now()) };
+    if (o.su === 'cima' && old.su !== 'cima') o.ord = Math.min(0, ...riquadri().map(y => y.ord ?? y.at ?? 0)) - 1; // l'ultimo messo sopra tutto è il primo
     if (tipo === 'conto') { const d = new Date(`${v('day')}T${v('time') || '00:00'}`); o.to = isNaN(d) ? '' : d.toISOString(); o.fine = v('fine').trim(); }
     if (tipo === 'passati') { o.da = v('day'); o.rec = Number(old.rec) || 0; }
     if (tipo === 'cartello') o.to = v('day');
@@ -3932,21 +4053,37 @@
     if (!f || !box) return;
     const o = riqDaForm(f);
     if ((o.tipo === 'conto' && !o.to) || (o.tipo === 'passati' && !o.da)) return;
-    box.innerHTML = riqHtml({ ...o, id: f.dataset.id }, true); adRiempi();
+    box.innerHTML = riqHtml({ ...o, id: f.dataset.id }, true); fillPhotos();
   }
-  document.addEventListener('input', e => { if (e.target.closest?.('[data-form="griq"]')) riqProva(); });
+  document.addEventListener('input', e => {
+    const f = e.target.closest?.('[data-form="griq"]');
+    if (!f) return;
+    if (e.target.name === 'ad') f.adt.value = '';
+    riqProva();
+  });
   // tutto quello che si tocca nella Gestione di Home, Bacheca e adesivi
   function gestTocca(d, b) {
     if (d.riqad) { riqTocca(b); return true; }
-    const k = Object.keys(d).find(x => /^(griq|griqon|griqdel|griqzero|ghome|gpin|gvia|gnasc|grimetti|gstacca|gpzvia|gadvia|gcaos|gba|gfaccia|gad|gadmax|gadno|gadfo|gadn|gadreset|griqsu|gpremi|gavv)$/.test(x));
+    if (d.griqvia) { riqFoto('', ''); return true; }
+    const k = Object.keys(d).find(x => /^(griq|griqon|griqdel|griqzero|ghome|gpin|gvia|gnasc|grimetti|gstacca|gpzvia|gadvia|gcaos|gba|gfaccia|gad|gadmax|gadno|gadfo|gadn|gadreset|griqsu|gpremi|gavv|gnv|gnvsu|gnvdel|gnvtit|gnvvedi|gnvpub|gnvbase)$/.test(x));
     if (!k) return false;
     if (!isManager(me())) { toast('Lo può fare solo un gestore', 'lock'); return true; }
     if (!ready || lim) { waitToast(); return true; }
     const v = d[k], put = (path, val, t, undo) => setPath(path, val).then(() => { render(); if (t) toast(t, 'check', 'ok', undo); }).catch(() => {});
     const conUndo = (path, val, t) => { const old = path.split('/').reduce((o, x) => o && o[x], state); return put(path, val, t, putBack(path, old === undefined ? null : copyOf(old))); };
     if (k === 'griq') openRiqSheet(v);
+    if (k === 'gnv') openNovSheet(v);
+    if (k === 'gnvvedi') openNewsSheet(true);
+    if (k === 'gnvpub') nvPubblica(v === '2');
+    if (k === 'gnvbase') nvSalva(nvPartenza(), 'Rimesse nella bozza');
+    if (k === 'gnvsu') { const n = nvBozza(), i = Number(v); if (i > 0 && n.schede[i]) { [n.schede[i - 1], n.schede[i]] = [n.schede[i], n.schede[i - 1]]; nvSalva(n, 'Spostata'); } }
+    if (k === 'gnvdel') { const n = nvBozza(); n.schede.splice(Number(v), 1); closeSheet(); nvSalva(n, 'Scheda tolta'); }
+    if (k === 'gnvtit') { const n = nvBozza(); $('#sheet').dataset.locked = '0'; openSheet(`${foglio('novita', 'Il titolo')}<form class="sheet-form" data-form="gnovt">
+        <label class="field"><span>Titolo</span><input class="input" name="titolo" maxlength="26" value="${esc(n.titolo)}" placeholder="Es. Cosa cambia in casa" autocomplete="off"></label>
+        <label class="field"><span>Numero o parola nei tasselli <em>se vuoi</em></span><input class="input" name="ver" maxlength="5" value="${esc(n.ver)}" placeholder="Es. 1.6" autocomplete="off"></label>
+        <button class="btn btn-block" type="submit">${icon('check')}Salva nella bozza</button></form>`); }
     if (k === 'griqon') { const x = riquadri().find(y => y.id === v); if (x) { closeSheet(); if (v === 'cd') { const { id, tipo, at, ...o } = x; put(riqPath(v), { ...o, on: x.on === false }, x.on === false ? 'Si vede di nuovo' : 'Nascosto'); } else put(riqPath(v) + '/on', x.on === false, x.on === false ? 'Si vede di nuovo' : 'Nascosto'); } }
-    if (k === 'griqdel') conferma({ ic: 'trash', t: 'Eliminare il riquadro?', s: 'Sparisce per tutti.', si: 'Elimina' }).then(ok => { if (ok) { closeSheet(); conUndo(riqPath(v), v === 'cd' ? { on: false, titolo: '', to: '' } : null, 'Riquadro eliminato'); } });
+    if (k === 'griqdel') conferma({ ic: 'trash', t: 'Eliminare il riquadro?', s: 'Sparisce per tutti.', si: 'Elimina' }).then(ok => { if (ok) { closeSheet(); riqFotoVia(riquadri().find(y => y.id === v)); conUndo(riqPath(v), v === 'cd' ? { on: false, titolo: '', to: '' } : null, 'Riquadro eliminato'); } });
     if (k === 'griqzero') { const x = riquadri().find(y => y.id === v); if (x) { closeSheet(); const { id, ...o } = x; conUndo(riqPath(v), { ...o, rec: Math.max(Number(x.rec) || 0, giorniDa(x.da)), da: ymdOf(new Date()) }, 'Si riparte da zero'); } }
     if (k === 'griqsu') { // si scambia di posto con quello sopra: si riscrive l'ordine di tutti
       const l = riquadri(), i = l.findIndex(y => y.id === v);
@@ -3988,6 +4125,15 @@
     if (!ready || lim) return waitToast();
     const t = f.dataset.form;
     if (t === 'gfacce') return gFaccia(f.dataset.i, f.e.value);
+    if (t === 'gnovt') { const n = nvBozza(); n.titolo = f.titolo.value.trim(); n.ver = f.ver.value.trim(); if (!n.titolo && !n.ver) return f.titolo.focus(); closeSheet(); return nvSalva(n, 'Titolo salvato'); }
+    if (t === 'gnov') {
+      const n = nvBozza(), x = nvDaForm(f), { id, data } = riqF;
+      if (!x.t) return f.t.focus();
+      if (x.p === 'foto' && !x.foto) return toast('Scegli una foto', 'camera', 'info');
+      if (f.dataset.id === 'new') n.schede.push(x); else n.schede[Number(f.dataset.id)] = x;
+      closeSheet();
+      return (x.foto && data ? setPath(`foto/${id}`, { by: me(), at: Date.now(), scope: 'casa', data }, true) : Promise.resolve()).then(() => nvSalva(n, 'Salvata nella bozza')).catch(() => {});
+    }
     if (t === 'gadn') {
       const k = f.dataset.k, v = k === 'facce' ? firstEmoji(f.v.value.trim()) : f.v.value.trim().replace(/\s+/g, ' ').slice(0, 16), l = k === 'facce' ? adFacce() : adParole();
       if (!v) return toast(k === 'facce' ? 'Scrivi una faccina' : 'Scrivi una parola', 'info', 'info');
@@ -3996,10 +4142,12 @@
       return setPath(`config/ades/${k}`, [v, ...l].slice(0, 30)).then(() => { render(); toast('Aggiunta per tutti', 'check'); }).catch(() => {});
     }
     const o = riqDaForm(f), id = /^new-/.test(f.dataset.id) ? uid() : f.dataset.id;
-    if (!o.titolo) return f.titolo.focus();
+    if (!o.titolo && (o.tipo !== 'cartello' || !o.sub && !o.foto)) return f.titolo.focus();
     if ((o.tipo === 'conto' && !o.to) || (o.tipo === 'passati' && (!o.da || o.da > ymdOf(new Date())))) return toast('Controlla il giorno', 'alert', 'err');
+    const old = riquadri().find(y => y.id === id), { id: fid, data } = riqF;
     closeSheet();
-    setPath(riqPath(id), o).then(() => { render(); toast(o.on ? 'Lo vedono tutti in Oggi' : 'Salvato', 'check'); }).catch(() => {});
+    if (data) toast('Salvo la foto…', 'camera', 'info');
+    (data ? setPath(`foto/${fid}`, { by: me(), at: Date.now(), scope: 'casa', data }, true) : Promise.resolve()).then(() => setPath(riqPath(id), o)).then(() => { if (old && old.foto !== o.foto) riqFotoVia(old); render(); toast(o.on ? 'Lo vedono tutti in Oggi' : 'Salvato', 'check'); }).catch(() => {});
   }
   function openKindSheet(k) {
     const v = k === 'new' ? { label: '', icon: 'piatti', help: '', col: 'green', days: [] } : gDraft.kinds[k];
@@ -4756,15 +4904,24 @@
     if (!moto()) return x.box.remove();
     x.box.animate([{ transform: 'none' }, { transform: 'translateY(110%)' }], { duration: 240, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }).onfinish = () => x.box.remove();
   }
+  let adTab = 'parole';
+  const adFila = (cls, l) => { const m = Math.ceil(l.length / 2), f = x => `<div class="ad-l">${x.join('')}</div>`; return `<div class="ad-s ${cls}">${l.length > 5 ? f(l.slice(0, m)) + f(l.slice(m)) : f(l)}</div>`; };
   function adPannello() {
-    const era = ['lc', 'lw', 'le'].map(k => ad.box.querySelector('.ad-' + k)?.scrollLeft || 0), fatti = adFatti(), mie = fatti.filter(x => x.u === me()), pm = paroleMie();
-    if (!mie.length) ad.togli = false;
-    const parola = t => `<button class="ad ${adTipo(t)}" data-adt="${esc(t)}" type="button">${esc(t)}</button>`;
-    ad.box.innerHTML = `<div class="ad-h"><b id="adT">${ad.togli ? 'Quale togli?' : 'Trascinalo su un post'}</b>${mie.length ? `<button class="ad-mod" data-adtogli="1" type="button">${ad.togli ? 'Fatto' : 'Togli'}</button>` : ''}<button class="x-btn" data-adno="1" type="button" aria-label="Chiudi">${icon('x')}</button></div>
-      <div class="ad-l ad-lc" ${!fatti.length && cfgAd().foto === false ? 'hidden' : ''}>${cfgAd().foto === false ? '' : `<button class="ad-crea" data-adcrea="1" type="button">${icon('forbici')}<b>Crea</b></button>`}${fatti.map(x => `<button class="ad-cu ${adTipo('', x.f).replace('ad-img', '')} ${ad.togli ? x.u === me() ? 'via' : 'no' : ''}" data-adfo="${esc(x.f)}" ${ad.togli && x.u !== me() ? 'disabled' : ''} type="button" aria-label="${ad.togli ? 'Togli l\'adesivo' : 'Adesivo'} di ${x.u === me() ? 'te' : esc(nick(x.u))}">${adImg(x.f)}${ad.togli && x.u === me() ? `<span>${icon('x')}</span>` : ''}</button>`).join('') || '<p>Fanne uno tuo da una foto: lo usano tutti.</p>'}</div>
-      ${ad.scrivi ? `<form class="ad-f" data-form="adesivo"><input name="t" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="La tua scritta" aria-label="La tua scritta"><button type="submit" aria-label="Fatto">${icon('check')}</button></form>` : `<div class="ad-l ad-lw"><button class="ad-scr" data-adscrivi="1" type="button">${icon('matita')}Scrivi</button>${[...pm, ...adParole().filter(t => !pm.includes(t))].map(parola).join('')}</div>`}
-      <div class="ad-l ad-le">${adFacce().map(t => `<button data-adt="${t}" type="button" aria-label="${t}">${t}</button>`).join('')}</div>`;
-    ['lc', 'lw', 'le'].forEach((k, i) => { const x = ad.box.querySelector('.ad-' + k); if (x) x.scrollLeft = era[i]; });
+    const fatti = adFatti(), mie = fatti.filter(x => x.u === me()), pm = paroleMie(), via = ad.tab === adTab ? ad.box.querySelector('.ad-s')?.scrollLeft || 0 : 0;
+    const schede = [['parole', 'Parole'], ['disegni', 'Disegni'], ['facce', 'Faccine'], ...(fatti.length || cfgAd().foto !== false ? [['foto', 'Foto']] : [])];
+    if (!schede.some(([x]) => x === adTab)) adTab = 'parole';
+    if (!mie.length || adTab !== 'foto') ad.togli = false;
+    ad.tab = adTab;
+    const uno = t => `<button class="ad ${adTipo(t)}" data-adt="${esc(t)}" type="button" aria-label="${esc(adNome(t))}">${adDentro(t)}</button>`;
+    const foto = [...(cfgAd().foto === false ? [] : [`<button class="ad-crea" data-adcrea="1" type="button">${icon('forbici')}<b>Crea</b></button>`]),
+      ...fatti.map(x => `<button class="ad-cu ${adTipo('', x.f).replace('ad-img', '')} ${ad.togli ? x.u === me() ? 'via' : 'no' : ''}" data-adfo="${esc(x.f)}" ${ad.togli && x.u !== me() ? 'disabled' : ''} type="button" aria-label="${ad.togli ? 'Togli l\'adesivo' : 'Adesivo'} di ${x.u === me() ? 'te' : esc(nick(x.u))}">${adImg(x.f)}${ad.togli && x.u === me() ? `<span>${icon('x')}</span>` : ''}</button>`),
+      ...(fatti.length ? [] : ['<p>Fanne uno tuo da una foto: lo usano tutti.</p>'])];
+    const dentro = { disegni: () => adFila('ad-ld', Object.keys(AD_DIS).map(t => uno('i:' + t))), facce: () => adFila('ad-le', adFacce().map(uno)), foto: () => adFila('ad-lc', foto),
+      parole: () => ad.scrivi ? `<form class="ad-f" data-form="adesivo"><input name="t" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="La tua scritta" aria-label="La tua scritta"><button type="submit" aria-label="Fatto">${icon('check')}</button></form>`
+        : adFila('ad-lw', [`<button class="ad-scr" data-adscrivi="1" type="button">${icon('matita')}Scrivi</button>`, ...[...pm, ...adParole().filter(t => !pm.includes(t))].map(uno)]) }[adTab]();
+    ad.box.innerHTML = `<div class="ps"><span class="ps-ic">${icon('adesivo')}</span><div class="ps-t"><h2 id="adT">${ad.togli ? 'Quale togli?' : 'Adesivi'}</h2><small>${ad.togli ? 'Tocca uno dei tuoi' : 'Trascinane uno su un post'}</small></div>${adTab === 'foto' && mie.length ? `<button class="ad-mod" data-adtogli="1" type="button">${ad.togli ? 'Fatto' : 'Togli'}</button>` : ''}<button class="x-btn" data-adno="1" type="button" aria-label="Chiudi">${icon('x')}</button></div>
+      <div class="ad-tab" role="group" aria-label="Che adesivi">${schede.map(([x, t]) => `<button class="${x === adTab ? 'on' : ''}" data-adtab="${x}" type="button" aria-pressed="${x === adTab}">${t}</button>`).join('')}</div>${dentro}`;
+    const f = ad.box.querySelector('.ad-s'); if (f) f.scrollLeft = via;
     adRiempi();
   }
   function adApri(id, px, py) {
@@ -4783,17 +4940,43 @@
     if (el) { const giu = (py ?? el.getBoundingClientRect().top + 90) - (window.innerHeight - box.offsetHeight - 70); if (giu > 0) window.scrollBy({ top: giu, behavior: calm() ? 'auto' : 'smooth' }); }
     if (moto()) {
       box.animate([{ transform: 'translateY(110%)' }, { transform: 'none' }], { duration: 380, easing: MOTO });
-      box.querySelectorAll('.ad-l').forEach(l => [...l.children].slice(0, 9).forEach((x, i) => x.animate([{ opacity: 0, transform: 'translateY(26px) rotate(14deg) scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 90 + i * 28, easing: 'cubic-bezier(.3, 1.4, .5, 1)', fill: 'backwards' })));
+      adEntra(box, 90);
     }
     box.querySelector('.x-btn')?.focus({ preventScroll: true });
   }
-  const timbro = (el, dopo = 0) => el.animate([{ opacity: 0, transform: 'translate(-50%, -50%) rotate(calc(var(--r) - 18deg)) scale(2.4)' }, { opacity: 1, transform: 'translate(-50%, -50%) rotate(var(--r)) scale(.86)', offset: .6 }, { opacity: 1, transform: 'translate(-50%, -50%) rotate(var(--r)) scale(1)' }], { duration: 380, delay: dopo, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'backwards' });
+  // ---------- Come si muovono: si staccano dal foglio, cadono sul post, schiacciano e sollevano un po' di polvere ----------
+  const adT = x => ({ transform: `translate(-50%, -50%) rotate(var(--r)) ${x}` });
+  const adGelato = el => { if (el && moto()) el.animate([adT('scale(1)'), adT('scale(1.18, .84)'), adT('scale(.88, 1.14)'), adT('scale(1.07, .95)'), adT('scale(1)')], { duration: 520, easing: 'ease-out' }); };
+  function adPolvere(el) {
+    const q = el.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, col = getComputedStyle(el).getPropertyValue('--ac').trim() || '#ffd21f';
+    if (y < 0 || y > window.innerHeight) return;
+    const fai = (stile, da, a, ms) => { const p = document.createElement('i'); p.className = 'ad-po'; p.style.cssText = `left:${x}px;top:${y}px;${stile}`; document.body.append(p); p.animate([da, a], { duration: ms, easing: 'cubic-bezier(.1, .7, .3, 1)', fill: 'both' }).onfinish = () => p.remove(); };
+    fai(`width:${q.width}px;height:${q.height}px;border:4px solid ${col};border-radius:24px`, { transform: 'translate(-50%, -50%) scale(.7)', opacity: .9 }, { transform: 'translate(-50%, -50%) scale(1.45)', opacity: 0 }, 420);
+    for (let n = 0; n < 9; n++) {
+      const g = n / 9 * Math.PI * 2 + Math.random() * .5, d = Math.max(q.width, q.height) * .5, m = 7 + Math.random() * 7, su = z => `translate(-50%, -50%) translate(${Math.cos(g) * (d * .8 + z)}px, ${Math.sin(g) * (d * .55 + z)}px)`;
+      fai(`width:${m}px;height:${m}px;border-radius:${n % 2 ? '50%' : '3px'};background:${n % 3 ? col : '#fff'}`, { transform: su(0) + ' scale(1)', opacity: 1 }, { transform: su(24 + Math.random() * 20) + ' scale(0) rotate(160deg)', opacity: 1 }, 460 + Math.random() * 180);
+    }
+  }
+  const timbro = (el, dopo = 0) => {
+    el.animate([{ opacity: 0, ...adT('rotate(-20deg) scale(2.5)') }, { opacity: 1, ...adT('scale(1.16, .78)'), offset: .5 }, { opacity: 1, ...adT('scale(.92, 1.1)'), offset: .7 }, { opacity: 1, ...adT('scale(1.04, .97)'), offset: .86 }, { opacity: 1, ...adT('scale(1)') }], { duration: 560, delay: dopo, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'backwards' });
+    setTimeout(() => { if (!el.isConnected) return; adPolvere(el); el.closest('.sp')?.querySelector('.sp-card')?.animate([{ translate: '0 0' }, { translate: '0 5px', rotate: '.5deg' }, { translate: '0 -2px', rotate: '-.2deg' }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' }); }, dopo + 260);
+  };
+  // staccato: si arriccia, si gira e cade
+  function adCade(el) {
+    if (!el || !moto()) return;
+    const q = el.getBoundingClientRect(), m = el.cloneNode(true), d = Math.random() < .5 ? -1 : 1;
+    m.classList.add('ad-mano'); m.classList.remove('mio'); m.removeAttribute('data-ad');
+    m.style.left = q.left + q.width / 2 + 'px'; m.style.top = q.top + q.height / 2 + 'px';
+    document.body.append(m);
+    m.animate([{ opacity: 1, ...adT('scale(1)') }, { opacity: 1, transform: `translate(-50%, -50%) translateY(-26px) rotate(calc(var(--r) + ${d * 16}deg)) scale(1.14)`, offset: .25, easing: 'cubic-bezier(.5, 0, .9, .5)' }, { opacity: 0, transform: `translate(-50%, -50%) translate(${d * 70}px, 320px) rotate(calc(var(--r) + ${d * 190}deg)) scale(.7)` }], { duration: 760, easing: 'ease-out' }).onfinish = () => m.remove();
+  }
+  const adEntra = (box, dopo = 0) => { if (moto()) box.querySelectorAll('.ad-l').forEach((l, f) => [...l.children].slice(0, 9).forEach((x, i) => x.animate([{ opacity: 0, transform: `translateY(30px) rotate(${i % 2 ? 16 : -16}deg) scale(.5)` }, { opacity: 1, transform: 'translateY(-5px) rotate(-3deg) scale(1.08)', offset: .65 }, { transform: 'none' }], { duration: 440, delay: dopo + f * 45 + i * 26, easing: 'ease-out', fill: 'backwards' }))); };
   const storto = () => Math.round((Math.random() < .5 ? -1 : 1) * (4 + Math.random() * 13));
   // l'adesivo in mano: segue il dito e dondola
   function adMano(a, x, y) {
     const el = document.createElement('i');
-    el.className = `ad ad-mano ${adTipo(a.t, a.f, a)} ${a.s > 1 ? 'grande' : ''}`;
-    if (a.f) el.innerHTML = adImg(a.f); else el.textContent = a.t;
+    el.className = `ad ad-mano ${adTipo(a.t, a.f, a)}`; el.style.setProperty('--g', adMis(a.s));
+    el.innerHTML = adDentro(a.t, a.f);
     el.style.setProperty('--r', a.r + 'deg'); el.style.left = x + 'px'; el.style.top = y + 'px';
     document.body.append(el); if (a.f) adRiempi();
     return el;
@@ -4806,14 +4989,16 @@
     const altro = !da || da.id !== id;
     if (altro && adPieno(id)) return false;
     const q = el.getBoundingClientRect(), giu = el.querySelector('.sp-a').getBoundingClientRect().top - q.top - 6, k = da ? da.k : uid();
-    const v = { t: a.t, x: Math.round(Math.max(.07, Math.min(.93, (x - q.left) / q.width)) * 1000) / 1000, y: Math.round(Math.max(16, Math.min(giu, y - q.top))), r: a.r, at: Date.now(), ...(a.f ? { f: a.f } : {}), ...(a.s > 1 ? { s: a.s } : {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}) };
+    const v = { t: a.t, x: Math.round(Math.max(.07, Math.min(.93, (x - q.left) / q.width)) * 1000) / 1000, y: Math.round(Math.max(16, Math.min(giu, y - q.top))), r: a.r, at: Date.now(), ...(a.f ? { f: a.f } : {}), ...(adMis(a.s) !== 1 ? { s: adMis(a.s) } : {}), ...(a.c != null ? { c: a.c } : {}), ...(a.m != null ? { m: a.m } : {}), ...(a.h ? { h: a.h } : {}) };
     adVisti.add(k);
     if (navigator.vibrate && !calm()) navigator.vibrate(18);
     setPath(`posts/${id}/plus/${me()}/${k}`, v).catch(() => {});
     if (da && altro) setPath(`posts/${da.id}/plus/${me()}/${da.k}`, null).catch(() => {});
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const n = document.querySelector(`#post-${CSS.escape(id)} [data-ad="${k}"]`);
-      if (n && moto()) n.animate([1.14, .88, 1.04, 1].map(s => ({ transform: `translate(-50%, -50%) rotate(var(--r)) scale(${s})` })), { duration: 340, easing: 'ease-out' });
+      if (!n || !moto()) return;
+      n.animate([adT('scale(1.3)'), adT('scale(1.18, .78)'), adT('scale(.9, 1.13)'), adT('scale(1.05, .96)'), adT('scale(1)')], { duration: 480, easing: 'ease-out' });
+      setTimeout(() => { if (n.isConnected) adPolvere(n); }, 110);
     }));
     return true;
   }
@@ -4845,7 +5030,7 @@
     if (e.pointerType === 'mouse') e.preventDefault();
     const id = mio && mio.closest('.sp').id.slice(5), o = mio && (((state.posts[id] || {}).plus || {})[me()] || {})[mio.dataset.ad];
     if (mio && !o) return;
-    presa = { src: v || mio, pid: e.pointerId, dito: e.pointerType !== 'mouse', x0: e.clientX, y0: e.clientY, a: mio ? { t: o.t, f: o.f, r: Number(o.r) || 0, s: Number(o.s) || 1, c: o.c, m: o.m } : { t: v.dataset.adt || 'foto', f: v.dataset.adfo, r: storto(), s: 1 }, da: mio ? { id, k: mio.dataset.ad } : null };
+    presa = { src: v || mio, pid: e.pointerId, dito: e.pointerType !== 'mouse', x0: e.clientX, y0: e.clientY, a: mio ? { t: o.t, f: o.f, r: Number(o.r) || 0, s: Number(o.s) || 1, c: o.c, m: o.m, h: o.h } : { t: v.dataset.adt || 'foto', f: v.dataset.adfo, r: storto(), s: 1 }, da: mio ? { id, k: mio.dataset.ad } : null };
   });
   // su che post è, o se è sul cestino
   function adSopra(g) {
@@ -4861,6 +5046,7 @@
     g.x = g.px = e.clientX; g.y = e.clientY; g.alza = 0; g.dond = 0;
     g.casa = { x: q.left + q.width / 2, y: q.top + q.height / 2 };
     g.el = adMano(g.a, g.x + g.dx, g.y + g.dy); g.el.classList.add('su');
+    if (moto()) g.el.animate({ scale: ['calc(var(--g) * .85)', 'calc(var(--g) * 1.34)', 'calc(var(--g) * 1.04)', 'calc(var(--g) * 1.1)'] }, { duration: 340, easing: 'ease-out' });
     g.src.classList.add('presa');
     try { g.el.setPointerCapture(e.pointerId); } catch (x) { /* il puntatore può essere già finito */ }
     document.body.classList.add('ad-porta'); chiudiRb();
@@ -4904,7 +5090,7 @@
     const torna = () => document.querySelectorAll('.ad.presa, .ad-box .presa').forEach(z => z.classList.remove('presa'));
     const fine = (k, ms) => { const m = g.el; if (!moto()) { m.remove(); return torna(); } m.animate(k, { duration: ms, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' }).onfinish = () => { m.remove(); torna(); }; };
     if (!no && g.butta) {
-      if (g.da) adStacca(g.da.id, g.da.k);
+      if (g.da) { adStacca(g.da.id, g.da.k); document.querySelector('.ad-mano:not(.su)')?.remove(); } // qui cade già quello che hai in mano
       return fine([{ transform: 'translate(-50%, -50%) rotate(var(--r))', opacity: 1 }, { transform: 'translate(-50%, 20px) rotate(60deg) scale(.1)', opacity: 0 }], 260);
     }
     if (!no && g.su && adMetti(g.su.id.slice(5), g.a, x, y, g.da)) { torna(); return requestAnimationFrame(() => g.el.remove()); }
@@ -4941,18 +5127,24 @@
   ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, () => { if (premuto) lascia(); else if (zittoFino) zittoFino = Date.now() + 350; }));
   document.addEventListener('contextmenu', e => { if ((premuto || presa || Date.now() < zittoFino || ad) && e.target.closest('.bacheca .sp, .ad-box')) e.preventDefault(); });
   // le due file di scelte, uguali per chi attacca e per il gestore
-  const adScelte = (o, attr) => `<div class="ad-cc" role="group" aria-label="Colore">${AD_COL.map((n, i) => `<button class="ad-${i} ${o.c != null && Number(o.c) === i ? 'on' : ''}" ${attr('c')} data-v="${i}" type="button" aria-label="${n}" aria-pressed="${o.c != null && Number(o.c) === i}"></button>`).join('')}</div>
-    <div class="ad-ee" role="group" aria-label="Effetto">${adEff().map(([k, n]) => `<button class="${(o.m || '') === k ? 'on' : ''}" ${attr('m')} data-v="${k}" type="button" aria-pressed="${(o.m || '') === k}">${n}</button>`).join('')}</div>`;
-  const adScelto = a => { const o = adStile(a); return o.c == null && !a.f && firstEmoji(a.t) !== a.t ? { ...o, c: adBase(a.t) } : o; };
+  const adScelte = (o, attr, t) => `<div class="ad-cc" role="group" aria-label="Colore">${AD_COL.map((n, i) => `<button class="ad-${i} ${o.c != null && Number(o.c) === i ? 'on' : ''}" ${attr('c')} data-v="${i}" type="button" aria-label="${n}" aria-pressed="${o.c != null && Number(o.c) === i}">${icon('check')}</button>`).join('')}</div>
+    ${t && !adIco(t) && firstEmoji(t) !== t ? adChip('Forma', AD_FORME, AD_FORME[o.h] ? o.h : AD_FORMA[t] || 'etichetta', attr('h')) : ''}${adChip('Effetto', Object.fromEntries(adEff()), o.m || '', attr('m'))}`;
+  const adChip = (nome, l, v, attr) => `<p class="g-lbl">${nome}</p><div class="ad-ee" role="group" aria-label="${nome}">${Object.entries(l).map(([k, n]) => `<button class="${v === k ? 'on' : ''}" ${attr} data-v="${k}" type="button" aria-pressed="${v === k}">${n}</button>`).join('')}</div>`;
+  const adScelto = a => { const o = adStile(a); return o.c == null && !a.f && (adIco(a.t) || firstEmoji(a.t) !== a.t) ? { ...o, c: adBase(a.t) } : o; };
   const adSegna = b => b.parentElement.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
   const rbAdesivo = (a, id) => {
     const u = a.dataset.u, k = a.dataset.ad, mio = u === me(), o = mio && (((state.posts[id] || {}).plus || {})[u] || {})[k];
-    apriRb(a, 'Adesivo', `${o ? '' : `<div class="ad-chi">${av(u)}<b>${mio ? 'L\'hai messo tu' : esc(nick(u))}</b></div>`}${o ? `${adScelte(adScelto(o), w => `data-adst="${w}" data-k="${k}" data-id="${id}"`)}<div class="ad-az"><button data-adgira="${k}" data-id="${id}" type="button">${icon('swap')}Gira</button><button data-adgrande="${k}" data-id="${id}" type="button">${icon('plus')}<span>${o.s > 1 ? 'Piccolo' : 'Grande'}</span></button><button data-adsu="${k}" data-id="${id}" type="button">${icon('trash')}Stacca</button></div>` : isManager(me()) ? `<div class="ad-az"><button data-gadvia="${k}" type="button">${icon('trash')}Toglilo</button></div>` : ''}`, o ? 230 : isManager(me()) ? 130 : 70);
+    adGelato(a);
+    if (o && !aperto) { // il pannello è alto: la pagina scorre finché l'adesivo resta visibile lì sopra
+      const q = a.getBoundingClientRect(), giu = q.bottom - (window.innerHeight - (window.innerHeight < 700 ? 390 : 435)), posto = q.top - ($('.top')?.offsetHeight || 60) - 8;
+      if (giu > 0 && posto > 0) { rbFermo = Date.now() + 200; window.scrollBy(0, Math.min(giu, posto)); }
+    }
+    apriRb(a, 'Adesivo', `${o ? '' : `<div class="ad-chi">${av(u)}<b>${mio ? 'L\'hai messo tu' : esc(nick(u))}</b></div>`}${o ? `${adScelte(adScelto(o), w => `data-adst="${w}" data-k="${k}" data-id="${id}"`, o.f ? '' : o.t)}${[['s', 'Misura', .7, 2.4, .05, adMis(o.s)], ['r', 'Inclinazione', -40, 40, 1, Number(o.r) || 0]].map(([w, n, a1, a2, st, v]) => `<label class="ad-ra"><span>${n}</span><input type="range" min="${a1}" max="${a2}" step="${st}" value="${v}" data-adra="${w}" data-k="${k}" data-id="${id}"></label>`).join('')}<div class="ad-az"><button data-adsu="${k}" data-id="${id}" type="button">${icon('trash')}Stacca</button></div>` : isManager(me()) ? `<div class="ad-az"><button data-gadvia="${k}" type="button">${icon('trash')}Toglilo</button></div>` : ''}`, o ? 380 : isManager(me()) ? 130 : 70);
   };
   // il gestore: com'è di partenza una parola, una faccina o una foto della casa
   function rbStile(btn) {
     const t = btn.dataset.gadst, k = btn.dataset.k, f = k === 'foto' ? t : '', via = (cfgAd().viaF || {})[f];
-    apriRb(btn, `Adesivo ${f ? '' : t}`, `${adScelte(adScelto({ t, f }), w => `data-gadcol="${w}" data-t="${esc(t)}" data-f="${esc(f)}"`)}<div class="ad-az">${f ? `<button data-gadfo="${esc(f)}" type="button">${icon(via ? 'check' : 'eyeoff')}${via ? 'Rimettilo' : 'Toglilo a tutti'}</button>` : `<button data-gadn="${k}" data-v="${esc(t)}" type="button">${icon('trash')}Togli dalla casa</button>`}</div>`, 230);
+    apriRb(btn, `Adesivo ${f ? '' : t}`, `${adScelte(adScelto({ t, f }), w => `data-gadcol="${w}" data-t="${esc(t)}" data-f="${esc(f)}"`, f ? '' : t)}<div class="ad-az">${f ? `<button data-gadfo="${esc(f)}" type="button">${icon(via ? 'check' : 'eyeoff')}${via ? 'Rimettilo' : 'Toglilo a tutti'}</button>` : `<button data-gadn="${k}" data-v="${esc(t)}" type="button">${icon('trash')}Togli dalla casa</button>`}</div>`, 330);
   }
   document.addEventListener('click', e => {
     if (Date.now() < adZitto) { adZitto = 0; e.preventDefault(); e.stopPropagation(); return; } // il tocco che resta dopo aver trascinato
@@ -4968,21 +5160,24 @@
   function adStacca(id, k) {
     const path = `posts/${id}/plus/${me()}/${k}`, old = copyOf((((state.posts[id] || {}).plus || {})[me()] || {})[k] || null);
     chiudiRb();
+    if (old) adCade(document.querySelector(`.muro [data-ad="${CSS.escape(k)}"]`));
     if (old) setPath(path, null).then(() => toast('Staccato', 'check', 'ok', putBack(path, old))).catch(() => {});
   }
   function adCambia(id, k, cosa, btn) {
     const o = (((state.posts[id] || {}).plus || {})[me()] || {})[k], path = `posts/${id}/plus/${me()}/${k}/`;
     if (!o) return chiudiRb();
-    if (cosa === 'gira') { const r = (Number(o.r) || 0) + 13; return setPath(path + 'r', r > 40 ? -38 : r).catch(() => {}); }
-    if (cosa === 'c' || cosa === 'm') { adSegna(btn); return setPath(path + cosa, cosa === 'c' ? Number(btn.dataset.v) : btn.dataset.v).catch(() => {}); }
-    const s = o.s > 1 ? 1 : 1.6;
-    btn.querySelector('span').textContent = s > 1 ? 'Piccolo' : 'Grande';
-    setPath(path + 's', s).catch(() => {});
+    adSegna(btn);
+    setPath(path + cosa, cosa === 'c' ? Number(btn.dataset.v) : btn.dataset.v).catch(() => {});
+    requestAnimationFrame(() => requestAnimationFrame(() => adGelato(document.querySelector(`#aperto:not([hidden]) [data-ad="${CSS.escape(k)}"]`) || document.querySelector(`.muro [data-ad="${CSS.escape(k)}"]`))));
   }
+  // misura e inclinazione: si vedono mentre muovi, si salvano quando lasci
+  const adRa = e => { const d = e.target.dataset; return d && d.adra ? d : null; };
+  document.addEventListener('input', e => { const d = adRa(e); if (d) document.querySelectorAll(`[data-ad="${CSS.escape(d.k)}"]`).forEach(x => x.style.setProperty(d.adra === 's' ? '--g' : '--r', d.adra === 's' ? e.target.value : e.target.value + 'deg')); });
+  document.addEventListener('change', e => { const d = adRa(e); if (d && (((state.posts[d.id] || {}).plus || {})[me()] || {})[d.k]) setPath(`posts/${d.id}/plus/${me()}/${d.k}/${d.adra}`, Number(e.target.value)).catch(() => {}); });
   function adParola(t) {
     t = String(t || '').trim().replace(/\s+/g, ' ').slice(0, 16);
     if (!ad) return;
-    ad.scrivi = false;
+    ad.scrivi = false; adTab = 'parole';
     if (t) localStorage.setItem(LS_PAROLE, JSON.stringify([t, ...paroleMie().filter(x => x !== t)].slice(0, 8)));
     adPannello(); document.activeElement?.blur?.();
     const b = t && ad.box.querySelector('.ad-lw [data-adt]');
@@ -5175,7 +5370,7 @@
     }).catch(() => {});
   }
   // ---------- La barretta delle reazioni: esce sopra il tasto, col + si allarga ----------
-  let rb = null;
+  let rb = null, rbFermo = 0; // rbFermo: lo scorrimento che fa l'app non chiude il riquadro
   function chiudiRb() {
     if (!rb) return;
     const x = rb; rb = null;
@@ -5194,6 +5389,8 @@
     const w = el.offsetWidth, x = Math.max(10, Math.min(window.innerWidth - w - 10, q.left + q.width / 2 - 40)), su = q.top - spazio > ($('.top')?.offsetHeight || 60);
     el.style.left = x + 'px';
     if (su) el.style.bottom = window.innerHeight - q.top + 6 + 'px'; else el.style.top = q.bottom + 6 + 'px';
+    const z = el.getBoundingClientRect(), giu = z.bottom - window.innerHeight + 10; // mai fuori dallo schermo
+    if (!su && giu > 0) el.style.top = Math.max(10, z.top - giu) + 'px';
     el.style.transformOrigin = `${q.left + q.width / 2 - x}px ${su ? '100%' : '0'}`;
     rb = { el, btn, su };
     btn.setAttribute('aria-expanded', 'true');
@@ -5245,7 +5442,7 @@
     f.animate([{ transform: 'translate(-50%, -50%) scale(1)' }, { transform: `translate(calc(-50% + ${dx * .5}px), calc(-50% + ${dy * .5 - 34}px)) scale(1.7)`, offset: .45 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.7)` }], { duration: 380, easing: 'ease-in-out' }).onfinish = () => { f.remove(); emoBurst(cuore(), e); };
   }
   document.addEventListener('pointerdown', e => { if (rb && !rb.el.contains(e.target) && !rb.btn.contains(e.target)) chiudiRb(); }, true);
-  window.addEventListener('scroll', () => { if (rb && !rb.el.contains(document.activeElement?.closest?.('input'))) chiudiRb(); }, { passive: true });
+  window.addEventListener('scroll', () => { if (rb && Date.now() > rbFermo && !rb.el.contains(document.activeElement?.closest?.('input'))) chiudiRb(); }, { passive: true });
   document.addEventListener('keydown', e => { if (rb && e.key === 'Escape') { const { btn } = rb; e.stopPropagation(); chiudiRb(); btn.focus({ preventScroll: true }); } }, true);
   document.addEventListener('input', e => {
     const inp = e.target.closest('[data-emoin]');
@@ -5659,11 +5856,42 @@
     }
     sh.style.transform = ''; $('#backdrop').style.opacity = ''; seguiVelo();
   }));
+  // Con la tastiera aperta il foglio sale e si appoggia lì sopra. Lasciato fermo, l'iPhone spinge su tutta la schermata
+  // per far vedere la casella, e sotto spunta la pagina. #sotto riempie lo spazio dietro la tastiera
+  const sotto = document.createElement('div');
+  sotto.id = 'sotto'; document.body.append(sotto);
+  let foglioY = null;
+  function mettiFoglio() {
+    const sh = $('#sheet'), vv = window.visualViewport, el = document.activeElement, su = vv && sh.classList.contains('open') && sh.contains(el) && isField(el) && tastieraAperta();
+    const kb = su ? Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height))) : 0, alto = su ? Math.round(vv.height - 14) : 0, era = sh._kb;
+    if (!su && !era) return;
+    if (!era || !su || era[0] !== kb || era[1] !== alto) {
+      const top0 = sheetTop();
+      sh._kb = su ? [kb, alto] : null;
+      document.body.classList.toggle('foglio-su', !!su);
+      sh.style.bottom = su ? kb + 'px' : ''; sh.style.maxHeight = su ? alto + 'px' : '';
+      sotto.style.height = su ? `calc(100vh + ${kb}px)` : ''; if (su) sotto.style.backgroundColor = getComputedStyle(sh).backgroundColor;
+      if (moto() && !trai && sh.classList.contains('open') && !era !== !su) scivola(top0);
+    }
+    if (su) vediNelFoglio(el); else paginaFerma();
+  }
+  // l'iPhone può aver spostato la pagina per arrivare alla casella: torna dov'era quando si è aperto il foglio
+  function paginaFerma() {
+    if (foglioY !== null && Math.abs(window.scrollY - foglioY) > 1) window.scrollTo(0, foglioY);
+  }
+  // la casella in cui scrivi resta in vista, sopra il tasto in fondo
+  function vediNelFoglio(el) {
+    const sh = $('#sheet'), z = el.getBoundingClientRect(), b = sh.getBoundingClientRect(), go = sh.querySelector('.mk-go'), fondo = b.top + sh.clientHeight - (go && go.offsetWidth && getComputedStyle(go).position === 'sticky' && !go.contains(el) ? go.offsetHeight + 24 : 16);
+    if (z.bottom > fondo) sh.scrollTop += z.bottom - fondo;
+    else if (z.top < b.top + 12) sh.scrollTop -= b.top + 12 - z.top;
+  }
+  ['resize', 'scroll'].forEach(ev => window.visualViewport?.addEventListener(ev, mettiFoglio));
+  document.addEventListener('focusin', () => { if ($('#sheet')._kb) mettiFoglio(); });
   function openSheet(html) {
     clearTimeout(sheetTimer);
     // le bozze scritte in un foglio restano se si passa a un altro e si torna
     sheetFields().forEach(el => { sheetDrafts[`${el.form.dataset.form}|${el.name}`] = el.value; });
-    if (!$('#sheet').classList.contains('open')) lastFocus = document.activeElement;
+    if (!$('#sheet').classList.contains('open')) { lastFocus = document.activeElement; foglioY = window.scrollY; }
     const sh = $('#sheet'), wasOpen = sh.classList.contains('open') && !sh.hidden, prima = sh.dataset.kind || '';
     const kind = (html.match(/class="ps" data-kind="(\w+)"/) || [])[1] || (html.includes('class="new-head"') ? 'menu' : '');
     const metti = () => { sh.innerHTML = `<div class="sheet-grip"></div>${html}`; sh.classList.remove('su-dv'); sh.dataset.kind = kind; if (FOGLI[kind]) sh.dataset.f = FOGLI[kind][1]; else delete sh.dataset.f; };
@@ -5692,6 +5920,8 @@
     sh.classList.remove('open');
     $('#backdrop').classList.remove('open');
     document.body.classList.remove('sheet-open'); seguiVelo();
+    if (sh._kb) { document.activeElement?.blur?.(); paginaFerma(); }
+    foglioY = null;
     sheetTimer = setTimeout(() => { sh.hidden = true; }, 380);
     $('#meChip').setAttribute('aria-expanded', 'false');
     lastFocus?.focus?.({ preventScroll: true });
@@ -6113,26 +6343,48 @@
   // [colore, titolo, testo, dove porta, un pezzetto vero dell'app]. Nel pezzetto, .nw-pop salta fuori quando la scheda arriva al centro.
   const VERSIONE = '1.5', NEWS_VER = 19, LS_NEWS = 'casaDemk.newsSeen';
   let newsOra = false; // una volta sola per ogni apertura dell'app
-  const newsAncora = () => Number(localStorage.getItem(LS_NEWS) || 0) < NEWS_VER;
+  const newsAncora = () => nvCasa() ? Number(localStorage.getItem(LS_NOVCASA) || 0) < Number(nvCasa().pub) : Number(localStorage.getItem(LS_NEWS) || 0) < NEWS_VER;
   const nwChi = k => IDS.filter(p => p !== me())[k % Math.max(1, IDS.length - 1)] || me(), nwN = k => esc(nick(nwChi(k)));
   const nwR = (sx, t, sub, dx = '') => `<div class="nw-r">${sx}<span><b>${t}</b><small>${sub}</small></span>${dx}</div>`;
-  const NEWS = [
-    ['#c01f6c', 'Gli adesivi', 'Li trascini sui messaggi degli altri. Puoi farne uno da una foto, colorarlo e farlo ballare.', 'data-nvgo="bacheca"',
-      () => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), 'Il lavello l\'ho lavato io')}<em class="ad ad-w ad-0 nw-pop" style="right:5%;top:80%;--r:-7deg">bugia</em><em class="ad ad-e ef-balla nw-pop" style="left:36%;top:84%;--r:8deg">🤡</em></div>`],
-    ['#2f63d8', 'La Bacheca è un social', 'Foto, commenti, reazioni e quello che ti passa per la testa.', 'data-nvgo="bacheca"',
-      () => `<div class="nw-c">${nwR(av(nwChi(1)), nwN(1), 'Stasera pizza?', `<i class="nw-cuo nw-pop">${icon('cuore')}</i>`)}</div><div class="nw-c nw-ris nw-pop">${av(nwChi(2))}<b>Io due</b></div>`],
-    ['#b8500c', 'Si è rotto il forno?', 'Lo vedi subito in Oggi, bello grande, con chi ci pensa.', 'data-nvgo="oggi"',
-      () => `<div class="nw-c nw-rosso"><b>Il forno non chiude</b><div><u>Ci penso io</u><span class="nw-sti nw-pop">chi ci pensa?</span></div></div>`],
-    ['#8a4be0', 'La spesa', 'Segni cosa manca. Se uno è al super gli scrivi al volo cosa prendere.', 'data-nvgo="lista"',
-      () => `<div class="nw-c">${nwR(`<i class="nw-ok nw-pop">${icon('check')}</i>`, 'Carta igienica', `Presa da ${nwN(0)}`, '<span class="rec-p nw-pop">3,20 €</span>')}${nwR('<i class="nw-ok is-no"></i>', 'Caffè', 'Manca ancora')}</div>`],
-    ['#0c7a6d', 'I conti', 'In verde quello che ti devono, in rosso quello che devi tu.', 'data-nvgo="conti"',
-      () => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), 'Ti deve', '<b class="nw-si nw-pop">+12,50 €</b>')}${nwR(av(nwChi(1)), nwN(1), 'Gli devi', '<b class="nw-no nw-pop">−8,00 €</b>')}</div>`],
-    ['#9a4a06', 'Decidi tu', 'Chi va a prendere la pizza? Gira la ruota e non si discute.', 'data-ruota="1"',
-      () => `<div class="nw-ruo"><div>${[...Array(4)].map((_, k) => `<i style="rotate:${45 + k * 90}deg">${av(IDS[k % IDS.length])}</i>`).join('')}</div></div>`]
+  // I pezzi di interfaccia che si possono mettere in una scheda: [icona, nome, [scritta 1, di partenza], [scritta 2, di partenza], disegno]
+  const NV_COL = [['#c01f6c', 'Fucsia'], ['#2f63d8', 'Blu'], ['#b8500c', 'Arancio'], ['#7a3fd0', 'Viola'], ['#0c7a6d', 'Verde acqua'], ['#2b7a0b', 'Verde'], ['#c9302c', 'Rosso'], ['#2b3a9e', 'Notte']];
+  const NV_VAI = { '': 'Nessuna', oggi: 'Oggi', turni: 'Turni', lista: 'Spesa', conti: 'Conti', bacheca: 'Bacheca', ruota: 'Ruota' };
+  const NV_PEZZI = {
+    adesivi: ['adesivo', 'Adesivo', ['Messaggio', 'Il lavello l\'ho lavato io'], ['Adesivo', 't:bugia'], (a, b) => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), a)}<em class="nv-ad nw-pop">${riqAdesivo(b)}</em></div>`],
+    messaggio: ['chat', 'Messaggio', ['Messaggio', 'Stasera pizza?'], ['Risposta', 'Io due'], (a, b) => `<div class="nw-c">${nwR(av(nwChi(1)), nwN(1), a, `<i class="nw-cuo nw-pop">${icon('cuore')}</i>`)}</div>${b ? `<div class="nw-c nw-ris nw-pop">${av(nwChi(2))}<b>${b}</b></div>` : ''}`],
+    guasto: ['attrezzi', 'Avviso', ['Scritta', 'Il forno non chiude'], ['Tasto', 'Ci penso io'], (a, b) => `<div class="nw-c nw-rosso"><b>${a}</b><div>${b ? `<u>${b}</u>` : ''}<span class="nw-sti nw-pop">chi ci pensa?</span></div></div>`],
+    spesa: ['cart', 'Spesa', ['Cosa presa', 'Carta igienica'], ['Cosa che manca', 'Caffè'], (a, b) => `<div class="nw-c">${nwR(`<i class="nw-ok nw-pop">${icon('check')}</i>`, a, `Presa da ${nwN(0)}`, '<span class="rec-p nw-pop">3,20 €</span>')}${b ? nwR('<i class="nw-ok is-no"></i>', b, 'Manca ancora') : ''}</div>`],
+    conti: ['euro', 'Conti', ['Ti devono', '+12,50 €'], ['Devi tu', '−8,00 €'], (a, b) => `<div class="nw-c">${nwR(av(nwChi(0)), nwN(0), 'Ti deve', `<b class="nw-si nw-pop">${a}</b>`)}${b ? nwR(av(nwChi(1)), nwN(1), 'Gli devi', `<b class="nw-no nw-pop">${b}</b>`) : ''}</div>`],
+    turno: ['scopa', 'Turno', ['Turno', 'Oggi tocca a te'], ['Che cosa', 'Bagno'], (a, b) => `<div class="nw-c">${nwR(`<i class="nv-ic">${icon('bagno')}</i>`, a, b, `<span class="nv-fat nw-pop">${icon('check')}Fatto</span>`)}</div>`],
+    casella: ['stella', 'Casella', ['Titolo', 'Capodanno'], ['Testo', 'Si mangia alle 21'], (a, b) => `<div class="nv-cas"><b>${a}</b>${b ? `<small>${b}</small>` : ''}<em class="nw-pop">${riqAdesivo('t:i:corona')}</em></div>`],
+    tasto: ['plus', 'Tasto', ['Scritta sul tasto', 'Scrivi'], null, a => `<div class="nv-tas nw-pop">${icon('matita')}<b>${a}</b></div>`],
+    ruota: ['ruota', 'Ruota', null, null, () => `<div class="nw-ruo"><div>${[...Array(4)].map((_, k) => `<i style="rotate:${45 + k * 90}deg">${av(IDS[k % IDS.length])}</i>`).join('')}</div></div>`],
+    foto: ['camera', 'Foto', null, null, (a, b, x) => /^\w+$/.test(x.foto || '') ? `<div class="nv-foto nw-pop"><img data-fid="${x.foto}" alt="" ${typeof photoCache[x.foto] === 'string' && photoCache[x.foto] !== 'x' ? `src="${photoCache[x.foto]}"` : ''}></div>` : `<div class="nv-foto is-no">${icon('camera')}</div>`],
+    niente: ['x', 'Solo testo', null, null, () => '']
+  };
+  // le schede di partenza: c colore, t titolo, x testo, v dove porta, p pezzo, a e b le sue scritte
+  const NV_BASE = [
+    { c: 0, t: 'Gli adesivi', x: 'Li trascini sui messaggi degli altri. Puoi farne uno da una foto, colorarlo e farlo ballare.', v: 'bacheca', p: 'adesivi', a: 'Il lavello l\'ho lavato io', b: 't:bugia' },
+    { c: 1, t: 'La Bacheca è un social', x: 'Foto, commenti, reazioni e quello che ti passa per la testa.', v: 'bacheca', p: 'messaggio', a: 'Stasera pizza?', b: 'Io due' },
+    { c: 2, t: 'Si è rotto il forno?', x: 'Lo vedi subito in Oggi, bello grande, con chi ci pensa.', v: 'oggi', p: 'guasto', a: 'Il forno non chiude', b: 'Ci penso io' },
+    { c: 3, t: 'La spesa', x: 'Segni cosa manca. Se uno è al super gli scrivi al volo cosa prendere.', v: 'lista', p: 'spesa', a: 'Carta igienica', b: 'Caffè' },
+    { c: 4, t: 'I conti', x: 'In verde quello che ti devono, in rosso quello che devi tu.', v: 'conti', p: 'conti', a: '+12,50 €', b: '−8,00 €' },
+    { c: 5, t: 'Decidi tu', x: 'Chi va a prendere la pizza? Gira la ruota e non si discute.', v: 'ruota', p: 'ruota' }
   ];
+  // Quelle scritte dal gestore: config/novitaB è la bozza, config/novita quelle pubblicate = { titolo, ver, schede, pub, base }.
+  // Se esce un aggiornamento dell'app con novità sue (NEWS_VER più alto di base) tornano a vedersi quelle.
+  const LS_NOVCASA = 'casaDemk.novitaCasa', NV_MAX = 10;
+  const nvPuliti = n => ({ titolo: String(n.titolo ?? '').slice(0, 26), ver: String(n.ver ?? '').slice(0, 5), schede: Object.values(n.schede || {}).filter(x => x && NV_PEZZI[x.p]).map(x => ({ c: NV_COL[x.c] ? Number(x.c) : 0, t: String(x.t || ''), x: String(x.x || ''), v: x.v in NV_VAI ? x.v : '', p: x.p, a: String(x.a || ''), b: String(x.b || ''), foto: x.foto || '', fby: x.fby || '' })) });
+  const nvPartenza = () => nvPuliti({ titolo: 'È arrivata la', ver: VERSIONE, schede: NV_BASE });
+  const nvCasa = () => { const n = cfg().novita; return n && n.pub && Number(n.base) >= NEWS_VER && nvPuliti(n).schede.length ? n : null; };
+  const nvAttive = () => nvCasa() ? { ...nvPuliti(nvCasa()), pub: Number(nvCasa().pub) } : nvPartenza();
+  const nvBozza = () => nvPuliti(cfg().novitaB || nvAttive());
+  const nvCambiata = () => JSON.stringify(nvBozza()) !== JSON.stringify(nvPuliti(nvAttive()));
+  const nvScheda = (x, fuori = 'button') => { const P = NV_PEZZI[x.p], d = P[4](esc(x.a), x.p === 'adesivi' ? x.b : esc(x.b), x), via = x.v === 'ruota' ? 'data-ruota="1"' : x.v ? `data-nvgo="${x.v}"` : 'data-nwpiu="1"';
+    return `<${fuori} class="nw-s ${d ? '' : 'nv-solo'}" ${fuori === 'button' ? `${via} type="button"` : ''} style="--c:${NV_COL[x.c][0]}">${d ? `<span class="nw-m" aria-hidden="true">${d}</span>` : ''}<b class="nw-t">${esc(x.t)}</b><span class="nw-x">${esc(x.x)}</span></${fuori}>`; };
   // l'annuncio parte una volta sola, da un gestore: resta in Oggi e in Bacheca, e arriva la notifica a tutti
   const annTesto = `È arrivata la versione ${VERSIONE} di casa DEMK!`;
-  const daDire = () => isManager(me()) && !lim && cfg().detto !== VERSIONE;
+  const daDire = () => isManager(me()) && !lim && !nvCasa() && cfg().detto !== VERSIONE;
   function annuncia(b) {
     if (!daDire()) return;
     b.disabled = true;
@@ -6141,14 +6393,16 @@
       closeSheet(); colpo(null, 'Ora lo sanno tutti!', 'send', 30); toast('Avviso e notifica mandati', 'check');
     }).catch(() => { b.disabled = false; });
   }
-  function openNewsSheet() {
+  function openNewsSheet(bozza) {
+    const n = bozza ? nvBozza() : nvAttive(), L = ['d', 'e', 'm', 'k'];
     $('#sheet').dataset.locked = '0';
-    localStorage.setItem(LS_NEWS, String(NEWS_VER));
-    openSheet(`<div class="nw-h"><h2 id="sheetTitle">È arrivata la<span class="nw-v" aria-label="${VERSIONE}">${[...VERSIONE].map((x, i) => x === '.' ? '<u></u>' : `<i class="${i ? 'l-k' : 'l-d'}">${x}</i>`).join('')}</span></h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
-      <div class="nw-l" tabindex="0" role="group" aria-label="Le novità, scorri di lato">${NEWS.map(([col, t, x, v, m]) => `<button class="nw-s" ${v} style="--c:${col}" type="button"><span class="nw-m" aria-hidden="true">${m()}</span><b class="nw-t">${t}</b><span class="nw-x">${x}</span></button>`).join('')}</div>
-      <div class="nw-p" aria-hidden="true">${NEWS.map(() => '<i></i>').join('')}</div>
-      ${daDire() ? `<button class="btn btn-block nw-dillo" data-annuncia="1" type="button">${icon('send')}Dillo a tutti con una notifica</button>` : ''}
+    if (!bozza) { localStorage.setItem(LS_NEWS, String(NEWS_VER)); if (n.pub) localStorage.setItem(LS_NOVCASA, String(n.pub)); }
+    openSheet(`<div class="nw-h"><h2 id="sheetTitle">${esc(n.titolo)}${n.ver ? `<span class="nw-v" aria-label="${esc(n.ver)}">${[...n.ver].map((x, i) => x === '.' ? '<u></u>' : `<i class="l-${L[(i * 3 / 2 | 0) % 4]}">${esc(x)}</i>`).join('')}</span>` : ''}</h2><button class="x-btn" data-close type="button" aria-label="Chiudi">${icon('x')}</button></div>
+      <div class="nw-l" tabindex="0" role="group" aria-label="Le novità, scorri di lato">${n.schede.map(x => nvScheda(x)).join('')}</div>
+      <div class="nw-p" aria-hidden="true">${n.schede.map(() => '<i></i>').join('')}</div>
+      ${!bozza && daDire() ? `<button class="btn btn-block nw-dillo" data-annuncia="1" type="button">${icon('send')}Dillo a tutti con una notifica</button>` : ''}
       <button class="btn btn-block nw-ok2" data-nwpiu="1" type="button"></button>`);
+    fillPhotos();
     const l = $('#sheet .nw-l'), ss = [...l.children], p = [...$('#sheet .nw-p').children], ok = $('#sheet .nw-ok2');
     let at = -1;
     const segna = () => {
@@ -6187,7 +6441,7 @@
   // gli altri fogli: [disegno, colore]. Prendono lo stesso aspetto di quelli di "Che si fa?"
   const FOGLI = { pareggia: ['swap', 'viola'], mandaconto: ['send', 'viola'], contocon: ['euro', 'viola'], fissa: ['calendario', 'viola'], comprato: ['check', 'viola'], storico: ['grafico', 'viola'], chiedi: ['chat', 'viola'], preso: ['check', 'viola'], pagabol: ['doc', 'viola'], avvisi: ['alert', 'viola'], miahome: ['casa', 'viola'],
     pw: ['lock', 'blu'], msg: ['chat', 'blu'], faccenda: ['scopa', 'blu'], conto: ['clock', 'blu'], turno: ['calendario', 'blu'], persona: ['utenti', 'blu'], infocasa: ['wifi', 'blu'], numero: ['telefono', 'blu'], nota: ['casa', 'blu'], installa: ['scarica', 'blu'], forn: ['lampadina', 'blu'], contratto: ['doc', 'blu'],
-    premio: ['corona', 'rosa'], riquadro: ['stella', 'blu'], adesivo: ['adesivo', 'rosa'], pensiero: ['chat', 'blu'],
+    premio: ['corona', 'rosa'], riquadro: ['stella', 'blu'], novita: ['regalo', 'rosa'], adesivo: ['adesivo', 'rosa'], pensiero: ['chat', 'blu'],
     mia: ['lock', 'mia'], sirio: ['tram', 'rosso'], giorno: ['calendario', 'rosso'] };
   const foglio = (kind, title, back = '') => newHead(kind, title, back);
   // i fogli del "+": [icona, colore]. Il colore è quello del gruppo nella schermata "Che si fa?"
@@ -7269,14 +7523,13 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (d.adno) return adChiudi();
     if (d.adt && ad) return adTocca({ t: d.adt, r: storto(), s: 1 }, b);
     if (d.adfo && ad) return ad.togli ? adElimina(d.adfo) : adTocca({ t: 'foto', f: d.adfo, r: storto(), s: 1 }, b);
-    if (d.adcrea) return tgApri();
+    if (d.adcrea) { adTab = 'foto'; return tgApri(); }
+    if (d.adtab && ad) { adTab = d.adtab; ad.scrivi = false; adPannello(); adEntra(ad.box); return ad.box.querySelector('.ad-tab .on').focus({ preventScroll: true }); }
     if (d.adtogli && ad) { ad.togli = !ad.togli; return adPannello(); }
     if (d.adscrivi && ad) { ad.scrivi = true; adPannello(); return ad.box.querySelector('input').focus(); }
     if (d.adst) return adCambia(d.id, d.k, d.adst, b);
     if (d.gadst) return rbStile(b);
     if (d.gadcol) { adSegna(b); const x = adKey({ t: d.t, f: d.f }); return setPath(`config/ades/stili/${x}/${d.gadcol}`, d.gadcol === 'c' ? Number(d.v) : d.v || null).catch(() => {}); }
-    if (d.adgira) return adCambia(d.id, d.adgira, 'gira', b);
-    if (d.adgrande) return adCambia(d.id, d.adgrande, 'grande', b);
     if (d.adapri) return ad ? adChiudi() : adApri();
     if (d.tgfoto) return tgIn.click();
     if (d.tgincolla) return tgIncolla();
@@ -7461,7 +7714,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       closeSheet();
       return;
     }
-    if (/^g(riq|adn|facce)$/.test(f.dataset.form)) return gestForm(f);
+    if (/^g(riq|adn|facce|novt?)$/.test(f.dataset.form)) return gestForm(f);
     if (f.dataset.form === 'gsirio') {
       if (!isManager(me())) return;
       const day = f.day.value, fasce = f.tipo.value === 'fasce', err = $('#gsrErr'), nota = f.nota.value.trim().slice(0, 40);
@@ -7735,7 +7988,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
     if (el.matches('.input-eur') && !el.readOnly && el.value) setTimeout(() => { if (document.activeElement === el) el.select(); }, 0); // si riscrive subito la cifra
     if (el.matches('#sheet input.input')) el.setAttribute('enterkeyhint', dopo(el) ? 'next' : 'done');
     if (el.matches('.textarea')) cresci(el);
-    if (el.closest('#sheet, #gate')) setTimeout(() => vediCampo(el), 420);
+    if (el.closest('#sheet, #gate')) setTimeout(() => { mettiFoglio(); if (!$('#sheet')._kb) vediCampo(el); }, 420);
   });
   document.addEventListener('focusout', e => {
     const el = e.target;
