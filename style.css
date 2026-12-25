@@ -2538,7 +2538,7 @@ body.has-fab .screen { padding-bottom: 76px; }
   .hh .today-ic { width: 48px; height: 48px; }
 }
 @media (max-width: 345px) {
-  .today .hh .hero-kicker { font-size: 10.5px; letter-spacing: .02em; white-space: nowrap; }
+  .today .hh .hero-kicker { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
   #today .tt-go { padding: 0 12px; }
 }
 .al-more { min-height: 48px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--card); box-shadow: 0 4px 0 var(--line-b); color: var(--text); font: 600 16px/1 var(--fd); }
@@ -3954,36 +3954,55 @@ body.unboxing .nav { animation: navFade .3s .1s ease both; }
 #sheet:is([data-kind="ruota"], [data-f="rosa"]) { --c: #c01f6c; --cd: #8d1450; --cf: #fff; --t: #c01f6c; --td: #8d1450; --tr: 214, 36, 122; --tx: #a3155a; }
 :root[data-theme="night"] #sheet:is([data-kind="ruota"], [data-f="rosa"]) { --tx: #ff9cc9; }
 #sheet[data-kind="ruota"] .ps-ic { background: var(--t); color: #fff; box-shadow: 0 3px 0 var(--td); }
-#ruo > .sp-kick { margin: 16px 0 8px; }
+#ruo > .sp-kick { display: flex; justify-content: space-between; margin: 22px 0 10px; }
+.ruo-quanti { opacity: .75; }
 .ruo-f { display: flex; align-items: center; padding-right: 16px; border-radius: 18px; background: var(--card); box-shadow: 0 4px 0 var(--line-b); }
 .ruo-f[hidden] { display: none; }
 .ruo-f input { flex: 1; min-width: 0; height: 56px; padding: 0 8px 0 16px; border: 0; outline: 0; background: none; color: var(--text); font: 600 20px var(--fd); }
 .ruo-f:focus-within { box-shadow: 0 0 0 3px #d6247a; }
-.ruo-f > .ic { flex: none; width: 20px; height: 20px; color: var(--muted); }
 .ruo-a { margin-top: 12px; padding-right: 6px; }
 .ruo-a input { font-size: 18px; }
 .ruo-a input::placeholder { color: var(--muted); opacity: 1; }
 .ruo-a button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 14px; background: #d6247a; color: #fff; }
 .ruo-a .ic { width: 20px; height: 20px; }
-.ruo-q { display: flex; gap: 8px; margin: 0 -18px; padding: 12px 18px 6px; overflow-x: auto; scrollbar-width: none; }
+.ruo-q { display: flex; gap: 8px; margin: 0 -18px; padding: 4px 18px 6px; overflow-x: auto; scrollbar-width: none; }
 .ruo-q::-webkit-scrollbar { display: none; }
 .ruo-q button { flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: rgba(127, 127, 127, .16); color: inherit; font: 600 15px/1 var(--fd); }
-.ruo-q .on { display: none; } /* è già scritta sopra */
-.ruo-box { margin-top: 10px; padding: 28px 16px 10px; border-radius: 28px; background: #b01e63; box-shadow: 0 5px 0 #7d1245; color: #fff; }
-.ruo-w { position: relative; width: min(224px, 78%); margin: 0 auto; }
-.ruo-w > svg { display: block; width: 100%; border-radius: 50%; background: #fff; box-shadow: 0 0 0 5px #fff, 0 6px 0 5px rgba(0, 0, 0, .25); }
+.ruo-q .on { background: var(--t); color: #fff; }
+/* il palco: domanda, ruota e risultato stanno insieme */
+.ruo-box { position: relative; overflow: hidden; margin-top: 8px; padding: 12px 14px 14px; border-radius: 30px; background: #c01f6c; box-shadow: 0 6px 0 #8d1450; color: #fff; }
+.ruo-box::before { content: ""; position: absolute; left: 50%; top: 50%; width: 760px; height: 760px; margin: -380px 0 0 -380px; background: repeating-conic-gradient(rgba(255, 255, 255, .07) 0 12deg, transparent 12deg 24deg); pointer-events: none; }
+.ruo-box > * { position: relative; }
+.ruo-dom { display: flex; align-items: center; gap: 4px; padding-right: 14px; border-radius: 18px; background: rgba(0, 0, 0, .2); }
+.ruo-dom input { flex: 1; min-width: 0; height: 52px; padding: 0 0 0 16px; border: 0; outline: 0; background: none; color: #fff; font: 600 21px var(--fd); text-overflow: ellipsis; }
+.ruo-dom:focus-within { box-shadow: 0 0 0 3px #ffd21f; }
+.ruo-dom .ic { flex: none; width: 19px; height: 19px; }
+.ruo-w { width: min(292px, 100%); margin: 26px auto 0; -webkit-user-select: none; user-select: none; }
+.ruo-w > svg { display: block; width: 100%; border-radius: 50%; background: #3a0820; box-shadow: 0 8px 0 rgba(0, 0, 0, .28); }
 .ruo-w text { font-family: var(--fd); font-weight: 600; }
-.ruo-w > svg path { stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
-.ruo-w > svg g g { transition: opacity .3s; }
-#ruo .perso { opacity: .3; }
-.ruo-c { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 60px; height: 60px; margin: -30px 0 0 -30px; border: 0; border-radius: 20px; background: #fff; color: #b01e63; box-shadow: 0 4px 0 rgba(0, 0, 0, .25); }
-.ruo-c .ic { width: 32px; height: 32px; }
+.ruo-w path { stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+.ruo-l0 { fill: #ffd21f; }
+.ruo-l1 { fill: #fff; }
+.gira :is(.ruo-l0, .ruo-l1) { animation: ruoLuce .36s steps(1) infinite; }
+.gira .ruo-l1 { animation-delay: -.18s; }
+.esce :is(.ruo-l0, .ruo-l1) { fill: #ffd21f; animation: ruoLuce .22s steps(1) 4; }
+@keyframes ruoLuce { 0% { fill: #ffd21f; } 50% { fill: #9c2a60; } }
+.ruo-g > .perso { opacity: .42; transition: opacity .25s; }
+.ruo-g > .vinto { transform: scale(1.05); }
+/* il tasto copre tutta la ruota: si tocca dove si vuole */
+.ruo-c { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: #a3155a; }
+.ruo-c span { display: grid; place-items: center; width: 23%; aspect-ratio: 1; border-radius: 32%; background: #fff; box-shadow: 0 5px 0 rgba(0, 0, 0, .3); font: 600 19px/1 var(--fd); transition: transform .12s, box-shadow .12s; }
+.ruo-c:active span, .gira .ruo-c span { transform: translateY(4px); box-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
 .gira .ruo-c, .ferma .ruo-c { pointer-events: none; }
-.gira .ruo-c .ic { animation: spin 1s linear infinite; }
-.ruo-t { position: absolute; z-index: 1; left: 50%; top: -20px; width: 32px; height: 36px; margin-left: -16px; background: #ffd21f; clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: 50% 0; }
-.ruo-e { display: grid; place-items: center; min-height: 68px; margin-top: 14px; text-align: center; }
+.ferma .ruo-c span { opacity: .6; }
+.ruo-t { position: absolute; z-index: 1; left: 50%; top: -17px; width: 34px; height: 44px; margin-left: -17px; transform-origin: 50% 12px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .3)); }
+.ruo-t::before { content: ""; position: absolute; inset: 0; background: #ffd21f; clip-path: path("M17 0a15 15 0 0 1 15 15c0 9-9 15-15 29C11 30 2 24 2 15A15 15 0 0 1 17 0z"); }
+.ruo-t::after { content: ""; position: absolute; left: 11px; top: 9px; width: 12px; height: 12px; border-radius: 50%; background: #6d0f3b; }
+.ruo-t.trema { animation: ruoTrema .07s linear infinite alternate; }
+@keyframes ruoTrema { from { transform: rotate(-20deg); } to { transform: rotate(-28deg); } }
+.ruo-e { display: grid; place-items: center; min-height: 66px; margin-top: 18px; text-align: center; }
 .ruo-e small { font: 700 16px/1.2 var(--f); }
-.ruo-v { display: flex; align-items: center; gap: 12px; padding: 9px 20px 9px 9px; border-radius: 20px; background: #fff; color: #1b2030; box-shadow: 0 4px 0 rgba(0, 0, 0, .25); rotate: -2deg; }
+.ruo-v { display: flex; align-items: center; gap: 12px; padding: 9px 20px 9px 9px; border-radius: 20px; background: #fff; color: #1b2030; box-shadow: 0 4px 0 rgba(0, 0, 0, .28); rotate: -2deg; }
 .ruo-v b { font: 600 24px/1.1 var(--fd); overflow-wrap: anywhere; }
 .ruo-v i, .ruo-p i { display: grid; place-items: center; border-radius: 15px; background: var(--c); color: var(--o); font: normal 900 22px/1 var(--fd); }
 .ruo-v i { flex: none; width: 46px; height: 46px; }
@@ -3994,9 +4013,10 @@ body.unboxing .nav { animation: navFade .3s .1s ease both; }
 .ruo-p button:not(.on) { color: var(--muted); }
 .ruo-p button:not(.on) i { background: rgba(127, 127, 127, .22); color: var(--muted); box-shadow: none; }
 .ruo-p .ic { width: 22px; height: 22px; stroke-width: 3; }
-@media (prefers-reduced-motion: reduce) { .gira .ruo-c .ic { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ruo-w :is(.ruo-l0, .ruo-l1) { animation: none !important; } }
 #ruo .mk-go:disabled { opacity: .5; }
 .ruo-b { position: sticky; bottom: 10px; z-index: 3; display: flex; gap: 10px; margin-top: 18px; }
+.ruo-b::before { content: ""; position: absolute; z-index: -1; inset: -26px -18px -40px; background: linear-gradient(transparent, var(--bg) 24px); pointer-events: none; }
 #sheet .ruo-b .mk-go { position: static; flex: 1; margin: 0; padding: 0 12px; font-size: 17px; white-space: nowrap; }
 .ruo-d { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; padding: 0 10px; border: 0; border-radius: 18px; background: #2f63d8; box-shadow: 0 5px 0 #1f47a8; color: #fff; font: 600 17px/1 var(--fd); white-space: nowrap; }
 .ruo-d:active { transform: translateY(4px); box-shadow: 0 1px 0 #1f47a8; }
@@ -4469,6 +4489,8 @@ body.ap-su :is(#fab, #fabAd, #mia) { visibility: hidden; }
 .cm-b p { margin: 2px 0 0; font: 600 16px/1.35 var(--f); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .cm-su { display: block; margin-top: 4px; padding-left: 8px; border-left: 3px solid currentColor; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/1.3 var(--f); color: var(--sm); }
 .cm-f { display: flex; gap: 14px; }
+.cm-f button, .if-cod { position: relative; }
+.cm-f button::after, .if-cod::after { content: ""; position: absolute; inset: -7px; } /* più facili da prendere col dito */
 .cm-f button { min-height: 32px; padding: 0; border: 0; background: none; color: var(--sm); font: 600 14px/1 var(--fd); }
 .cm-h { position: absolute; top: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 46px; height: 52px; padding: 0; border: 0; background: none; color: inherit; }
 .cm-h .ic { width: 20px; height: 20px; }

@@ -3356,6 +3356,7 @@
   let aperto = ''; // il post allargato
   const apEl = document.createElement('section');
   apEl.id = 'aperto'; apEl.hidden = true;
+  apEl.addEventListener('click', e => { if (e.target.classList.contains('ap-bg')) chiudiAperto(); }); // toccando fuori si chiude
   apEl.setAttribute('role', 'dialog'); apEl.setAttribute('aria-modal', 'true');
   document.body.appendChild(apEl);
   const forma = r => { // dal riquadro a tutto lo spazio: si muovono solo posizione e ritaglio, così resta fluido
@@ -3381,10 +3382,10 @@
     const r0 = card.getBoundingClientRect(), bozza = card.querySelector('.cmf textarea')?.value;
     apEl.getAnimations({ subtree: true }).forEach(a => a.cancel());
     apEl.setAttribute('aria-label', `Commenti al post di ${p.author === me() ? 'te' : nick(p.author)}`);
-    apEl.innerHTML = `<div class="ap-bg" data-apchiudi="1"></div><article class="sp p-${p.author} ${tipoDi(p)}"><div class="sp-card">${testaDi(p, `<button class="sp-p ap-x" data-apchiudi="1" type="button" aria-label="Chiudi i commenti">${icon('x')}</button>`)}<div class="ap-s"><div class="ap-p"></div>${cmsHtml(p)}</div>${campoCm(p, 'Scrivi un commento…')}</div></article>`;
+    apEl.innerHTML = `<div class="ap-bg"></div><article class="sp p-${p.author} ${tipoDi(p)}"><div class="sp-card">${testaDi(p, `<button class="sp-p ap-x" data-apchiudi="1" type="button" aria-label="Chiudi i commenti">${icon('x')}</button>`)}<div class="ap-s"><div class="ap-p"></div>${cmsHtml(p)}</div>${campoCm(p, 'Scrivi un commento…')}</div></article>`;
     apEl.querySelector('.ap-p').innerHTML = apCorpo(p);
     apEl.hidden = false;
-    document.body.classList.add('ap-su');
+    document.body.classList.add('ap-su'); seguiVelo();
     mettiAperto(); fillPhotos();
     document.getElementById('post-' + id).classList.add('is-su');
     if (bozza) { const t = apEl.querySelector('textarea'); t.value = bozza; cfAlta(t); }
@@ -3404,7 +3405,7 @@
     if (dentro) { dentro.value = t.value; cfAlta(dentro); } // quello che stavi scrivendo resta nel post
     delete rispA[aperto]; aperto = '';
     if (apEl.contains(document.activeElement)) document.activeElement.blur();
-    document.body.classList.remove('ap-su');
+    document.body.classList.remove('ap-su'); seguiVelo();
     const fine = () => { if (aperto) return; apEl.hidden = true; apEl.innerHTML = ''; document.querySelectorAll('.is-su').forEach(x => x.classList.remove('is-su')); };
     if (subito || !card || !moto()) return fine();
     apEl.querySelector('.ap-s').scrollTo({ top: 0 });
@@ -5453,20 +5454,31 @@
   // la fascia dell'orario prende il colore di quello che ha sotto (Android e iPhone meno recenti; dagli altri lo legge il telefono)
   const velo = document.createElement('div');
   velo.id = 'velo'; document.body.append(velo);
-  velo.addEventListener('click', () => { if ($('#backdrop').classList.contains('open')) closeSheet(); });
-  // l'iPhone rilegge il colore solo quando cambia una misura: la striscia si allunga e si accorcia di un punto
-  const veloRileggi = () => velo.style.setProperty('--velo', velo.style.getPropertyValue('--velo') === '15px' ? '14px' : '15px');
+  velo.addEventListener('click', () => { if ($('#backdrop').classList.contains('open')) closeSheet(); else document.querySelector('#aperto:not([hidden]) .ap-bg')?.click(); });
+  // tutto quello che scurisce la pagina: se aggiungi una finestra nuova, mettila qui o la fascia in alto resta chiara
+  const VELI = '#aperto:not([hidden]) .ap-bg, #backdrop, .cf-bg, .lightbox';
+  // l'iPhone rilegge il colore quando un pezzo fisso compare o cambia misura: la striscia esce e rientra, un punto più alta o più bassa.
+  // Lo rifà anche poco dopo, perché se il telefono è occupato la prima volta la salta
+  let veloDopo = [];
+  function veloRileggi() {
+    velo.style.display = 'none'; void velo.offsetHeight; velo.style.display = '';
+    velo.style.setProperty('--velo', velo.style.getPropertyValue('--velo') === '15px' ? '14px' : '15px');
+  }
+  function veloRichiama() {
+    veloRileggi(); veloDopo.forEach(clearTimeout);
+    veloDopo = [160, 600, 1500].map(ms => setTimeout(veloRileggi, ms));
+  }
   function tintaAlto() {
     const meta = $('meta[name="theme-color"]'), g = $('#gate'), b = document.body.classList, su = g && !g.hidden && g.dataset.stage !== 'via', bg = su && g._chi && [...g.querySelectorAll('.gk-bg')].pop();
     const st = getComputedStyle(document.documentElement), c = su ? getComputedStyle(bg || g).backgroundColor : b.contains('has-head') && !b.contains('scrolled') ? st.getPropertyValue('--top-col') : st.getPropertyValue('--bg');
     if (!c.trim()) return;
     // sotto un foglio la pagina si scurisce: lo devono sapere anche le fasce dell'iPhone, che copiano il colore di quello che sta in cima
     const num = x => x.match(/[\d.]+/g).map(Number);
-    const veli = [...document.querySelectorAll('#backdrop, .cf-bg, .lightbox')].map(x => { const y = getComputedStyle(x), v = num(y.backgroundColor); return [...v.slice(0, 3), (v[3] ?? 1) * y.opacity]; }).filter(v => v[3] > .004);
+    const veli = [...document.querySelectorAll(VELI)].map(x => { const y = getComputedStyle(x), v = num(y.backgroundColor); return [...v.slice(0, 3), (v[3] ?? 1) * y.opacity]; }).filter(v => v[3] > .004);
     if (velo._k === (velo._k = c + veli.join('|'))) return; // scorrendo non si rifà il conto
     velo.style.backgroundColor = c;
     const scuro = `rgb(${veli.reduce((p, v) => p.map((x, i) => x + (v[i] - x) * v[3]), num(getComputedStyle(velo).backgroundColor).slice(0, 3)).map(Math.round).join(', ')})`;
-    veloRileggi();
+    veloRichiama();
     velo.style.backgroundColor = scuro; velo.classList.toggle('on', !!veli.length);
     document.documentElement.style.backgroundColor = veli.length ? scuro : '';
     if (meta) meta.content = scuro;
@@ -5480,9 +5492,9 @@
     veloVa = true;
     const passo = () => {
       tintaAlto();
-      if (performance.now() < veloFino || [...document.querySelectorAll('#backdrop, .cf-bg')].some(x => x.getAnimations?.().length)) return requestAnimationFrame(passo); // su un telefono lento la sfumatura può durare di più
+      if (performance.now() < veloFino || [...document.querySelectorAll(VELI)].some(x => x.getAnimations?.().length)) return requestAnimationFrame(passo); // su un telefono lento la sfumatura può durare di più
       veloVa = false;
-      veloRileggi(); // un ultimo ritocco, così l'iPhone riguarda il colore arrivato
+      veloRichiama();
     };
     passo();
   }
@@ -6223,23 +6235,34 @@
       ...ruo.amici.map((n, i) => ['a:' + n, n, ...RUO_COL[i % RUO_COL.length]])];
   }
   const ruoDentro = () => ruoChi().filter(x => !ruo.no.has(x[0])).slice(0, RUO_MAX);
+  const ruoP = (g, d) => { const a = (g - 90) * Math.PI / 180; return `${(Math.cos(a) * d).toFixed(2)} ${(Math.sin(a) * d).toFixed(2)}`; };
+  // il bordo con le lampadine sta fermo, gli spicchi girano
+  const RUO_BORDO = `<circle r="109" fill="none" stroke="#6d0f3b" stroke-width="18"/><circle r="117" fill="none" stroke="#fff" stroke-width="5"/>${Array.from({ length: 24 }, (_, i) => `<circle class="ruo-l${i % 2}" r="3.6" transform="translate(${ruoP(i * 15 + 7.5, 108.5)})"/>`).join('')}`;
   function ruoSvg(l) {
-    const n = l.length, P = (g, d) => { const a = (g - 90) * Math.PI / 180; return `${(Math.cos(a) * d).toFixed(2)} ${(Math.sin(a) * d).toFixed(2)}`; };
-    return l.map(([id, nome, c, on], i) => {
-      const a = i * 360 / n, b = (i + 1) * 360 / n, m = (a + b) / 2, corto = nome.length > 9 ? nome.slice(0, 8) + '…' : nome;
-      return `<g class="${ruo.chi && !ruo.gira && ruo.chi !== id ? 'perso' : ''}">${n === 1 ? `<circle r="100" fill="${c}"/>` : `<path d="M0 0L${P(a, 100)}A100 100 0 ${b - a > 180 ? 1 : 0} 1 ${P(b, 100)}Z" fill="${c}"/>`}<text transform="rotate(${m - 90}) translate(90 0)" text-anchor="end" dominant-baseline="central" fill="${on}" font-size="${n > 7 ? 12 : n > 5 ? 15 : 18}">${esc(corto)}</text></g>`;
-    }).join('');
+    const n = l.length, P = ruoP, vinto = !ruo.gira && ruo.chi;
+    const spicchio = ([id, nome, c, on], i) => {
+      const a = i * 360 / n, b = (i + 1) * 360 / n, m = (a + b) / 2, max = n === 6 ? 7 : 9, corto = nome.length > max ? nome.slice(0, max - 1) + '…' : nome;
+      const dentro = n > 6
+        ? `<text transform="rotate(${m - 90}) translate(90 0)" text-anchor="end" dominant-baseline="central" fill="${on}" font-size="12">${esc(corto)}</text>`
+        : `<g transform="rotate(${m}) translate(0 -${n > 4 ? 78 : 72})"><rect x="-15" y="-12" width="30" height="30" rx="9" fill="rgba(0,0,0,.24)"/><rect x="-15" y="-15" width="30" height="30" rx="9" fill="#fff"/><text text-anchor="middle" dominant-baseline="central" y="1" fill="#1b2030" font-size="21">${esc([...nome][0].toUpperCase())}</text><text class="ruo-n" text-anchor="middle" y="${n > 4 ? 31 : 34}" fill="${on}" font-size="${n > 5 ? 11.5 : n > 4 ? 13 : 16}">${esc(corto)}</text></g>`;
+      return `<g class="${!vinto ? '' : ruo.chi === id ? 'vinto' : 'perso'}">${n === 1 ? `<circle r="100" fill="${c}"/>` : `<path d="M0 0L${P(a, 100)}A100 100 0 ${b - a > 180 ? 1 : 0} 1 ${P(b, 100)}Z" fill="${c}"/>`}${dentro}</g>`;
+    };
+    // chi ha vinto si disegna per ultimo: quando si allarga sta sopra gli altri
+    const ordine = l.map((x, i) => [x, i]).sort((x, y) => (x[0][0] === vinto) - (y[0][0] === vinto));
+    return ordine.map(([x, i]) => spicchio(x, i)).join('') + (n > 1 ? l.map((_, i) => `<circle r="3" fill="#fff" transform="translate(${P(i * 360 / n, 96)})"/>`).join('') : '');
   }
   function ruoRidisegna() {
     const box = $('#ruo');
     if (!box) return;
     const tutti = ruoChi(), l = ruoDentro(), vince = ruo.chi && tutti.find(x => x[0] === ruo.chi);
-    box.querySelector('svg g').innerHTML = ruoSvg(l);
-box.querySelector('.ruo-p').innerHTML = tutti.map(([k, n, c, on]) => `<button class="${ruo.no.has(k) ? '' : 'on'}" data-ruochi="${esc(k)}" type="button" aria-pressed="${!ruo.no.has(k)}" style="--c:${c};--o:${on}"><i>${esc([...n][0].toUpperCase())}</i><span>${esc(n)}</span></button>`).join('') + `<button class="ruo-piu" data-ruopiu="1" type="button"><i>${icon('plus')}</i><span>Amico</span></button>`;
+    box.querySelector('.ruo-g').innerHTML = ruoSvg(l);
+    box.querySelector('.ruo-p').innerHTML = tutti.map(([k, n, c, on]) => `<button class="${ruo.no.has(k) ? '' : 'on'}" data-ruochi="${esc(k)}" type="button" aria-pressed="${!ruo.no.has(k)}" style="--c:${c};--o:${on}"><i>${esc([...n][0].toUpperCase())}</i><span>${esc(n)}</span></button>`).join('') + `<button class="ruo-piu" data-ruopiu="1" type="button"><i>${icon('plus')}</i><span>Amico</span></button>`;
     box.querySelectorAll('[data-ruoq]').forEach(b => b.classList.toggle('on', b.dataset.ruoq === ruo.q));
     const e = box.querySelector('.ruo-e'), nome = vince ? (vince[0] === me() ? 'Tocca a te!' : `Tocca a ${esc(vince[1])}!`) : '';
-e.innerHTML = ruo.gira ? '<small>Vediamo…</small>' : vince ? `<div class="ruo-v" style="--c:${vince[2]};--o:${vince[3]}"><i>${esc([...vince[1]][0].toUpperCase())}</i><b>${nome}</b></div>` : `<small>${l.length < 2 ? 'Servono almeno due persone' : `${l.length} in gioco`}</small>`;
-    box.querySelector('.ruo-w').classList.toggle('gira', ruo.gira); box.querySelector('.ruo-w').classList.toggle('ferma', !ruo.gira && l.length < 2);
+    e.innerHTML = ruo.gira ? '<small>Vediamo…</small>' : vince ? `<div class="ruo-v" style="--c:${vince[2]};--o:${vince[3]}"><i>${esc([...vince[1]][0].toUpperCase())}</i><b>${nome}</b></div>` : `<small>${l.length < 2 ? 'Servono almeno due persone' : 'Tocca la ruota per farla girare'}</small>`;
+    const w = box.querySelector('.ruo-w');
+    w.classList.toggle('gira', ruo.gira); w.classList.toggle('ferma', !ruo.gira && l.length < 2); w.classList.toggle('esce', !!vince && !ruo.gira);
+    box.querySelector('.ruo-quanti').textContent = `${l.length} in gioco`;
     const v = box.querySelector('.mk-go'); v.disabled = ruo.gira || l.length < 2; v.lastElementChild.textContent = vince ? 'Gira ancora' : 'Gira la ruota';
     box.querySelector('.ruo-d').hidden = !vince || ruo.gira;
   }
@@ -6247,12 +6270,13 @@ e.innerHTML = ruo.gira ? '<small>Vediamo…</small>' : vince ? `<div class="ruo-
     ruo = { q: RUO_Q[0], no: new Set(IDS.filter(p => isAway(p, todayUtc()))), amici: ruoAmici(), g: 0, gira: false, chi: '' };
     ruo.amici.forEach(n => ruo.no.add('a:' + n)); // gli amici dell'altra volta si toccano solo se ci sono
     openSheet(`${newHead('ruota', 'Decidi tu', back)}<div id="ruo">
-      <p class="sp-kick">Cosa si decide</p>
-      <form class="ruo-f" data-form="ruoq"><input name="q" maxlength="60" value="${esc(ruo.q)}" autocomplete="off" enterkeyhint="done" aria-label="Cosa bisogna decidere">${icon('matita')}</form>
       <div class="ruo-q">${RUO_Q.map(q => `<button data-ruoq="${q}" type="button">${q}</button>`).join('')}</div>
-      <div class="ruo-box"><div class="ruo-w"><i class="ruo-t"></i><svg viewBox="-104 -104 208 208" aria-hidden="true"><g></g></svg><button class="ruo-c" data-ruovai="1" type="button" tabindex="-1" aria-hidden="true">${icon('ruota')}</button></div>
-      <div class="ruo-e" role="status"></div></div>
-      <p class="sp-kick">Chi gioca</p>
+      <div class="ruo-box">
+        <form class="ruo-dom" data-form="ruoq"><input name="q" maxlength="60" value="${esc(ruo.q)}" autocomplete="off" enterkeyhint="done" aria-label="Cosa bisogna decidere">${icon('matita')}</form>
+        <div class="ruo-w"><i class="ruo-t"></i><svg viewBox="-120 -120 240 240" aria-hidden="true">${RUO_BORDO}<g class="ruo-g"></g></svg><button class="ruo-c" data-ruovai="1" type="button" tabindex="-1" aria-hidden="true"><span>Gira</span></button></div>
+        <div class="ruo-e" role="status"></div>
+      </div>
+      <p class="sp-kick">Chi gioca <span class="ruo-quanti"></span></p>
       <div class="ruo-p" role="group" aria-label="Chi gioca"></div>
       <form class="ruo-f ruo-a" data-form="ruoa" hidden><input name="n" maxlength="14" autocomplete="off" enterkeyhint="done" placeholder="Come si chiama?" aria-label="Aggiungi un amico"><button type="submit" aria-label="Aggiungi">${icon('plus')}</button></form>
       <div class="ruo-b"><button class="ruo-d" data-ruodillo="1" type="button" hidden>${icon('chat')}Scrivilo a tutti</button><button class="mk-go" data-ruovai="1" type="button">${icon('ruota')}<span>Gira la ruota</span></button></div>
@@ -6267,26 +6291,34 @@ e.innerHTML = ruo.gira ? '<small>Vediamo…</small>' : vince ? `<div class="ruo-
     const fine = -(i + .5) * fetta + (caso[1] / 2 ** 32 - .5) * fetta * .76, da = ruo.g, a = da + 1800 + (((fine - da) % 360) + 360) % 360;
     ruo.g = a; ruo.gira = true; ruo.chi = l[i][0];
     ruoRidisegna();
-    const g = $('#ruo svg g'), w = $('#ruo .ruo-w'), arriva = () => {
+    const g = $('#ruo .ruo-g'), w = $('#ruo .ruo-w'), arriva = () => {
       if (ruo !== io) return;
       ruo.gira = false; g.style.transform = `rotate(${a % 360}deg)`; ruoRidisegna();
       if (navigator.vibrate && !calm()) navigator.vibrate([20, 60, 40]);
-      coriandoli(w, 30, [l[i][2], '#ffd21f', '#fff', l[i][2]]);
       if (innerHeight < 760) $('#ruo .ruo-box').scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); // sui telefoni bassi il nome finirebbe sotto i tasti
-      if (moto()) $('#ruo .ruo-v')?.animate([{ transform: 'scale(.3) rotate(-12deg)', opacity: 0 }, { transform: 'scale(1.16) rotate(3deg)', opacity: 1, offset: .6 }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.3, 0, .3, 1)' });
+      if (!moto()) return;
+      // prima esce lo spicchio, poi arriva il nome, poi i coriandoli
+      $('#ruo .vinto')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)', offset: .5 }, { transform: 'scale(1.05)' }], { duration: 320, easing: 'ease-out' });
+      $('#ruo .ruo-v')?.animate([{ transform: 'translateY(-26px) scale(.5)', opacity: 0 }, { transform: 'translateY(3px) scale(1.06)', opacity: 1, offset: .65 }, { transform: 'none', opacity: 1 }], { duration: 340, delay: 140, easing: 'ease-out', fill: 'backwards' });
+      setTimeout(() => ruo === io && w.isConnected && coriandoli($('#ruo .ruo-v') || w, 24, [l[i][2], '#ffd21f', '#fff', l[i][2]]), 260);
     };
     w.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
     if (!moto()) return arriva();
-    g.animate([{ transform: `rotate(${da}deg)` }, { transform: `rotate(${a}deg)` }], { duration: 4200, easing: 'cubic-bezier(.12, .72, .08, 1)' }).onfinish = arriva;
-    // la linguetta in alto batte a ogni spicchio, sempre più piano
-    const t = $('#ruo .ruo-t'), t0 = performance.now(); let ult = -1;
-    const batti = () => {
+    // prende la rincorsa, gira, passa di poco il punto e torna indietro
+    const DUR = 3900, giro = x => ({ transform: `rotate(${x}deg)` }), oltre = Math.min(3, fetta * .09);
+    g.animate([{ ...giro(da), easing: 'ease-out' }, { ...giro(da - 16), offset: .07, easing: 'cubic-bezier(.22, .55, .12, 1)' }, { ...giro(a + oltre), offset: .93, easing: 'ease-in-out' }, giro(a)], { duration: DUR }).onfinish = arriva;
+    // la linguetta la spostano i pioli: tanto quando va veloce, un colpetto quando sta per fermarsi
+    const t = $('#ruo .ruo-t'); let ult = null, prima = null, ora0 = 0;
+    const batti = ora => {
       if (ruo !== io || !ruo.gira || !t.isConnected) return;
-      const m = getComputedStyle(g).transform.match(/matrix\(([^,]+), ([^,]+)/), k = m ? Math.floor((((Math.atan2(m[2], m[1]) * 180 / Math.PI) + 360) % 360) / fetta) : 0;
-      if (k !== ult) { ult = k; if (performance.now() - t0 > 900) t.animate([{ transform: 'rotate(-22deg)' }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); }
+      const m = getComputedStyle(g).transform.match(/matrix\(([^,]+), ([^,]+)/), x = m ? (Math.atan2(m[2], m[1]) * 180 / Math.PI + 360) % 360 : 0, k = Math.floor(x / fetta);
+      const v = prima === null ? 0 : ((x - prima + 540) % 360 - 180) / Math.max(1, ora - ora0); // gradi al millisecondo
+      if (ult !== null && k !== ult && Math.abs(v) < 1.2) t.animate([{ transform: `rotate(${v < 0 ? 10 : -Math.min(26, 12 + v * 40)}deg)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
+      t.classList.toggle('trema', Math.abs(v) >= 1.2);
+      ult = k; prima = x; ora0 = ora;
       requestAnimationFrame(batti);
     };
-    batti();
+    requestAnimationFrame(batti);
   }
   // Scrivi alla casa: un foglio vero, con qualche idea pronta
   // "Pizza o sushi?" → domanda + opzioni
