@@ -1637,7 +1637,7 @@
     const pct = Math.min(100, Math.max(0, (now - p.at) / (p.fine - p.at) * 100));
     if (mine) return `<section class="lvh is-mine ${doneL ? 'is-done' : ''}" data-lvat="${p.at}" data-lvfine="${p.fine}">
         <div class="lvh-ring" style="--p:${pct.toFixed(1)}"><span class="lvh-drum">${icon('bolle')}</span></div>
-        <div class="lvh-txt"><small>${doneL ? 'Lavatrice finita' : 'La tua lavatrice'}</small>
+        <div class="lvh-txt"><small>${doneL ? 'Lavatrice finita' : 'La tua lavatrice'}${lavName(p.prog) ? ` · ${lavName(p.prog)}` : ''}</small>
           <b class="lvh-clock" data-lvclock>${doneL ? 'Da stendere' : lvClock(p.fine - now)}</b>
           <span>${doneL ? `Finita alle ${hm(p.fine)}` : `Finisce alle ${hm(p.fine)}`}</span></div>
         <button class="lvh-act" data-delpost="${p.id}" type="button">${icon('check')}${doneL ? 'Stesa' : 'Tolgo'}</button>
@@ -1656,6 +1656,44 @@
     });
     if (ended && !$('#sheet:not([hidden])')) render();
   }, 1000);
+  // programmi della lavatrice (dal libretto): nome, gradi, chili, giri, descrizione, minuti di partenza (0: non scritti sul libretto)
+  // i minuti li cambia il gestore: config/lavatrice/{id}
+  const LAV_PROG = [
+    ['rapido', 'Rapido', '30°', '1 kg', '800 giri', 'Piccoli carichi poco sporchi', 0],
+    ['speciale', 'Speciale 39\u2019', '30°', '1 kg', '800 giri', 'Tessuti leggermente sporchi', 39],
+    ['cotone', 'Cotone', '30°', '7 kg', '1200 giri', 'Capi in cotone, anche colorati', 0],
+    ['eco', 'Eco 40-60', '40°', '7 kg', '1200 giri', 'Cotone normalmente sporco, da 40° e 60° insieme', 0],
+    ['sintetici', 'Sintetici', '40°', '3,5 kg', '1200 giri', 'Tessuti e colori diversi insieme', 0],
+    ['freddo', 'A freddo 20°', '20°', '7 kg', '1000 giri', 'Tessuti e colori diversi, a bassa temperatura', 0],
+    ['delicati', 'Delicati', '30°', '1,5 kg', '400 giri', 'Capi delicati', 0],
+    ['igiene', 'Igiene + 59\u2019', '60°', '1,5 kg', '1200 giri', 'Cotone da igienizzare, con vapore', 59],
+    ['vapore', 'Vapore fresco', '', '1 kg', '', 'Toglie pieghe e odori, senza detersivo', 0],
+    ['risciacquo', 'Risciacquo', '', '7 kg', '1000 giri', 'Solo risciacquo, per qualsiasi tessuto', 0],
+    ['centrifuga', 'Scarico e centrifuga', '', '7 kg', '1000 giri', 'Scarica l\u2019acqua e centrifuga', 0],
+    ['cestello', 'Pulizia cestello', '90°', '', '', 'Ogni 50 lavaggi, a cestello vuoto e senza detersivo', 0],
+  ];
+  const lavMin = p => +((cfg().lavatrice || {})[p[0]]) || p[6];
+  let lavEdit = false, lavSel = ''; // il gestore sta cambiando i tempi; programma scelto
+  const lavInfo = p => [p[2], p[3] && `max ${p[3]}`, p[4]].filter(Boolean).map((x, i) => `<i style="--i:${i}">${x}</i>`).join('');
+  const lavName = id => (LAV_PROG.find(x => x[0] === id) || [])[1] || '';
+  // il riquadro del programma scelto: cosa lava, quanto dura, Avvia
+  function lavPick(id) {
+    const p = LAV_PROG.find(x => x[0] === id), set = lavMin(p), m = set || 60;
+    return `<div class="lvs"><div class="lvs-top"><span class="lv-drum">${icon('lv_' + id)}</span><span class="lv-txt"><b>${p[1]}</b><span>${p[5]}</span></span></div>
+      <div class="lvs-chips">${lavInfo(p)}</div>
+      <div class="lv-step" data-min="${m}">
+        <button class="lv-pm" data-lavstep="-5" type="button" aria-label="Meno 5 minuti">−</button>
+        <span class="lv-val"><b id="lvVal">${lvDur(m)}</b><small id="lvEnd">fino alle ${hm(Date.now() + m * 60000)}</small></span>
+        <button class="lv-pm" data-lavstep="5" type="button" aria-label="Più 5 minuti">+</button>
+        <button class="lv-go" data-lavgo="1" data-prog="${id}" type="button">${icon('check')}Avvia</button>
+      </div>${set ? '' : '<p class="lvs-hint">Tempo non ancora impostato: regolalo con − e +.</p>'}</div>`;
+  }
+  function lavAvvia(m, prog) {
+    const now = Date.now(), lid = uid();
+    try { localStorage.setItem('casaDemk.lastProg', prog || ''); } catch (e) {}
+    setPath(`posts/${lid}`, { type: 'lavatrice', author: me(), at: now, fine: now + m * 60000, ...(prog ? { prog } : {}) }).then(() => toast(`Ti avviso alle ${hm(now + m * 60000)}`, 'bolle', 'ok', () => setPath(`posts/${lid}`, null).then(() => toast('Lavatrice tolta', 'check')).catch(() => {}))).catch(() => {});
+    closeSheet(); go('oggi');
+  }
   function openLavSheet() {
     $('#sheet').dataset.locked = '0';
     const now = Date.now();
@@ -1668,27 +1706,29 @@
       const left = Math.max(1, Math.round((cur.fine - now) / 60000));
       hero = `<div class="lv-hero ${doneL ? 'is-done' : 'is-run'}">
         <span class="lv-drum">${icon('bolle')}</span>
-        <div class="lv-txt"><small>${doneL ? 'Finita' : 'In corso'}</small><b>${doneL ? (mine ? 'È ora di stendere' : `Da stendere: è di ${esc(nick(cur.author))}`) : mine ? 'La tua lavatrice' : `Lavatrice di ${esc(nick(cur.author))}`}</b>
+        <div class="lv-txt"><small>${doneL ? 'Finita' : 'In corso'}${lavName(cur.prog) ? ` · ${lavName(cur.prog)}` : ''}</small><b>${doneL ? (mine ? 'È ora di stendere' : `Da stendere: è di ${esc(nick(cur.author))}`) : mine ? 'La tua lavatrice' : `Lavatrice di ${esc(nick(cur.author))}`}</b>
           <span>${doneL ? `Finita alle ${hm(cur.fine)}` : `Finisce alle ${hm(cur.fine)} · tra ${left < 60 ? left + ' min' : Math.floor(left / 60) + ' h ' + String(left % 60).padStart(2, '0')}`}</span></div>
         ${doneL ? '' : `<span class="lv-bar"><i style="--w:${pct}%"></i></span>`}
         ${mine ? `<div class="lv-acts">${doneL ? '' : `<button class="lv-act lv-more" data-lavmore="${cur.id}" type="button">${icon('plus')}10 min</button>`}<button class="lv-act" data-delpost="${cur.id}" data-closeafter="1" type="button">${icon('check')}${doneL ? 'Stesa' : 'Tolgo'}</button></div>${coda.length ? `<p class="lv-coda">${esc(listNames(coda))} ${coda.length === 1 ? 'aspetta' : 'aspettano'} che si liberi</p>` : ''}` : doneL ? '' : `<div class="lv-acts"><button class="lv-act ${aspetto ? 'is-on' : ''}" data-lavavv="${cur.id}" type="button" aria-pressed="${aspetto}">${icon(aspetto ? 'check' : 'alert')}${aspetto ? 'Ti avviso io' : 'Avvisami quando è libera'}</button></div>`}
       </div>`;
     }
-    const opts = [[30, '30', 'min', 'Rapido'], [45, '45', 'min', 'Misti'], [60, '1', 'ora', 'Sintetici'], [90, '1:30', 'ore', 'Cotone'], [120, '2', 'ore', 'Lenzuola'], [180, '3', 'ore', 'Eco']];
-    let lastM = 0;
-    try { lastM = +localStorage.getItem('casaDemk.lastLav') || 0; } catch (e) {}
-    const custom = lastM && !opts.some(o => o[0] === lastM) ? lastM : 75;
+    let lastP = '';
+    try { lastP = localStorage.getItem('casaDemk.lastProg') || ''; } catch (e) {}
+    lavSel = LAV_PROG.some(p => p[0] === lastP) ? lastP : 'cotone';
+    const mgr = isManager(me()); if (!mgr) lavEdit = false;
+    const progs = lavEdit
+      ? `<div class="lvp-list">${LAV_PROG.map(p => `<label class="lvp"><span class="lvp-ic">${icon('lv_' + p[0])}</span><b>${p[1]}</b><input class="lvp-in" type="number" inputmode="numeric" min="1" max="300" data-lavt="${p[0]}" value="${lavMin(p) || ''}" placeholder="–"><small>min</small></label>`).join('')}</div>`
+      : (() => {
+        const tile = (p, i) => { const m = lavMin(p), on = p[0] === lavSel; return `<button class="lvg-t lvg-${p[0]} ${on ? 'on' : ''}" style="--i:${i}" data-lavsel="${p[0]}" type="button" aria-pressed="${on}">${p[0] === lastP ? '<em class="lv-last">Ultima</em>' : ''}${icon('lv_' + p[0])}<span class="lv-name">${p[1]}</span>${m ? `<b>${m < 60 ? `${m}<em>min</em>` : `${Math.floor(m / 60)}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''}<em>${m < 120 && !(m % 60) ? 'ora' : 'ore'}</em>`}</b><small>fino alle ${hm(now + m * 60000)}</small>` : '<b class="lvg-no">–</b><small>da impostare</small>'}</button>`; };
+        const extra = ['risciacquo', 'centrifuga', 'cestello'];
+        return `<div class="lvg">${LAV_PROG.filter(p => !extra.includes(p[0])).map(tile).join('')}</div><p class="sp-kick lv-kick">Solo funzioni</p><div class="lvg">${LAV_PROG.filter(p => extra.includes(p[0])).map((p, i) => tile(p, i + 9)).join('')}</div>`;
+      })();
     openSheet(`${newHead('lav', 'Lavatrice')}
       ${hero || `<div class="lv-hero is-free"><span class="lv-drum">${icon('bolle')}</span><div class="lv-txt"><small>Libera</small><b>Puoi metterla adesso</b></div></div>`}
-      ${cur && cur.author === me() ? '' : `${shKick(!cur ? 'Scegli il programma' : now < cur.fine ? 'Ne metti un\'altra?' : 'Metti la tua: quanto dura?')}
-      <div class="lv-grid">${opts.map(([m, n, u, name], i) => `<button class="lv-opt ${m === lastM ? 'is-last' : ''}" data-lav="${m}" type="button" style="--i:${i}">${m === lastM ? '<em class="lv-last">Ultima</em>' : ''}<span class="lv-name">${name}</span><b>${n}<em>${u}</em></b><small>fino alle ${hm(now + m * 60000)}</small></button>`).join('')}</div>
-      <p class="sp-kick lv-kick">Un altro tempo</p>
-      <div class="lv-step" data-min="${custom}">
-        <button class="lv-pm" data-lavstep="-5" type="button" aria-label="Meno 5 minuti">−</button>
-        <span class="lv-val"><b id="lvVal">${lvDur(custom)}</b><small id="lvEnd">fino alle ${hm(now + custom * 60000)}</small></span>
-        <button class="lv-pm" data-lavstep="5" type="button" aria-label="Più 5 minuti">+</button>
-        <button class="lv-go" data-lavgo="1" type="button">${icon('check')}Avvia</button>
-      </div>`}
+      ${lavEdit ? `${shKick('Minuti di ogni programma')}${progs}<button class="lv-go lvp-btn" data-lavsave="1" type="button">${icon('check')}Salva i tempi</button>` : cur && cur.author === me() ? '' : `${shKick(!cur ? 'Scegli il programma' : now < cur.fine ? 'Ne metti un\'altra?' : 'Metti la tua')}
+      ${progs}
+      <div id="lvPick">${lavPick(lavSel)}</div>`}
+      ${mgr && !lavEdit ? `<button class="lv-act lvp-btn" data-lavedit="1" type="button">${icon('clock')}Cambia i tempi</button>` : ''}
       <p class="lv-foot">${icon('clock')}${cur && cur.author === me() ? 'Ti arriva una notifica quando finisce.' : 'Quando ha finito ti arriva una notifica.'}</p>`);
   }
   const lvDur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`;
@@ -6426,12 +6466,30 @@
     if (!n) return closeSheet();
     l.scrollTo({ left: n.offsetLeft - (l.clientWidth - n.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' });
   }
+  // l'arrivo della lavatrice nuova: una volta sola su ogni telefono, senza toccare le Novità del gestore
+  const LS_LAVY = 'casaDemk.lavy';
+  function openLavySheet() {
+    $('#sheet').dataset.locked = '0';
+    openSheet(`<div class="lavy">
+      <div class="lavy-m" aria-hidden="true"><i class="lavy-b"></i><i class="lavy-b"></i><i class="lavy-b"></i>
+        <div class="lavy-box"><span class="lavy-top"><u></u><u></u><em></em></span><span class="lavy-obo"><span class="lavy-water"></span><span class="lavy-cl">${icon('lv_speciale')}</span></span></div></div>
+      <h2 id="sheetTitle">Lavy-amo tutto!!</h2>
+      <p class="lavy-s">È arrivata la piccola Lavy</p>
+      <p class="lavy-x">La lavatrice nuova: fino a 7 kg e 12 programmi. Scegli quello giusto, premi Avvia e quando ha finito ti avviso.</p>
+      <button class="btn btn-block lavy-go" data-lavygo="1" type="button">${icon('bolle')}Conosci Lavy</button>
+      <button class="btn btn-block lavy-no" data-close="1" type="button">Dopo</button>
+    </div>`);
+  }
   function maybeNews() {
     if (!me() || !ready || lim || $('#gate')?.hidden === false) return;
     // al primo ingresso (e a ogni apertura finché non è fatto) si sceglie la propria password
     if (needPass() && !passAsked && !$('#sheet').classList.contains('open')) { passAsked = true; return openPassSheet(true); }
-    if (passAsked || newsOra || !newsAncora()) return;
+    if (passAsked || newsOra) return;
+    let lavy = false;
+    try { lavy = !localStorage.getItem(LS_LAVY); } catch (e) {}
+    if (!lavy && !newsAncora()) return;
     if ($('#sheet').classList.contains('open')) return;
+    if (lavy) { newsOra = true; localStorage.setItem(LS_LAVY, '1'); return openLavySheet(); }
     newsOra = true;
     openNewsSheet();
   }
@@ -7164,10 +7222,22 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       setPath(`posts/${d.sathx}/comments/${uid()}`, { author: me(), re: d.c, thanks: true, text: '', at: Date.now() }).then(() => toast('Grazie mandato!', 'cuore', 'ok')).catch(() => {});
       return;
     }
-    if (d.lav === 'open') return openLavSheet();
+    if (d.lav === 'open') { lavEdit = false; return openLavSheet(); }
+    if (d.lavygo) { lavEdit = false; return openLavSheet(); }
+    if (d.lavedit) { lavEdit = true; return openLavSheet(); }
+    if (d.lavsave) {
+      const t = {};
+      document.querySelectorAll('[data-lavt]').forEach(i => { const m = Math.round(+i.value); if (m > 0) t[i.dataset.lavt] = Math.min(300, m); });
+      return void setPath('config/lavatrice', Object.keys(t).length ? t : null).then(() => { lavEdit = false; toast('Tempi salvati', 'check'); if (!$('#sheet').hidden) openLavSheet(); }).catch(() => {});
+    }
+    if (d.lavsel) {
+      lavSel = d.lavsel; $('#lvPick').innerHTML = lavPick(lavSel);
+      document.querySelectorAll('.lvg-t').forEach(x => { const on = x.dataset.lavsel === lavSel; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      return;
+    }
     if (d.lavstep) {
-      const box = b.closest('.lv-step'), m = Math.max(10, Math.min(300, +box.dataset.min + Number(d.lavstep)));
-      box.dataset.min = m; $('#lvVal').textContent = lvDur(m); $('#lvEnd').textContent = 'fino alle ' + hm(Date.now() + m * 60000);
+      const box = b.closest('.lv-step'), m = Math.max(5, Math.min(300, +box.dataset.min + Number(d.lavstep)));
+      box.dataset.min = m; $('#lvVal').textContent = lvDur(m); $('#lvVal').animate?.([{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: document.body.closest('.calm') ? 0 : 220, easing: 'ease-out' }); $('#lvEnd').textContent = 'fino alle ' + hm(Date.now() + m * 60000);
       return;
     }
     if (d.lavavv) {
@@ -7179,16 +7249,21 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       const p = state.posts[d.lavmore];
       if (!p || p.author !== me()) return;
       const fine = Math.max(p.fine, Date.now()) + 10 * 60000;
-      setPath(`posts/${uid()}`, { type: 'lavatrice', author: me(), at: p.at, fine, ...(p.going ? { going: p.going } : {}) }).then(() => setPath(`posts/${d.lavmore}`, null)).then(() => { toast(`Ok, ti avviso alle ${hm(fine)}`, 'bolle'); if (!$('#sheet').hidden) openLavSheet(); }).catch(() => {});
+      setPath(`posts/${uid()}`, { type: 'lavatrice', author: me(), at: p.at, fine, ...(p.prog ? { prog: p.prog } : {}), ...(p.going ? { going: p.going } : {}) }).then(() => setPath(`posts/${d.lavmore}`, null)).then(() => { toast(`Ok, ti avviso alle ${hm(fine)}`, 'bolle'); if (!$('#sheet').hidden) openLavSheet(); }).catch(() => {});
       return;
     }
+    if (d.lavgo) {
+      const card = b.closest('.lvs');
+      if (card && !b.closest('.calm') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (card.classList.contains('is-go')) return;
+        card.classList.add('is-go');
+        const min = +b.closest('.lv-step').dataset.min;
+        return void setTimeout(() => lavAvvia(min, d.prog), 550);
+      }
+    }
     if (d.lav || d.lavgo) {
-      const m = d.lavgo ? +b.closest('.lv-step').dataset.min : Number(d.lav), now = Date.now();
-      try { localStorage.setItem('casaDemk.lastLav', m); } catch (e) {}
-      const lid = uid();
-      setPath(`posts/${lid}`, { type: 'lavatrice', author: me(), at: now, fine: now + m * 60000 }).then(() => toast(`Ti avviso alle ${hm(now + m * 60000)}`, 'bolle', 'ok', () => setPath(`posts/${lid}`, null).then(() => toast('Lavatrice tolta', 'check')).catch(() => {}))).catch(() => {});
-      closeSheet(); go('oggi');
-      return;
+      const m = d.lavgo ? +b.closest('.lv-step').dataset.min : Number(d.lav);
+      return lavAvvia(m, d.prog);
     }
     if (d.ospiti) return openOspitiSheet();
     if (mk && $('#mk')) {

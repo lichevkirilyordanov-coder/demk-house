@@ -5304,3 +5304,117 @@ body:not(.foglio-su) #sotto { display: none; }
 .gestione .nv-ved { background: var(--card); color: var(--text); box-shadow: 0 4px 0 var(--line-b); }
 .gestione .nv-pub { background: #2b8000; color: #fff; box-shadow: 0 5px 0 #1c5605; }
 .gestione .nv-pub.is-avv { background: #c01f6c; box-shadow: 0 5px 0 #8d1450; }
+
+/* lavatrice: programma scelto, riquadri dei programmi, tempi del gestore */
+.lvs { padding: 16px; border-radius: 22px; background: #0b71aa; color: #fff; box-shadow: 0 5px 0 #0a5c8a; margin-bottom: 18px; animation: lvIn .4s var(--spring) both; }
+.lvs-top { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+.lvs .lv-drum .ic { animation: lvSwing 2.4s ease-in-out infinite; }
+.lvs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; min-height: 24px; }
+.lvs-chips i { font: 800 12px/1 var(--f); font-style: normal; padding: 6px 10px; border-radius: 99px; background: rgba(255, 255, 255, .22); animation: tdPop .4s var(--spring) both; animation-delay: calc(.08s + var(--i) * .06s); }
+.lvs .lv-step, :root[data-theme="day"] #sheet .lvs .lv-step { background: rgba(0, 0, 0, .18); color: #fff; box-shadow: none; animation: none; }
+.lvs .lv-val b { display: inline-block; }
+.lvs .lv-val small { color: rgba(255, 255, 255, .85); }
+.lvs .lv-pm { background: rgba(255, 255, 255, .22); color: #fff; box-shadow: 0 3px 0 rgba(0, 0, 0, .15); }
+#sheet .lvs .lv-go { background: #fff; color: #0a669a; box-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+.lvs-hint { margin: 10px 2px 0; font-size: 12px; font-weight: 700; opacity: .9; }
+.lvg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lvg-t { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 118px; padding: 12px 3px 10px; border: 0; border-radius: 18px; background: rgba(28, 176, 246, .14); color: var(--text); box-shadow: 0 4px 0 rgba(17, 128, 184, .35); animation: lvTile .5s var(--spring) both; animation-delay: calc(.04s + var(--i, 0) * .035s); transition: transform .18s var(--spring), background-color .2s; }
+:root[data-theme="day"] .lvg-t { background: linear-gradient(rgba(28, 176, 246, .14) 0 0), var(--card); }
+.lvg-t .ic { width: 24px; height: 24px; color: #1cb0f6; }
+.lvg-t .lv-name { text-align: center; line-height: 1.15; font-size: 11px; }
+.lvg-t b { font: 600 25px/1 var(--fd); color: #1cb0f6; }
+.lvg-t b em { margin-left: 3px; font: 900 11px/1 var(--f); font-style: normal; text-transform: uppercase; }
+.lvg-t small { font-size: 11px; font-weight: 800; color: var(--muted); line-height: 1; white-space: nowrap; }
+.lvg-t .lvg-no { font-size: 13px; }
+.lvg-t:active { transform: scale(.93); }
+.lvg-t.on, :root[data-theme="day"] .lvg-t.on { background: #0b71aa; color: #fff; box-shadow: 0 4px 0 #0a4f78; transform: translateY(-3px); }
+.lvg-t.on .ic, .lvg-t.on b, .lvg-t.on small, .lvg-t.on .lv-name, :root[data-theme="day"] .lvg-t.on b { color: #fff; }
+:root[data-theme="day"] .lvg-t:not(.on) .ic, :root[data-theme="day"] .lvg-t:not(.on) b { color: #0a669a; }
+/* il programma scelto si muove a modo suo */
+.lvg-t.on .ic { animation: lvSwing 2.4s ease-in-out infinite; }
+.lvg-t.on.lvg-rapido .ic { animation: lvDash .9s ease-in-out infinite; }
+.lvg-t.on:is(.lvg-freddo, .lvg-centrifuga, .lvg-cestello) .ic { animation: lvSpin 3s linear infinite; }
+.lvg-t.on:is(.lvg-vapore, .lvg-risciacquo, .lvg-delicati) .ic { animation: lvFloat 1.8s ease-in-out infinite; }
+/* il riquadro resta in basso, sotto il pollice */
+#lvPick { position: sticky; bottom: 0; z-index: 3; margin-top: 16px; }
+#lvPick .lvs { margin-bottom: 4px; box-shadow: 0 5px 0 #0a5c8a, 0 -10px 24px rgba(0, 0, 0, .28); }
+.lvs-top, .lvs-chips { animation: lvSlide .32s var(--spring) both; }
+.lvs.is-go .lv-drum .ic { animation: lvSpin .55s cubic-bezier(.5, 0, .7, .4) both; }
+.lvs.is-go { animation: lvGo .55s ease-in both; }
+@keyframes lvTile { from { opacity: 0; transform: translateY(16px) scale(.85); } }
+@keyframes lvSlide { from { opacity: 0; transform: translateX(14px); } }
+@keyframes lvDash { 50% { transform: translateX(5px); } }
+@keyframes lvFloat { 50% { transform: translateY(-5px); } }
+@keyframes lvGo { 30% { transform: scale(.96); } 100% { transform: scale(1.02); } }
+/* bolle che salgono mentre lava */
+.lv-hero.is-run { overflow: hidden; isolation: isolate; }
+.lv-hero.is-run::before, .lv-hero.is-run::after { content: ""; position: absolute; z-index: -1; bottom: -20px; left: 58%; width: 16px; height: 16px; border-radius: 50%; background: rgba(255, 255, 255, .18); box-shadow: 42px 14px 0 -3px rgba(255, 255, 255, .16), 84px -4px 0 2px rgba(255, 255, 255, .1); animation: lvRise 4s ease-in infinite; }
+.lv-hero.is-run::after { left: 30%; width: 10px; height: 10px; animation-delay: 2s; }
+@keyframes lvRise { from { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } to { transform: translateY(-190px); opacity: 0; } }
+@keyframes lvIn { from { opacity: 0; transform: scale(.94); } }
+@keyframes lvSwing { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
+@media (prefers-reduced-motion: reduce) { .lvs, .lvs .lv-drum .ic, .lvs-top, .lvs-chips, .lvs-chips i, .lvg-t, .lvg-t.on.lvg-t .ic, .lv-hero.is-run::before, .lv-hero.is-run::after { animation: none; } }
+.lvp-list { display: flex; flex-direction: column; gap: 8px; }
+.lvp { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 16px; background: rgba(28, 176, 246, .13); color: var(--text); }
+.lvp-ic { display: flex; color: #1cb0f6; }
+.lvp-ic .ic { width: 26px; height: 26px; }
+.lvp b { flex: 1; font: 800 14px var(--f); }
+.lvp small { font: 800 12px var(--f); color: var(--muted); }
+.lvp-in { width: 64px; padding: 9px 4px; border: 0; border-radius: 11px; background: var(--card); color: var(--text); font: 800 16px var(--f); text-align: center; }
+.lvp-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 14px; }
+/* "Cambia i tempi" è solo per il gestore: resta discreto */
+.lvp-btn[data-lavedit] { background: rgba(127, 127, 127, .14); color: var(--muted); box-shadow: none; }
+/* riquadro scelto compatto: non deve coprire i programmi */
+#lvPick .lvs { padding: 12px; }
+.lvs .lv-drum { width: 46px; height: 46px; }
+.lvs .lv-drum .ic { width: 25px; height: 25px; }
+.lvs .lv-txt { gap: 2px; }
+.lvs .lv-txt b { font-size: 19px; }
+.lvs .lv-txt span { font-size: 12.5px; line-height: 1.25; }
+.lvs .lvs-chips { margin: 8px 0; min-height: 0; }
+.lvs .lvs-chips i { padding: 4px 9px; font-size: 11.5px; }
+#sheet .lvs .lv-step { padding: 6px; gap: 6px; }
+.lvs .lv-val { flex: 1; min-width: 0; }
+.lvs .lv-pm { flex: none; }
+.lvs-hint { margin-top: 7px; font-size: 11.5px; }
+.lvg-t b.lvg-no, .lvg-t.on b.lvg-no, :root[data-theme="day"] .lvg-t b.lvg-no { color: var(--muted); }
+.lvg-t.on b.lvg-no { color: #fff; }
+@media (max-width: 360px) {
+  .lvs .lv-pm { width: 34px; }
+  .lvs .lv-val b { font-size: 18px; }
+  .lvs .lv-val small { font-size: 10.5px; }
+  #sheet .lvs .lv-go { padding: 0 9px; }
+  .lvs .lv-go .ic { display: none; }
+}
+/* schermi bassi: il riquadro non resta appiccicato, se no copre tutto */
+@media (max-height: 650px) { #lvPick { position: static; } }
+:root[data-theme="day"] .lvg-t.on b.lvg-no { color: #fff; }
+/* l'acqua che ondeggia sul fondo mentre lava */
+.lv-hero.is-run .lv-bar i { background: repeating-linear-gradient(115deg, #fff 0 10px, #cfeeff 10px 20px); background-size: 44px 100%; animation: lvFill .8s var(--spring) both, lvFlow 1s linear infinite; }
+@keyframes lvFlow { to { background-position: 44px 0; } }
+/* schermata di Lavy */
+.lavy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 6px 4px 4px; }
+.lavy h2 { margin: 10px 0 0; font: 700 32px/1.05 var(--fd); animation: tdPop .55s var(--spring) .25s both; }
+.lavy-s { margin: 0; font: 600 19px/1.2 var(--fd); color: #1cb0f6; animation: lvIn .4s ease .45s both; }
+:root[data-theme="day"] .lavy-s { color: #0a669a; }
+.lavy-x { margin: 4px 0 10px; max-width: 300px; font-size: 14.5px; font-weight: 800; line-height: 1.35; color: var(--muted); animation: lvIn .4s ease .6s both; }
+.lavy-go { display: flex; align-items: center; justify-content: center; gap: 8px; background: #0b71aa; color: #fff; box-shadow: 0 4px 0 #0a4f78; animation: tdPop .5s var(--spring) .7s both; }
+.lavy-no { background: none; box-shadow: none; color: var(--muted); }
+.lavy-m { position: relative; width: 190px; height: 176px; display: grid; place-items: end center; }
+.lavy-box { width: 132px; height: 158px; border-radius: 24px; background: #fff; box-shadow: 0 7px 0 #b9d8ea; display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 12px; transform-origin: 50% 100%; animation: lavyIn .7s var(--spring) both, lavyShake 2.6s ease-in-out .9s infinite; }
+.lavy-top { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 16px; }
+.lavy-top u { width: 10px; height: 10px; border-radius: 50%; background: #1cb0f6; }
+.lavy-top u + u { background: #ff9600; }
+.lavy-top em { margin-left: auto; width: 34px; height: 10px; border-radius: 9px; background: #cfe6f4; }
+.lavy-obo { position: relative; width: 94px; height: 94px; border-radius: 50%; border: 9px solid #0b71aa; background: #dff3ff; overflow: hidden; }
+.lavy-water { position: absolute; left: -55%; top: 48%; width: 210%; height: 210%; border-radius: 43%; background: #1cb0f6; animation: lvSpin 3.2s linear infinite; }
+.lavy-cl { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; animation: lvSpin 2.2s linear infinite; }
+.lavy-cl .ic { width: 34px; height: 34px; }
+.lavy-b { position: absolute; bottom: 30px; border-radius: 50%; border: 3px solid #7fd3ff; animation: lavyBub 3s ease-in infinite; }
+.lavy-b:nth-child(1) { left: 6px; width: 16px; height: 16px; }
+.lavy-b:nth-child(2) { right: 8px; width: 22px; height: 22px; animation-delay: 1s; }
+.lavy-b:nth-child(3) { right: 26px; width: 11px; height: 11px; animation-delay: 2s; }
+@keyframes lavyIn { from { opacity: 0; transform: translateY(-50px) scale(.7, 1.15); } }
+@keyframes lavyShake { 0%, 60%, 100% { transform: rotate(0); } 66%, 78% { transform: rotate(-3deg); } 72%, 84% { transform: rotate(3deg); } }
+@keyframes lavyBub { from { opacity: 0; transform: translateY(20px) scale(.5); } 25% { opacity: 1; } to { opacity: 0; transform: translateY(-120px) scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .lavy *, .lv-hero.is-run .lv-bar i { animation: none !important; } }
