@@ -1339,11 +1339,21 @@
     if (!v || (!foto && !/^t:/.test(ad))) return '';
     return `<span class="ad ${adTipo(v, foto ? v : '')} ${dentro || ''}">${adDentro(v, foto ? v : '')}</span>`;
   }
+  // la pazzia del riquadro: la sceglie il gestore (x.fx)
+  const RIQ_FX = [['', 'Tranquillo'], ['festa', 'Coriandoli'], ['disco', 'Disco'], ['matto', 'Matto'], ['fuochi', 'Fuochi']];
+  const RIQ_FORZA = [['piano', 'Piano'], ['', 'Normale'], ['tanto', 'Esagerato']];
+  function riqFx(x) {
+    const base = { festa: 18, disco: 6, fuochi: 3 }[x.fx], k = x.forza === 'piano' ? .5 : x.forza === 'tanto' ? 2 : 1;
+    const n = base ? Math.round(base * (x.fx === 'fuochi' ? (k === 2 ? 1.67 : k === .5 ? .67 : 1) : k)) : 0, cosa = x.fx === 'festa' ? [...new Intl.Segmenter().segment(String(x.piove || '').replace(/\s/g, ''))].slice(0, 4).map(p => p.segment) : [];
+    return (n ? `<span class="rq-fx ${cosa.length ? 'rq-emo' : ''}" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--i:${i};--x:${(i * 37 + 7) % 100}%;--y:${18 + (i * 29) % 55}%">${cosa.length ? esc(cosa[i % cosa.length]) : ''}</i>`).join('')}</span>` : '')
+      + (x.luci ? `<span class="rq-luci" aria-hidden="true">${'<i></i>'.repeat(11)}</span>` : '');
+  }
   function riqHtml(x, prova) {
     const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'notte', ad = riqAdesivo(x.ad), g = x.dritto ? 0 : (seme(x.id + x.titolo) % 2 ? 1 : -1) * 1.1;
     const end = x.tipo === 'conto' ? Date.parse(x.to) : 0, manca = end - Date.now(), d = new Date(end - 1), n = x.tipo === 'passati' ? giorniDa(x.da || ymdOf(new Date())) : 0, rec = Math.max(Number(x.rec) || 0, n);
     const foto = /^\w+$/.test(x.foto || '') ? x.foto : '', src = photoCache[foto], img = foto && `<img data-fid="${foto}" alt="" ${typeof src === 'string' && src !== 'x' ? `src="${src}"` : ''}>`;
-    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${foto ? x.sf ? 'con-sf' : 'con-fo' : ''} ${x.cen ? 'cen' : ''} ${x.gr ? 'gr' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${foto ? x.sf ? 'con-sf' : 'con-fo' : ''} ${x.cen ? 'cen' : ''} ${x.gr ? 'gr' : ''} ${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''} ${x.luci ? 'con-luci' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+      ${riqFx(x)}
       ${!foto ? '' : x.sf ? `<div class="rq-f">${img}</div>` : `<button class="rq-f" ${prova ? 'tabindex="-1"' : `data-photo="${foto}"`} type="button" aria-label="Apri la foto">${img}</button>`}
       <div class="cdy-head"><span class="cdy-t">${x.titolo || prova && !foto ? `<b>${esc(x.titolo || 'Senza titolo')}</b>` : ''}</span>${x.tipo === 'conto' ? `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>` : ''}</div>
       ${x.sub ? `<p class="cdy-sub">${richText(x.sub)}</p>` : ''}
@@ -3934,6 +3944,10 @@
         ${n.schede.length < NV_MAX ? `<button class="g-add" data-gnv="new" type="button">${icon('plus')}Nuova scheda</button>` : ''}
       </section>
       <button class="btn btn-block nv-ved" data-gnvvedi="1" type="button">${icon('eye')}Guarda come viene</button>
+      <h2 class="g-h">Schermata libera</h2>
+      <p class="g-hint">Un annuncio tutto tuo, che si apre da solo una volta su ogni telefono.</p>
+      <button class="btn btn-block nv-ved" data-gnvlavy="1" type="button">${icon('eye')}Guardala</button>
+      <button class="btn btn-block nv-ved" data-gnvlavymod="1" type="button">${icon('matita')}Modifica</button>
       ${diversa ? `<button class="btn btn-block nv-pub" data-gnvpub="1" type="button">${icon('check')}Pubblica</button>
       <button class="btn btn-block nv-pub is-avv" data-gnvpub="2" type="button">${icon('send')}Pubblica e avvisa tutti</button>` : ''}
       ${JSON.stringify(n) !== JSON.stringify(nvPartenza()) ? '<button class="btn-text g-reset" data-gnvbase="1" type="button">Rimetti quelle di partenza</button>' : ''}
@@ -4055,6 +4069,11 @@
         ${scelta('su', [['cima', 'Sopra tutto'], ['alto', 'In alto'], ['fondo', 'In fondo']], riqDove(x)).replace('pr-v', 'pr-v in3')}
         <p class="g-lbl">Colore</p>
         <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === (x.col || 'notte') ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>
+        <p class="g-lbl">Quanto è pazzo</p>
+        ${scelta('fx', RIQ_FX, x.fx || '').replace('pr-v', 'pr-v rq-fxs')}
+        ${scelta('forza', RIQ_FORZA, x.forza || '').replace('pr-v', 'pr-v in3')}
+        <label class="field"><span>Con i coriandoli, cosa piove <em>se vuoi, fino a 4 emoji</em></span><input class="input" name="piove" maxlength="16" value="${esc(x.piove || '')}" placeholder="Es. 🍕🎂🥂" autocomplete="off"></label>
+        ${scelta('luci', [['no', 'Senza lucine'], ['si', 'Con le lucine']], x.luci ? 'si' : 'no')}
         <p class="g-lbl">Adesivo</p>
         <div class="rq-ads">${ades.map(a => `<label><input type="radio" name="ad" value="${esc(a)}" ${a === (x.ad || '') ? 'checked' : ''}><span>${a ? riqAdesivo(a) : 'Senza'}</span></label>`).join('')}</div>
         <input class="input" name="adt" maxlength="16" autocomplete="off" placeholder="Oppure scrivilo tu" aria-label="Scrivi il tuo adesivo">
@@ -4081,7 +4100,7 @@
   }
   function riqDaForm(f) {
     const tipo = f.dataset.tipo, v = n => f[n] ? f[n].value : '', old = riquadri().find(y => y.id === f.dataset.id) || {};
-    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('adt').trim() ? 't:' + v('adt').trim() : v('ad'), dritto: v('storto') === 'no', su: v('su') === 'cima' ? 'cima' : v('su') === 'alto', ...(riqF.id ? { foto: riqF.id, fby: riqF.by, sf: v('sf') === 'si' } : {}), cen: v('cen') === 'si', gr: v('gr') === 'si', at: old.at || (old.id ? 0 : Date.now()) };
+    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('adt').trim() ? 't:' + v('adt').trim() : v('ad'), dritto: v('storto') === 'no', su: v('su') === 'cima' ? 'cima' : v('su') === 'alto', ...(riqF.id ? { foto: riqF.id, fby: riqF.by, sf: v('sf') === 'si' } : {}), cen: v('cen') === 'si', gr: v('gr') === 'si', ...(v('fx') ? { fx: v('fx') } : {}), ...(v('forza') ? { forza: v('forza') } : {}), ...(v('piove').trim() ? { piove: v('piove').trim() } : {}), ...(v('luci') === 'si' ? { luci: true } : {}), at: old.at || (old.id ? 0 : Date.now()) };
     if (o.su === 'cima' && old.su !== 'cima') o.ord = Math.min(0, ...riquadri().map(y => y.ord ?? y.at ?? 0)) - 1; // l'ultimo messo sopra tutto è il primo
     if (tipo === 'conto') { const d = new Date(`${v('day')}T${v('time') || '00:00'}`); o.to = isNaN(d) ? '' : d.toISOString(); o.fine = v('fine').trim(); }
     if (tipo === 'passati') { o.da = v('day'); o.rec = Number(old.rec) || 0; }
@@ -4105,7 +4124,7 @@
   function gestTocca(d, b) {
     if (d.riqad) { riqTocca(b); return true; }
     if (d.griqvia) { riqFoto('', ''); return true; }
-    const k = Object.keys(d).find(x => /^(griq|griqon|griqdel|griqzero|ghome|gpin|gvia|gnasc|grimetti|gstacca|gpzvia|gadvia|gcaos|gba|gfaccia|gad|gadmax|gadno|gadfo|gadn|gadreset|griqsu|gpremi|gavv|gnv|gnvsu|gnvdel|gnvtit|gnvvedi|gnvpub|gnvbase)$/.test(x));
+    const k = Object.keys(d).find(x => /^(griq|griqon|griqdel|griqzero|ghome|gpin|gvia|gnasc|grimetti|gstacca|gpzvia|gadvia|gcaos|gba|gfaccia|gad|gadmax|gadno|gadfo|gadn|gadreset|griqsu|gpremi|gavv|gnv|gnvsu|gnvdel|gnvtit|gnvvedi|gnvlavy|gnvlavymod|gnvpub|gnvbase)$/.test(x));
     if (!k) return false;
     if (!isManager(me())) { toast('Lo può fare solo un gestore', 'lock'); return true; }
     if (!ready || lim) { waitToast(); return true; }
@@ -4114,6 +4133,8 @@
     if (k === 'griq') openRiqSheet(v);
     if (k === 'gnv') openNovSheet(v);
     if (k === 'gnvvedi') openNewsSheet(true);
+    if (k === 'gnvlavy') openLavySheet();
+    if (k === 'gnvlavymod') openLavyEdit();
     if (k === 'gnvpub') nvPubblica(v === '2');
     if (k === 'gnvbase') nvSalva(nvPartenza(), 'Rimesse nella bozza');
     if (k === 'gnvsu') { const n = nvBozza(), i = Number(v); if (i > 0 && n.schede[i]) { [n.schede[i - 1], n.schede[i]] = [n.schede[i], n.schede[i - 1]]; nvSalva(n, 'Spostata'); } }
@@ -4164,6 +4185,7 @@
     if (!isManager(me())) return;
     if (!ready || lim) return waitToast();
     const t = f.dataset.form;
+    if (t === 'glavy') return lavySalva(f);
     if (t === 'gfacce') return gFaccia(f.dataset.i, f.e.value);
     if (t === 'gnovt') { const n = nvBozza(); n.titolo = f.titolo.value.trim(); n.ver = f.ver.value.trim(); if (!n.titolo && !n.ver) return f.titolo.focus(); closeSheet(); return nvSalva(n, 'Titolo salvato'); }
     if (t === 'gnov') {
@@ -6466,30 +6488,97 @@
     if (!n) return closeSheet();
     l.scrollTo({ left: n.offsetLeft - (l.clientWidth - n.offsetWidth) / 2, behavior: calm() ? 'auto' : 'smooth' });
   }
-  // l'arrivo della lavatrice nuova: una volta sola su ogni telefono, senza toccare le Novità del gestore
-  const LS_LAVY = 'casaDemk.lavy';
+  // la schermata libera: un annuncio che si apre da solo una volta su ogni telefono, senza toccare le Novità
+  const LS_LAVY = 'casaDemk.schermata';
+  // la scrive il gestore (config/schermata); di partenza presenta Lavy. v sale quando la si fa riapparire a tutti
+  const SCH_BASE = { disegno: 'lavy', emoji: '📣', col: 'viola', titolo: 'Lavy-amo tutto!!', sotto: 'È arrivata la piccola Lavy', testo: 'Scegli il programma, premi Avvia e quando ha finito ti avviso.', e1: '12 programmi', e2: 'fino a 7 kg', e3: '1200 giri', va: 'lav', bt: 'Conosci Lavy', fx: '', forza: '', piove: '', luci: false };
+  const lavyCfg = () => ({ ...SCH_BASE, v: 1, ...((state.config || {}).schermata || {}) });
+  function schHtml(x, prova) {
+    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'viola';
+    const fx = `${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''}`;
+    const arte = x.disegno === 'emoji'
+      ? `<div class="scr-art cdy-${col} ${fx}" data-lavyhop="1" aria-hidden="true">${riqFx(x)}<span class="scr-emo">${esc(firstEmoji(x.emoji) || '📣')}</span></div>`
+      : `<div class="lavy-m ${fx}" data-lavyhop="1" aria-hidden="true">${riqFx(x)}${'<i class="lavy-b"></i>'.repeat(5)}${'<i class="lavy-st">✦</i>'.repeat(4)}<span class="lavy-floor"></span>
+        <div class="lavy-box"><span class="lavy-top"><u></u><u></u><em></em></span><span class="lavy-obo"><span class="lavy-water"></span><span class="lavy-water w2"></span><span class="lavy-face"><i></i><i></i><b></b></span></span><span class="lavy-feet"></span></div></div>`;
+    const chips = [x.e1, x.e2, x.e3].filter(Boolean), bt = esc(x.bt || (x.va === 'lav' ? 'Apri la lavatrice' : 'Ho capito'));
+    return `<div class="lavy">
+      ${arte}
+      <h2 ${prova ? '' : 'id="sheetTitle"'}>${esc(x.titolo || 'Senza titolo')}</h2>
+      ${x.sotto ? `<p class="lavy-s">${esc(x.sotto)}</p>` : ''}
+      ${chips.length ? `<div class="lavy-chips">${chips.map((t, i) => `<i style="--i:${i}">${esc(t)}</i>`).join('')}</div>` : ''}
+      ${x.testo ? `<p class="lavy-x">${richText(x.testo)}</p>` : ''}
+      ${x.va === 'lav' ? `<button class="btn btn-block lavy-go" data-lavygo="1" type="button">${icon('bolle')}${bt}</button>
+      <button class="btn btn-block lavy-no" data-close="1" type="button">Dopo</button>` : `<button class="btn btn-block lavy-go" data-close="1" type="button">${icon('check')}${bt}</button>`}
+    </div>`;
+  }
+  function openLavyEdit() {
+    if (!isManager(me())) return;
+    const x = lavyCfg(), campo = (n, l, max, ph) => `<label class="field"><span>${l}</span><input class="input" name="${n}" maxlength="${max}" value="${esc(x[n])}" placeholder="${ph || ''}" autocomplete="off"></label>`;
+    const scelta = (n, l, v) => `<div class="pr-v">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
+    $('#sheet').dataset.locked = '0';
+    openSheet(`${foglio('lav', 'Schermata libera')}<form class="sheet-form" data-form="glavy">
+      <div id="scrP" class="scr-prova">${schHtml(x, true)}</div>
+      <button class="btn btn-block scr-nuova" data-schnuova="1" type="button">${icon('plus')}Scrivine una nuova</button>
+      <p class="g-lbl">Disegno</p>
+      ${scelta('disegno', [['lavy', 'Lavy'], ['emoji', 'Un emoji']], x.disegno)}
+      <div class="scr-em">${campo('emoji', 'Emoji grande', 8, '🎉')}
+      <p class="g-lbl">Colore</p>
+      <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === x.col ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div></div>
+      ${campo('titolo', 'Titolo', 40, 'Es. Sabato pizza!')}${campo('sotto', 'Sottotitolo <em>se vuoi</em>', 60)}
+      <label class="field"><span>Testo <em>se vuoi</em></span><textarea class="input textarea" name="testo" maxlength="300" rows="3">${esc(x.testo)}</textarea></label>
+      ${campo('e1', 'Etichetta 1 <em>se vuoi</em>', 20)}${campo('e2', 'Etichetta 2 <em>se vuoi</em>', 20)}${campo('e3', 'Etichetta 3 <em>se vuoi</em>', 20)}
+      <p class="g-lbl">Il bottone</p>
+      ${scelta('va', [['no', 'Chiude'], ['lav', 'Apre la lavatrice']], x.va === 'lav' ? 'lav' : 'no')}
+      ${campo('bt', 'Scritta sul bottone', 24, 'Ho capito')}
+      <p class="g-lbl">Quanto è pazza</p>
+      ${scelta('fx', RIQ_FX, x.fx).replace('pr-v', 'pr-v rq-fxs')}
+      ${scelta('forza', RIQ_FORZA, x.forza).replace('pr-v', 'pr-v in3')}
+      ${campo('piove', 'Con i coriandoli, cosa piove <em>fino a 4 emoji</em>', 16, '🍕🎂🥂')}
+      ${scelta('luci', [['no', 'Senza lucine'], ['si', 'Con le lucine']], x.luci ? 'si' : 'no')}
+      <p class="g-lbl">Chi la vede</p>
+      ${scelta('on', [['si', 'Accesa'], ['no', 'Spenta']], x.off ? 'no' : 'si')}
+      ${scelta('ri', [['no', 'Solo salva'], ['si', 'Mostrala a tutti']], 'no')}
+      <button class="btn btn-block" type="submit">${icon('check')}Salva</button></form>`);
+  }
+  function schDaForm(f) {
+    const o = Object.fromEntries(Object.keys(SCH_BASE).map(n => [n, f[n].value.trim()]));
+    o.luci = o.luci === 'si';
+    return o;
+  }
+  const schProva = f => { $('#scrP').innerHTML = schHtml(schDaForm(f), true); };
+  function lavySalva(f) {
+    const o = schDaForm(f);
+    if (!o.titolo) return f.titolo.focus();
+    o.v = lavyCfg().v + (f.ri.value === 'si' ? 1 : 0); o.off = f.on.value === 'no';
+    setPath('config/schermata', o).then(() => { closeSheet(); render(); toast(f.ri.value === 'si' && !o.off ? 'Salvata, la vedranno tutti' : 'Schermata salvata', 'check'); }).catch(() => {});
+  }
+  document.addEventListener('input', e => { const f = e.target.closest?.('[data-form="glavy"]'); if (f) schProva(f); });
+  document.addEventListener('click', e => {
+    const f = e.target.closest?.('[data-schnuova]')?.closest('form');
+    if (!f) return;
+    ['titolo', 'sotto', 'testo', 'e1', 'e2', 'e3', 'bt', 'piove'].forEach(n => { f[n].value = ''; });
+    f.disegno.value = 'emoji'; f.va.value = 'no'; f.fx.value = 'festa'; f.on.value = 'si'; f.ri.value = 'si';
+    schProva(f); f.emoji.focus();
+  });
   function openLavySheet() {
     $('#sheet').dataset.locked = '0';
-    openSheet(`<div class="lavy">
-      <div class="lavy-m" aria-hidden="true"><i class="lavy-b"></i><i class="lavy-b"></i><i class="lavy-b"></i>
-        <div class="lavy-box"><span class="lavy-top"><u></u><u></u><em></em></span><span class="lavy-obo"><span class="lavy-water"></span><span class="lavy-cl">${icon('lv_speciale')}</span></span></div></div>
-      <h2 id="sheetTitle">Lavy-amo tutto!!</h2>
-      <p class="lavy-s">È arrivata la piccola Lavy</p>
-      <p class="lavy-x">La lavatrice nuova: fino a 7 kg e 12 programmi. Scegli quello giusto, premi Avvia e quando ha finito ti avviso.</p>
-      <button class="btn btn-block lavy-go" data-lavygo="1" type="button">${icon('bolle')}Conosci Lavy</button>
-      <button class="btn btn-block lavy-no" data-close="1" type="button">Dopo</button>
-    </div>`);
+    openSheet(schHtml(lavyCfg()));
   }
+  document.addEventListener('click', e => {
+    const l = e.target.closest?.('[data-lavyhop]');
+    if (l && !l.closest('.calm')) l.querySelector('.lavy-box, .scr-emo').animate([{ translate: '0 0', scale: '1 1' }, { translate: '0 4px', scale: '1.1 .88' }, { translate: '0 -28px', scale: '.94 1.08' }, { translate: '0 0', scale: '1.06 .94' }, { translate: '0 0', scale: '1 1' }], { duration: 650, easing: 'ease-out' });
+  });
   function maybeNews() {
     if (!me() || !ready || lim || $('#gate')?.hidden === false) return;
     // al primo ingresso (e a ogni apertura finché non è fatto) si sceglie la propria password
     if (needPass() && !passAsked && !$('#sheet').classList.contains('open')) { passAsked = true; return openPassSheet(true); }
     if (passAsked || newsOra) return;
     let lavy = false;
-    try { lavy = !localStorage.getItem(LS_LAVY); } catch (e) {}
+    const lavyNow = lavyCfg();
+    try { lavy = !lavyNow.off && localStorage.getItem(LS_LAVY) !== String(lavyNow.v); } catch (e) {}
     if (!lavy && !newsAncora()) return;
     if ($('#sheet').classList.contains('open')) return;
-    if (lavy) { newsOra = true; localStorage.setItem(LS_LAVY, '1'); return openLavySheet(); }
+    if (lavy) { newsOra = true; localStorage.setItem(LS_LAVY, String(lavyNow.v)); return openLavySheet(); }
     newsOra = true;
     openNewsSheet();
   }
@@ -7789,7 +7878,7 @@ const w = n.k !== 0 ? '' : n.wait <= 0 ? 'Adesso' : cap(sirioWait(n).replace('tr
       closeSheet();
       return;
     }
-    if (/^g(riq|adn|facce|novt?)$/.test(f.dataset.form)) return gestForm(f);
+    if (/^g(riq|adn|facce|novt?|lavy)$/.test(f.dataset.form)) return gestForm(f);
     if (f.dataset.form === 'gsirio') {
       if (!isManager(me())) return;
       const day = f.day.value, fasce = f.tipo.value === 'fasce', err = $('#gsrErr'), nota = f.nota.value.trim().slice(0, 40);
