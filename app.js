@@ -1340,25 +1340,35 @@
     return `<span class="ad ${adTipo(v, foto ? v : '')} ${dentro || ''}">${adDentro(v, foto ? v : '')}</span>`;
   }
   // la pazzia del riquadro: la sceglie il gestore (x.fx)
-  const RIQ_FX = [['', 'Tranquillo'], ['festa', 'Coriandoli'], ['disco', 'Disco'], ['matto', 'Matto'], ['fuochi', 'Fuochi']];
+  const RIQ_FX = [['', 'Tranquillo'], ['festa', 'Coriandoli'], ['neve', 'Neve'], ['stelle', 'Stelle'], ['matto', 'Bolle'], ['disco', 'Disco'], ['fuochi', 'Fuochi']];
   const RIQ_FORZA = [['piano', 'Piano'], ['', 'Normale'], ['tanto', 'Esagerato']];
   function riqFx(x) {
-    const base = { festa: 18, disco: 6, fuochi: 3 }[x.fx], k = x.forza === 'piano' ? .5 : x.forza === 'tanto' ? 2 : 1;
+    const base = { festa: 20, neve: 22, stelle: 12, matto: 10, disco: 5, fuochi: 3 }[x.fx], k = x.forza === 'piano' ? .5 : x.forza === 'tanto' ? 2 : 1;
     const n = base ? Math.round(base * (x.fx === 'fuochi' ? (k === 2 ? 1.67 : k === .5 ? .67 : 1) : k)) : 0, cosa = x.fx === 'festa' ? [...new Intl.Segmenter().segment(String(x.piove || '').replace(/\s/g, ''))].slice(0, 4).map(p => p.segment) : [];
-    return (n ? `<span class="rq-fx ${cosa.length ? 'rq-emo' : ''}" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--i:${i};--x:${(i * 37 + 7) % 100}%;--y:${18 + (i * 29) % 55}%">${cosa.length ? esc(cosa[i % cosa.length]) : ''}</i>`).join('')}</span>` : '')
+    return (n ? `<span class="rq-fx ${cosa.length ? 'rq-emo' : ''}" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--i:${i};--x:${(i * 37 + 7) % 100}%;--y:${x.fx === 'fuochi' ? 22 + (i * 29) % 48 : 6 + (i * 41) % 86}%;--z:${(i * 7) % 5}">${cosa.length ? esc(cosa[i % cosa.length]) : x.fx === 'fuochi' ? '<s></s>'.repeat(12) : ''}</i>`).join('')}</span>` : '')
       + (x.luci ? `<span class="rq-luci" aria-hidden="true">${'<i></i>'.repeat(11)}</span>` : '');
   }
+  // ogni pezzo del riquadro si può spostare, ingrandire o togliere: x.el[k] = { x, y (in % della larghezza), s (grandezza), no }
+  const RIQ_EL = { disegno: 'Disegno', titolo: 'Titolo', data: 'Data', sotto: 'Sottotitolo', chips: 'Etichette', testo: 'Testo', conto: 'Numeri', ad: 'Adesivo' };
+  const RIQ_BG = [['', 'Liscio'], ['sfuma', 'Sfumato'], ['pois', 'Pois'], ['righe', 'Righe'], ['onde', 'Onde'], ['eco', 'Adesivo']];
+  const riqElNum = (v, min, max, d) => Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.min(max, Math.max(min, Number(v))) : d;
+  const riqElSt = (x, k) => { const e = (x.el || {})[k] || {}; return `${k === 'ad' ? `--ex:${riqElNum(e.x, -100, 100, 0)}` : `--px:${riqElNum(e.x, 0, 100, 0)}`};--ey:${riqElNum(e.y, -100, 100, 0)};--es:${riqElNum(e.s, .6, 2.2, 1)}`; };
+  // x, per i testi, è il posto tra il bordo sinistro (0) e il destro (100): così non escono mai dalla casella
+  function riqEl(x, k, dentro) {
+    return dentro && !((x.el || {})[k] || {}).no ? `<span class="rq-el el-${k} ${riqElNum(((x.el || {})[k] || {}).x, 0, 100, null) === null ? '' : 'px'}" data-el="${k}" style="${riqElSt(x, k)}">${dentro}</span>` : '';
+  }
   function riqHtml(x, prova) {
-    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'notte', ad = riqAdesivo(x.ad), g = x.dritto ? 0 : (seme(x.id + x.titolo) % 2 ? 1 : -1) * 1.1;
+    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'notte', ad = ((x.el || {}).ad || {}).no ? '' : riqAdesivo(x.ad), bg = RIQ_BG.some(([k]) => k && k === x.bg) ? x.bg : '', g = x.dritto ? 0 : (seme(x.id + x.titolo) % 2 ? 1 : -1) * 1.1;
     const end = x.tipo === 'conto' ? Date.parse(x.to) : 0, manca = end - Date.now(), d = new Date(end - 1), n = x.tipo === 'passati' ? giorniDa(x.da || ymdOf(new Date())) : 0, rec = Math.max(Number(x.rec) || 0, n);
     const foto = /^\w+$/.test(x.foto || '') ? x.foto : '', src = photoCache[foto], img = foto && `<img data-fid="${foto}" alt="" ${typeof src === 'string' && src !== 'x' ? `src="${src}"` : ''}>`;
-    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${foto ? x.sf ? 'con-sf' : 'con-fo' : ''} ${x.cen ? 'cen' : ''} ${x.gr ? 'gr' : ''} ${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''} ${x.luci ? 'con-luci' : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+    return `<article class="cdy rq rq-${x.tipo} cdy-${col} ${x.dritto ? 'dritto' : ''} ${ad ? 'ha-ad' : ''} ${foto ? x.sf ? 'con-sf' : 'con-fo' : ''} ${x.cen ? 'cen' : ''} ${x.gr ? 'gr' : ''} ${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''} ${x.luci ? 'con-luci' : ''} ${bg ? 'bg-' + bg : ''} ${end && manca > 0 && manca < 7 * DAY ? 'is-near' : ''} ${end && manca > 0 && manca < DAY ? 'is-ora' : ''}" style="--g:${g}deg" aria-label="${esc(x.titolo)}">
+      ${bg === 'eco' && ad ? `<span class="rq-eco" aria-hidden="true">${`<i>${riqAdesivo(x.ad)}</i>`.repeat(6)}</span>` : ''}
       ${riqFx(x)}
       ${!foto ? '' : x.sf ? `<div class="rq-f">${img}</div>` : `<button class="rq-f" ${prova ? 'tabindex="-1"' : `data-photo="${foto}"`} type="button" aria-label="Apri la foto">${img}</button>`}
-      <div class="cdy-head"><span class="cdy-t">${x.titolo || prova && !foto ? `<b>${esc(x.titolo || 'Senza titolo')}</b>` : ''}</span>${x.tipo === 'conto' ? `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>` : ''}</div>
-      ${x.sub ? `<p class="cdy-sub">${richText(x.sub)}</p>` : ''}
-      ${x.tipo === 'conto' ? cdTimerHtml({ countdownTo: x.to, fineTesto: x.fine }) : x.tipo === 'passati' ? `<div class="rq-n"><b>${n}</b><span>${n === 1 ? 'giorno' : 'giorni'}<small>${n >= rec && n > 0 ? 'È il record!' : `Record: ${rec}`}</small></span></div>` : ''}
-      ${ad ? `<button class="rq-ad" data-riqad="${esc(x.id)}" type="button" aria-label="Fai festa">${ad}</button>` : ''}
+      <div class="cdy-head"><span class="cdy-t">${riqEl(x, 'titolo', x.titolo || prova && !foto ? `<b>${esc(x.titolo || 'Senza titolo')}</b>` : '')}</span>${x.tipo === 'conto' ? riqEl(x, 'data', `<span class="cdy-date">${d.getDate()} ${MONTHS[d.getMonth()]}</span>`) : ''}</div>
+      ${riqEl(x, 'testo', x.sub ? `<p class="cdy-sub">${richText(x.sub)}</p>` : '')}
+      ${riqEl(x, 'conto', x.tipo === 'conto' ? cdTimerHtml({ countdownTo: x.to, fineTesto: x.fine }) : x.tipo === 'passati' ? `<div class="rq-n"><b>${n}</b><span>${n === 1 ? 'giorno' : 'giorni'}<small>${n >= rec && n > 0 ? 'È il record!' : `Record: ${rec}`}</small></span></div>` : '')}
+      ${ad ? `<button class="rq-ad" data-el="ad" style="${riqElSt(x, 'ad')}" data-riqad="${esc(x.id)}" type="button" aria-label="Fai festa">${ad}</button>` : ''}
       ${isManager(me()) && !prova ? `<button class="rq-m" data-griq="${esc(x.id)}" type="button" aria-label="Modifica ${esc(x.titolo)}">${icon('matita')}</button>` : ''}
     </article>`;
   }
@@ -3944,10 +3954,14 @@
         ${n.schede.length < NV_MAX ? `<button class="g-add" data-gnv="new" type="button">${icon('plus')}Nuova scheda</button>` : ''}
       </section>
       <button class="btn btn-block nv-ved" data-gnvvedi="1" type="button">${icon('eye')}Guarda come viene</button>
-      <h2 class="g-h">Schermata libera</h2>
-      <p class="g-hint">Un annuncio tutto tuo, che si apre da solo una volta su ogni telefono.</p>
-      <button class="btn btn-block nv-ved" data-gnvlavy="1" type="button">${icon('eye')}Guardala</button>
-      <button class="btn btn-block nv-ved" data-gnvlavymod="1" type="button">${icon('matita')}Modifica</button>
+      <section class="g-card">
+        <h2 class="g-h g-h-ic">${icon('bolle')}Schermata libera</h2>
+        <p class="g-hint">${lavyCfg().off ? 'Ora è spenta.' : 'Si apre da sola una volta su ogni telefono.'}</p>
+        <div class="g-people">
+          <button class="g-person" data-gnvlavymod="1" type="button"><span class="gr-ic nv-qui" style="--c:#0b71aa">${icon('matita')}</span><span class="gp-txt"><b>${esc(lavyCfg().titolo)}</b><small>Tocca per cambiarla</small></span></button>
+          <button class="g-person" data-gnvlavy="1" type="button"><span class="gr-ic nv-qui" style="--c:#1b2030">${icon('eye')}</span><span class="gp-txt"><b>Guardala</b><small>Come la vedono gli altri</small></span></button>
+        </div>
+      </section>
       ${diversa ? `<button class="btn btn-block nv-pub" data-gnvpub="1" type="button">${icon('check')}Pubblica</button>
       <button class="btn btn-block nv-pub is-avv" data-gnvpub="2" type="button">${icon('send')}Pubblica e avvisa tutti</button>` : ''}
       ${JSON.stringify(n) !== JSON.stringify(nvPartenza()) ? '<button class="btn-text g-reset" data-gnvbase="1" type="button">Rimetti quelle di partenza</button>' : ''}
@@ -4041,6 +4055,31 @@
       ${lista('facce', adFacce(), 'Faccine', 'Aggiungi una faccina', 8)}` : ''}
     </div>`;
   }
+  // le parti comuni degli editor (riquadri e schermata libera): schede, interruttori, effetti
+  const FX_EMO = { '': '😌', festa: '🎉', neve: '❄️', stelle: '✨', matto: '🫧', disco: '🪩', fuochi: '🎆' };
+  const edTabs = l => `<div class="ad-tab ed-tab" role="tablist">${l.map(([k, ic, t], i) => `<button class="${i ? '' : 'on'}" data-schtab="${k}" type="button" role="tab" style="--c:${ED_COL[ic]}">${icon(ic)}${t}</button>`).join('')}</div>`;
+  const edPan = (k, dentro, on) => `<div class="ed-p ${on ? 'on' : ''}" data-p="${k}">${dentro}</div>`;
+  const ED_COL = { matita: '#2f63d8', check: '#2b8000', camera: '#c94a08', adesivo: '#c01f6c', stella: '#7a3fd0', casa: '#0b71aa', festa: '#c9302c' };
+  const edG = (ic, t, dentro, col) => `<section class="ed-g" style="--c:${col || ED_COL[ic] || '#2f63d8'}"><h3>${icon(ic)}${t}</h3>${dentro}</section>`;
+  const edColori = v => `<div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === v ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>`;
+  // gli sfondi si scelgono guardandoli, nel colore della casella
+  const edSfondi = (v, col) => edScelta('bg', RIQ_BG.map(([k, t]) => [k, `<i class="ed-mini cdy-${col} ${k ? 'bg-' + k : ''}" data-bg="${k}">${k === 'eco' ? '🎉' : ''}</i>${t}`]), v || '', 'ed-bg');
+  const edMini = (f, col) => f.querySelectorAll('.ed-mini').forEach(m => { m.className = `ed-mini cdy-${col} ${m.dataset.bg ? 'bg-' + m.dataset.bg : ''}`; });
+  const edProva = f => f.dataset.form === 'glavy' ? schProva(f) : riqProva();
+  const edTg = (n, t, on) => `<label class="tg"><span>${t}</span><input type="checkbox" name="${n}" ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
+  const edScelta = (n, l, v, cls = '') => `<div class="pr-v ${cls}">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
+  const edFx = x => `${edScelta('fx', RIQ_FX.map(([k, t]) => [k, `<em>${FX_EMO[k]}</em>${t}`]), x.fx || '', 'ed-fx')}
+        <div class="ed-forza">${edScelta('forza', RIQ_FORZA, x.forza || '', 'in3')}</div>
+        <label class="field ed-piove"><span>Cosa piove</span><input class="input" name="piove" maxlength="16" value="${esc(x.piove || '')}" placeholder="Fino a 4 emoji, es. 🍕🎂" autocomplete="off"></label>
+        ${edTg('luci', 'Lucine', x.luci)}`;
+  function schTab(f, k) {
+    f.querySelectorAll('[data-schtab]').forEach(b => b.classList.toggle('on', b.dataset.schtab === k));
+    f.querySelectorAll('.ed-p').forEach(p => p.classList.toggle('on', p.dataset.p === k));
+    const s = f.closest('.sheet'), top = f.querySelector('.ed-top');
+    if (s && top && s.scrollTop > top.offsetTop) s.scrollTop = top.offsetTop;
+  }
+  // se manca un campo obbligatorio in una scheda chiusa, si apre quella
+  document.addEventListener('invalid', e => { const p = e.target.closest?.('.ed-p'); if (p) schTab(p.closest('form'), p.dataset.p); }, true);
   // scegliere che riquadro fare, poi il foglio con l'anteprima che cambia mentre scrivi
   function openRiqSheet(id) {
     if (!isManager(me())) return;
@@ -4051,35 +4090,27 @@
     const dt = x.tipo === 'conto' && x.to ? new Date(Date.parse(x.to)) : new Date(Date.now() + 7 * DAY), ora = x.to && x.tipo === 'conto' ? hhmm(dt) : '20:00';
     const scelta = (n, l, v) => `<div class="pr-v">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
     const ades = ['', ...(x.ad && ![...adFacce(), ...adParole()].includes(x.ad.slice(2)) && !adIco(x.ad.slice(2)) && !adFatti().some(a => 'f:' + a.f === x.ad) ? [x.ad] : []), ...adFatti().map(a => 'f:' + a.f), ...Object.keys(AD_DIS).map(t => 't:i:' + t), ...adFacce().map(t => 't:' + t), ...adParole().map(t => 't:' + t)];
-    riqF = { id: x.foto || '', data: '', by: x.fby || '' };
+    riqF = { id: x.foto || '', data: '', by: x.fby || '' }; riqSel = '';
     openSheet(`${foglio('riquadro', nuovo ? RIQ_TIPI[x.tipo][1] : 'Cambia il riquadro')}
-      <form class="sheet-form" data-form="griq" data-id="${esc(id)}" data-tipo="${x.tipo}">
-        <div id="rqP" class="rq-prova"></div>
-        <div class="rq-fo ${x.foto ? 'ha' : ''}" id="rqF"><button class="rq-fb" data-pickphoto="griq" type="button">${icon('camera')}<span>${x.foto ? 'Cambia foto' : 'Aggiungi una foto'}</span></button><button class="rq-fv" data-griqvia="1" type="button">${icon('trash')}Togli</button>
-          ${scelta('sf', [['no', 'Foto sopra'], ['si', 'Foto sfondo']], x.sf ? 'si' : 'no')}</div>
-        <label class="field"><span>${x.tipo === 'cartello' ? 'Scritta grande' : 'Titolo'}</span><input class="input" name="titolo" maxlength="60" value="${esc(x.titolo || '')}" placeholder="${{ conto: 'Es. Capodanno', passati: 'Es. Senza rompere bicchieri', cartello: 'Es. Sabato si pulisce tutti!' }[x.tipo]}" autocomplete="off"></label>
+      <form class="sheet-form ed" data-form="griq" data-id="${esc(id)}" data-tipo="${x.tipo}">
+        <input type="hidden" name="el" value="${esc(JSON.stringify(x.el || {}))}">
+        <div class="ed-top"><div id="rqP" class="rq-prova"></div>
+        <div id="rqB" class="rq-barra"></div>
+        ${edTabs([['testi', 'matita', 'Testi'], ['foto', 'camera', 'Foto'], ['stile', 'stella', 'Stile'], ['effetti', 'festa', 'Effetti']])}</div>
+        ${edPan('testi', edG('matita', 'Le scritte', `<label class="field"><span>${x.tipo === 'cartello' ? 'Scritta grande' : 'Titolo'}</span><input class="input" name="titolo" maxlength="60" value="${esc(x.titolo || '')}" placeholder="${{ conto: 'Es. Capodanno', passati: 'Es. Senza rompere bicchieri', cartello: 'Es. Sabato si pulisce tutti!' }[x.tipo]}" autocomplete="off"></label>
         ${x.tipo === 'conto' ? `<div class="field-row"><label class="field"><span>Giorno</span><input class="input" name="day" type="date" required value="${ymdOf(dt)}"></label><label class="field"><span>Ora</span><input class="input" name="time" type="time" required value="${ora}"></label></div>` : ''}
         ${x.tipo === 'passati' ? `<label class="field"><span>Ultima volta</span><input class="input" name="day" type="date" required max="${ymdOf(new Date())}" value="${esc(x.da)}"></label>${nuovo ? '' : `<button class="btn btn-block rq-succ" data-griqzero="${esc(id)}" type="button">${icon('swap')}È successo di nuovo: riparti da zero</button>`}` : ''}
         <label class="field"><span>Testo <em>se vuoi</em></span><textarea class="input textarea" name="sub" maxlength="400" rows="3" placeholder="Scrivi quello che vuoi, anche a capo">${esc(x.sub || '')}</textarea></label>
-        ${scelta('gr', [['no', 'Testo normale'], ['si', 'Testo grande']], x.gr ? 'si' : 'no')}
-        ${scelta('cen', [['no', 'A sinistra'], ['si', 'Al centro']], x.cen ? 'si' : 'no')}
         ${x.tipo === 'conto' ? `<label class="field"><span>Quando arriva a zero</span><input class="input" name="fine" maxlength="40" value="${esc(x.fine || '')}" placeholder="Ci siamo!" autocomplete="off"></label>` : ''}
-        ${x.tipo === 'cartello' ? `<label class="field"><span>Toglilo da solo dopo il <em>se vuoi</em></span><input class="input" name="day" type="date" min="${ymdOf(new Date())}" value="${esc(x.to || '')}"></label>` : ''}
-        <p class="g-lbl">Dove sta nella Home</p>
-        ${scelta('su', [['cima', 'Sopra tutto'], ['alto', 'In alto'], ['fondo', 'In fondo']], riqDove(x)).replace('pr-v', 'pr-v in3')}
-        <p class="g-lbl">Colore</p>
-        <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === (x.col || 'notte') ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div>
-        <p class="g-lbl">Quanto è pazzo</p>
-        ${scelta('fx', RIQ_FX, x.fx || '').replace('pr-v', 'pr-v rq-fxs')}
-        ${scelta('forza', RIQ_FORZA, x.forza || '').replace('pr-v', 'pr-v in3')}
-        <label class="field"><span>Con i coriandoli, cosa piove <em>se vuoi, fino a 4 emoji</em></span><input class="input" name="piove" maxlength="16" value="${esc(x.piove || '')}" placeholder="Es. 🍕🎂🥂" autocomplete="off"></label>
-        ${scelta('luci', [['no', 'Senza lucine'], ['si', 'Con le lucine']], x.luci ? 'si' : 'no')}
-        <p class="g-lbl">Adesivo</p>
-        <div class="rq-ads">${ades.map(a => `<label><input type="radio" name="ad" value="${esc(a)}" ${a === (x.ad || '') ? 'checked' : ''}><span>${a ? riqAdesivo(a) : 'Senza'}</span></label>`).join('')}</div>
-        <input class="input" name="adt" maxlength="16" autocomplete="off" placeholder="Oppure scrivilo tu" aria-label="Scrivi il tuo adesivo">
-        ${scelta('storto', [['si', 'Storto'], ['no', 'Dritto']], x.dritto ? 'no' : 'si')}
-        <button class="btn btn-block" type="submit">${icon('check')}${nuovo ? 'Mettilo in Oggi' : 'Salva'}</button>
+        ${x.tipo === 'cartello' ? `<label class="field"><span>Toglilo da solo dopo il <em>se vuoi</em></span><input class="input" name="day" type="date" min="${ymdOf(new Date())}" value="${esc(x.to || '')}"></label>` : ''}`), true)}
+        ${edPan('foto', edG('camera', 'La foto', `<div class="rq-fo ${x.foto ? 'ha' : ''}" id="rqF"><button class="rq-fb" data-pickphoto="griq" type="button">${icon('camera')}<span>${x.foto ? 'Cambia foto' : 'Aggiungi una foto'}</span></button><button class="rq-fv" data-griqvia="1" type="button">${icon('trash')}Togli</button>
+          ${scelta('sf', [['no', 'Foto sopra'], ['si', 'Foto sfondo']], x.sf ? 'si' : 'no')}</div>`) + edG('adesivo', 'Adesivo', `<div class="rq-ads">${ades.map(a => `<label><input type="radio" name="ad" value="${esc(a)}" ${a === (x.ad || '') ? 'checked' : ''}><span>${a ? riqAdesivo(a) : 'Senza'}</span></label>`).join('')}</div>
+        <input class="input" name="adt" maxlength="16" autocomplete="off" placeholder="Oppure scrivilo tu" aria-label="Scrivi il tuo adesivo">`))}
+        ${edPan('stile', edG('stella', 'Colore', edColori(x.col || 'notte')) + edG('adesivo', 'Sfondo', edSfondi(x.bg, x.col || 'notte'), '#0b7a6e')
+          + edG('casa', 'Nella Home', `${edScelta('su', [['cima', 'Sopra tutto'], ['alto', 'In alto'], ['fondo', 'In fondo']], riqDove(x), 'in3')}${edTg('cen', 'Testo al centro', x.cen)}${edTg('storto', 'Un po\' storto', !x.dritto)}`))}
+        ${edPan('effetti', edG('festa', 'Effetti', edFx(x)))}
         ${nuovo ? '' : `<div class="ad-az"><button data-griqon="${esc(id)}" type="button">${icon(x.on === false ? 'eye' : 'eyeoff')}${x.on === false ? 'Mostra' : 'Nascondi'}</button><button data-griqdel="${esc(id)}" type="button">${icon('trash')}Elimina</button></div>`}
+        <div class="ed-foot"><button class="btn btn-block" type="submit">${icon('check')}${nuovo ? 'Mettilo in Oggi' : 'Salva'}</button></div>
       </form>`);
     riqProva(); adRiempi();
   }
@@ -4100,7 +4131,7 @@
   }
   function riqDaForm(f) {
     const tipo = f.dataset.tipo, v = n => f[n] ? f[n].value : '', old = riquadri().find(y => y.id === f.dataset.id) || {};
-    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('adt').trim() ? 't:' + v('adt').trim() : v('ad'), dritto: v('storto') === 'no', su: v('su') === 'cima' ? 'cima' : v('su') === 'alto', ...(riqF.id ? { foto: riqF.id, fby: riqF.by, sf: v('sf') === 'si' } : {}), cen: v('cen') === 'si', gr: v('gr') === 'si', ...(v('fx') ? { fx: v('fx') } : {}), ...(v('forza') ? { forza: v('forza') } : {}), ...(v('piove').trim() ? { piove: v('piove').trim() } : {}), ...(v('luci') === 'si' ? { luci: true } : {}), at: old.at || (old.id ? 0 : Date.now()) };
+    const o = { on: old.on !== false, ...(old.ord != null ? { ord: old.ord } : {}), tipo, titolo: v('titolo').trim(), sub: v('sub').trim(), col: v('col') || 'notte', ad: v('adt').trim() ? 't:' + v('adt').trim() : v('ad'), dritto: !f.storto?.checked, su: v('su') === 'cima' ? 'cima' : v('su') === 'alto', ...(riqF.id ? { foto: riqF.id, fby: riqF.by, sf: v('sf') === 'si' } : {}), cen: !!f.cen?.checked, gr: !!old.gr, ...(v('bg') ? { bg: v('bg') } : {}), ...(Object.keys(riqElDaForm(f)).length ? { el: riqElDaForm(f) } : {}), ...(v('fx') ? { fx: v('fx') } : {}), ...(v('forza') ? { forza: v('forza') } : {}), ...(v('piove').trim() ? { piove: v('piove').trim() } : {}), ...(f.luci?.checked ? { luci: true } : {}), at: old.at || (old.id ? 0 : Date.now()) };
     if (o.su === 'cima' && old.su !== 'cima') o.ord = Math.min(0, ...riquadri().map(y => y.ord ?? y.at ?? 0)) - 1; // l'ultimo messo sopra tutto è il primo
     if (tipo === 'conto') { const d = new Date(`${v('day')}T${v('time') || '00:00'}`); o.to = isNaN(d) ? '' : d.toISOString(); o.fine = v('fine').trim(); }
     if (tipo === 'passati') { o.da = v('day'); o.rec = Number(old.rec) || 0; }
@@ -4112,11 +4143,80 @@
     if (!f || !box) return;
     const o = riqDaForm(f);
     if ((o.tipo === 'conto' && !o.to) || (o.tipo === 'passati' && !o.da)) return;
-    box.innerHTML = riqHtml({ ...o, id: f.dataset.id }, true); fillPhotos();
+    box.innerHTML = riqHtml({ ...o, id: f.dataset.id }, true); fillPhotos(); adRiempi(); edMini(f, o.col);
+    if (riqSel) box.querySelector(`[data-el="${riqSel}"]`)?.classList.add('scelto');
+    riqBarra(f, o);
   }
+  // spostare, ingrandire e togliere i pezzi dall'anteprima
+  let riqSel = '';
+  function riqElDaForm(f) { try { const o = JSON.parse(f.el.value || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function riqElMetti(f, k, v) {
+    const el = riqElDaForm(f);
+    if (v === null) delete el[k]; else el[k] = { ...el[k], ...v };
+    f.el.value = JSON.stringify(el);
+  }
+  const riqElCi = (o, k) => k === 'titolo' ? true : k === 'data' ? o.tipo === 'conto' : k === 'testo' ? !!o.sub : k === 'conto' ? o.tipo !== 'cartello' : !!o.ad;
+  function riqBarra(f, o) {
+    const bar = $('#rqB');
+    if (!bar) return;
+    const pezzi = f.dataset.form === 'glavy'
+      ? ['disegno', 'titolo', 'sotto', 'chips', 'testo'].filter(k => k === 'disegno' || k === 'titolo' || (k === 'chips' ? o.e1 || o.e2 || o.e3 : o[k]))
+      : ['titolo', 'data', 'testo', 'conto', 'ad'].filter(k => riqElCi(o, k));
+    const el = o.el || {}, tolti = pezzi.filter(k => (el[k] || {}).no);
+    if (riqSel && (tolti.includes(riqSel) || !pezzi.includes(riqSel))) riqSel = '';
+    const stato = riqSel + '|' + tolti.join();
+    if (bar.dataset.stato === stato) return; // non si ridisegna mentre si trascina il cursore
+    bar.dataset.stato = stato;
+    bar.innerHTML = (riqSel ? `<div class="rq-strum"><b>${RIQ_EL[riqSel]}</b><input type="range" min="60" max="220" step="5" value="${Math.round(riqElNum((el[riqSel] || {}).s, .6, 2.2, 1) * 100)}" data-elgr="1" aria-label="Grandezza di ${RIQ_EL[riqSel]}"><button data-elreset="1" type="button" aria-label="Rimetti a posto">${icon('swap')}</button><button data-elvia="1" type="button" aria-label="Togli ${RIQ_EL[riqSel]}">${icon('trash')}</button></div>`
+      : '<p>Tocca un pezzo per spostarlo, ingrandirlo o toglierlo</p>')
+      + (tolti.length ? `<div class="rq-tolti">${tolti.map(k => `<button data-elsu="${k}" type="button">${icon('plus')}${RIQ_EL[k]}</button>`).join('')}</div>` : '');
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('#rqB button'), f = b?.closest('form');
+    if (!b) return;
+    if (b.dataset.elsu) { riqElMetti(f, b.dataset.elsu, { no: false }); riqSel = b.dataset.elsu; }
+    else if (b.dataset.elvia) { riqElMetti(f, riqSel, { no: true }); riqSel = ''; }
+    else if (b.dataset.elreset) { riqElMetti(f, riqSel, null); $('#rqB').dataset.stato = ''; }
+    edProva(f);
+  });
+  document.addEventListener('pointerdown', e => {
+    const p = e.target.closest?.('.ed-top [data-el]');
+    if (!p || !e.isPrimary) return;
+    e.preventDefault();
+    const f = p.closest('form'), k = p.dataset.el, card = p.closest('.rq'), c = card.getBoundingClientRect(), r = p.getBoundingClientRect();
+    const prima = riqElDaForm(f)[k] || {}, x0 = riqElNum(prima.x, -100, 100, 0), y0 = riqElNum(prima.y, -100, 100, 0), sx = e.clientX, sy = e.clientY, w = c.width;
+    riqSel = k; card.querySelectorAll('.scelto').forEach(n => n.classList.remove('scelto')); p.classList.add('scelto'); riqBarra(f, f.dataset.form === 'glavy' ? schDaForm(f) : riqDaForm(f));
+    let v = null;
+    const tra = (n, a, b) => Math.min(Math.max(n, a), Math.max(a, b)), tondo = n => Math.round(n * 10) / 10;
+    // il pezzo resta dentro la casella (l'adesivo può sporgere un po')
+    const muovi = ev => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!v && Math.hypot(dx, dy) < 5) return;
+      if (k === 'ad') {
+        const gx = tra(dx, Math.min(0, c.left - r.left - 20), Math.max(0, c.right - r.right + 20)), gy = tra(dy, Math.min(0, c.top - r.top - 20), Math.max(0, c.bottom - r.bottom + 20));
+        v = { x: tondo(x0 + gx / w * 100), y: tondo(y0 + gy / w * 100) };
+        p.style.setProperty('--ex', v.x); p.style.setProperty('--ey', v.y);
+        return;
+      }
+      // il testo: si misura dove starebbe senza spostamenti e da lì si arriva al dito
+      const dentro = p.firstElementChild, inizio = v ? v.inizio : dentro.getBoundingClientRect();
+      p.classList.add('px'); p.style.setProperty('--px', 0); p.style.setProperty('--ey', 0);
+      const base = dentro.getBoundingClientRect(), box = card.getBoundingClientRect(), largo = p.getBoundingClientRect().width - base.width;
+      const x = largo > 2 ? tondo(tra((inizio.left + dx - base.left) / largo * 100, 0, 100)) : 0;
+      const y = tondo(tra(inizio.top + dy, box.top + 4, box.bottom - base.height - 4) - base.top) / w * 100;
+      v = { x, y: tondo(y), inizio };
+      p.style.setProperty('--px', v.x); p.style.setProperty('--ey', v.y);
+    };
+    const fine = () => {
+      removeEventListener('pointermove', muovi); removeEventListener('pointerup', fine); removeEventListener('pointercancel', fine);
+      if (v) { riqElMetti(f, k, { x: v.x, y: v.y }); edProva(f); }
+    };
+    addEventListener('pointermove', muovi); addEventListener('pointerup', fine); addEventListener('pointercancel', fine);
+  });
   document.addEventListener('input', e => {
     const f = e.target.closest?.('[data-form="griq"]');
     if (!f) return;
+    if (e.target.dataset.elgr) riqElMetti(f, riqSel, { s: Number(e.target.value) / 100 });
     if (e.target.name === 'ad') f.adt.value = '';
     riqProva();
   });
@@ -6491,74 +6591,91 @@
   // la schermata libera: un annuncio che si apre da solo una volta su ogni telefono, senza toccare le Novità
   const LS_LAVY = 'casaDemk.schermata';
   // la scrive il gestore (config/schermata); di partenza presenta Lavy. v sale quando la si fa riapparire a tutti
-  const SCH_BASE = { disegno: 'lavy', emoji: '📣', col: 'viola', titolo: 'Lavy-amo tutto!!', sotto: 'È arrivata la piccola Lavy', testo: 'Scegli il programma, premi Avvia e quando ha finito ti avviso.', e1: '12 programmi', e2: 'fino a 7 kg', e3: '1200 giri', va: 'lav', bt: 'Conosci Lavy', fx: '', forza: '', piove: '', luci: false };
+  const SCH_BASE = { disegno: 'lavy', emoji: '📣', col: 'blu', titolo: 'Lavy-amo tutto!!', sotto: 'È arrivata la piccola Lavy', testo: 'Scegli il programma, premi Avvia e quando ha finito ti avviso.', e1: '12 programmi', e2: 'fino a 7 kg', e3: '1200 giri', va: 'lav', bt: 'Conosci Lavy', fx: '', forza: '', piove: '', luci: false, bg: '', el: {} };
   const lavyCfg = () => ({ ...SCH_BASE, v: 1, ...((state.config || {}).schermata || {}) });
   function schHtml(x, prova) {
-    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'viola';
-    const fx = `${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''}`;
+    const col = CD_COLS.some(([k]) => k === x.col) ? x.col : 'blu', bg = RIQ_BG.some(([k]) => k && k === x.bg) ? x.bg : '';
+    const cls = `${RIQ_FX.some(([k]) => k && k === x.fx) ? 'fx-' + x.fx : ''} ${x.forza === 'piano' || x.forza === 'tanto' ? 'fz-' + x.forza : ''} ${bg ? 'bg-' + bg : ''} ${x.luci ? 'con-luci' : ''}`;
+    const emo = firstEmoji(x.emoji) || '📣';
     const arte = x.disegno === 'emoji'
-      ? `<div class="scr-art cdy-${col} ${fx}" data-lavyhop="1" aria-hidden="true">${riqFx(x)}<span class="scr-emo">${esc(firstEmoji(x.emoji) || '📣')}</span></div>`
-      : `<div class="lavy-m ${fx}" data-lavyhop="1" aria-hidden="true">${riqFx(x)}${'<i class="lavy-b"></i>'.repeat(5)}${'<i class="lavy-st">✦</i>'.repeat(4)}<span class="lavy-floor"></span>
+      ? `<div class="scr-emobox" data-lavyhop="1" aria-hidden="true"><span class="scr-emo">${esc(emo)}</span></div>`
+      : `<div class="lavy-m" data-lavyhop="1" aria-hidden="true">${'<i class="lavy-b"></i>'.repeat(5)}${'<i class="lavy-st">✦</i>'.repeat(4)}<span class="lavy-floor"></span>
         <div class="lavy-box"><span class="lavy-top"><u></u><u></u><em></em></span><span class="lavy-obo"><span class="lavy-water"></span><span class="lavy-water w2"></span><span class="lavy-face"><i></i><i></i><b></b></span></span><span class="lavy-feet"></span></div></div>`;
     const chips = [x.e1, x.e2, x.e3].filter(Boolean), bt = esc(x.bt || (x.va === 'lav' ? 'Apri la lavatrice' : 'Ho capito'));
     return `<div class="lavy">
-      ${arte}
-      <h2 ${prova ? '' : 'id="sheetTitle"'}>${esc(x.titolo || 'Senza titolo')}</h2>
-      ${x.sotto ? `<p class="lavy-s">${esc(x.sotto)}</p>` : ''}
-      ${chips.length ? `<div class="lavy-chips">${chips.map((t, i) => `<i style="--i:${i}">${esc(t)}</i>`).join('')}</div>` : ''}
-      ${x.testo ? `<p class="lavy-x">${richText(x.testo)}</p>` : ''}
-      ${x.va === 'lav' ? `<button class="btn btn-block lavy-go" data-lavygo="1" type="button">${icon('bolle')}${bt}</button>
+      <article class="cdy rq scr-card cdy-${col} ${cls}">
+        ${bg === 'eco' ? `<span class="rq-eco" aria-hidden="true">${`<i>${riqAdesivo('t:' + emo)}</i>`.repeat(6)}</span>` : ''}
+        ${riqFx(x)}
+        ${riqEl(x, 'disegno', arte)}
+        ${riqEl(x, 'titolo', `<h2 ${prova ? '' : 'id="sheetTitle"'}>${esc(x.titolo || 'Senza titolo')}</h2>`)}
+        ${riqEl(x, 'sotto', x.sotto ? `<p class="lavy-s">${esc(x.sotto)}</p>` : '')}
+        ${riqEl(x, 'chips', chips.length ? `<div class="lavy-chips">${chips.map((t, i) => `<i style="--i:${i}">${esc(t)}</i>`).join('')}</div>` : '')}
+        ${riqEl(x, 'testo', x.testo ? `<p class="lavy-x">${richText(x.testo)}</p>` : '')}
+      </article>
+      ${prova ? '' : x.va === 'lav' ? `<button class="btn btn-block lavy-go" data-lavygo="1" type="button">${icon('bolle')}${bt}</button>
       <button class="btn btn-block lavy-no" data-close="1" type="button">Dopo</button>` : `<button class="btn btn-block lavy-go" data-close="1" type="button">${icon('check')}${bt}</button>`}
     </div>`;
   }
   function openLavyEdit() {
     if (!isManager(me())) return;
     const x = lavyCfg(), campo = (n, l, max, ph) => `<label class="field"><span>${l}</span><input class="input" name="${n}" maxlength="${max}" value="${esc(x[n])}" placeholder="${ph || ''}" autocomplete="off"></label>`;
-    const scelta = (n, l, v) => `<div class="pr-v">${l.map(([k, t]) => `<label><input type="radio" name="${n}" value="${k}" ${v === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
     $('#sheet').dataset.locked = '0';
-    openSheet(`${foglio('lav', 'Schermata libera')}<form class="sheet-form" data-form="glavy">
-      <div id="scrP" class="scr-prova">${schHtml(x, true)}</div>
-      <button class="btn btn-block scr-nuova" data-schnuova="1" type="button">${icon('plus')}Scrivine una nuova</button>
-      <p class="g-lbl">Disegno</p>
-      ${scelta('disegno', [['lavy', 'Lavy'], ['emoji', 'Un emoji']], x.disegno)}
-      <div class="scr-em">${campo('emoji', 'Emoji grande', 8, '🎉')}
-      <p class="g-lbl">Colore</p>
-      <div class="rq-cols">${CD_COLS.map(([k, l]) => `<label class="cdy-${k}"><input type="radio" name="col" value="${k}" aria-label="${l}" ${k === x.col ? 'checked' : ''}><span>${icon('check')}</span></label>`).join('')}</div></div>
-      ${campo('titolo', 'Titolo', 40, 'Es. Sabato pizza!')}${campo('sotto', 'Sottotitolo <em>se vuoi</em>', 60)}
-      <label class="field"><span>Testo <em>se vuoi</em></span><textarea class="input textarea" name="testo" maxlength="300" rows="3">${esc(x.testo)}</textarea></label>
-      ${campo('e1', 'Etichetta 1 <em>se vuoi</em>', 20)}${campo('e2', 'Etichetta 2 <em>se vuoi</em>', 20)}${campo('e3', 'Etichetta 3 <em>se vuoi</em>', 20)}
-      <p class="g-lbl">Il bottone</p>
-      ${scelta('va', [['no', 'Chiude'], ['lav', 'Apre la lavatrice']], x.va === 'lav' ? 'lav' : 'no')}
-      ${campo('bt', 'Scritta sul bottone', 24, 'Ho capito')}
-      <p class="g-lbl">Quanto è pazza</p>
-      ${scelta('fx', RIQ_FX, x.fx).replace('pr-v', 'pr-v rq-fxs')}
-      ${scelta('forza', RIQ_FORZA, x.forza).replace('pr-v', 'pr-v in3')}
-      ${campo('piove', 'Con i coriandoli, cosa piove <em>fino a 4 emoji</em>', 16, '🍕🎂🥂')}
-      ${scelta('luci', [['no', 'Senza lucine'], ['si', 'Con le lucine']], x.luci ? 'si' : 'no')}
-      <p class="g-lbl">Chi la vede</p>
-      ${scelta('on', [['si', 'Accesa'], ['no', 'Spenta']], x.off ? 'no' : 'si')}
-      ${scelta('ri', [['no', 'Solo salva'], ['si', 'Mostrala a tutti']], 'no')}
-      <button class="btn btn-block" type="submit">${icon('check')}Salva</button></form>`);
+    const scelta = edScelta;
+    riqSel = '';
+    openSheet(`${foglio('riquadro', 'Schermata libera')}<form class="sheet-form ed" data-form="glavy">
+      <input type="hidden" name="el" value="${esc(JSON.stringify(x.el || {}))}">
+      <div class="ed-top"><div id="scrP" class="scr-prova"></div>
+      <div id="rqB" class="rq-barra"></div>
+      ${edTabs([['testi', 'matita', 'Testi'], ['disegno', 'camera', 'Disegno'], ['stile', 'stella', 'Stile'], ['effetti', 'festa', 'Effetti']])}</div>
+      ${edPan('testi', edG('matita', 'Le scritte', `
+        ${campo('titolo', 'Titolo', 40, 'Es. Sabato pizza!')}${campo('sotto', 'Sottotitolo', 60, 'Se vuoi')}
+        <label class="field"><span>Testo</span><textarea class="input textarea" name="testo" maxlength="300" rows="2" placeholder="Se vuoi">${esc(x.testo)}</textarea></label>
+        <p class="g-lbl">Etichette</p>
+        <div class="sch-et">${['e1', 'e2', 'e3'].map((n, i) => `<input class="input" name="${n}" maxlength="20" value="${esc(x[n])}" placeholder="${i + 1}ª" aria-label="Etichetta ${i + 1}" autocomplete="off">`).join('')}</div>`)
+        + edG('check', 'Il bottone', `${scelta('va', [['no', 'Chiude'], ['lav', 'Apre la lavatrice']], x.va === 'lav' ? 'lav' : 'no')}${campo('bt', 'Scritta sul bottone', 24, 'Ho capito')}`)
+        + `<button class="g-add sch-nuova" data-schnuova="1" type="button">${icon('plus')}Scrivine una nuova</button>`, true)}
+      ${edPan('disegno', edG('camera', 'Cosa si vede', `
+        ${scelta('disegno', [['lavy', 'Lavy'], ['emoji', 'Un emoji']], x.disegno)}
+        <div class="scr-em">${campo('emoji', 'Emoji grande', 8, '🎉')}</div>`))}
+      ${edPan('stile', edG('stella', 'Colore', edColori(x.col)) + edG('adesivo', 'Sfondo', edSfondi(x.bg, x.col), '#0b7a6e'))}
+      ${edPan('effetti', edG('festa', 'Effetti', edFx(x)))}
+      ${edTg('accesa', 'Schermata accesa', !x.off)}
+      <input type="hidden" name="ri" value="no">
+      <button class="btn-text ed-zitta" type="submit" data-schri="no">Salva senza mostrarla</button>
+      <div class="ed-foot"><button class="btn btn-block" type="submit" data-schri="si">${icon('send')}Salva e mostra a tutti</button></div></form>`);
+    schProva($('#sheet [data-form="glavy"]'));
   }
   function schDaForm(f) {
-    const o = Object.fromEntries(Object.keys(SCH_BASE).map(n => [n, f[n].value.trim()]));
-    o.luci = o.luci === 'si';
+    const o = Object.fromEntries(Object.keys(SCH_BASE).map(n => [n, n === 'el' ? riqElDaForm(f) : n === 'luci' ? f.luci.checked : f[n].value.trim()]));
     return o;
   }
-  const schProva = f => { $('#scrP').innerHTML = schHtml(schDaForm(f), true); };
+  function schProva(f) {
+    const o = schDaForm(f), box = $('#scrP');
+    box.innerHTML = schHtml(o, true);
+    if (riqSel) box.querySelector(`[data-el="${riqSel}"]`)?.classList.add('scelto');
+    edMini(f, o.col); riqBarra(f, o);
+  }
   function lavySalva(f) {
     const o = schDaForm(f);
-    if (!o.titolo) return f.titolo.focus();
-    o.v = lavyCfg().v + (f.ri.value === 'si' ? 1 : 0); o.off = f.on.value === 'no';
+    if (!o.titolo) { schTab(f, 'testi'); return f.titolo.focus(); }
+    o.v = lavyCfg().v + (f.ri.value === 'si' ? 1 : 0); o.off = !f.accesa.checked;
     setPath('config/schermata', o).then(() => { closeSheet(); render(); toast(f.ri.value === 'si' && !o.off ? 'Salvata, la vedranno tutti' : 'Schermata salvata', 'check'); }).catch(() => {});
   }
-  document.addEventListener('input', e => { const f = e.target.closest?.('[data-form="glavy"]'); if (f) schProva(f); });
+  document.addEventListener('input', e => {
+    const f = e.target.closest?.('[data-form="glavy"]');
+    if (!f) return;
+    if (e.target.dataset.elgr) riqElMetti(f, riqSel, { s: Number(e.target.value) / 100 });
+    schProva(f);
+  });
   document.addEventListener('click', e => {
+    const t = e.target.closest?.('[data-schtab]'), r = e.target.closest?.('[data-schri]');
+    if (t) return schTab(t.closest('form'), t.dataset.schtab);
+    if (r) { r.closest('form').ri.value = r.dataset.schri; return; }
     const f = e.target.closest?.('[data-schnuova]')?.closest('form');
     if (!f) return;
     ['titolo', 'sotto', 'testo', 'e1', 'e2', 'e3', 'bt', 'piove'].forEach(n => { f[n].value = ''; });
-    f.disegno.value = 'emoji'; f.va.value = 'no'; f.fx.value = 'festa'; f.on.value = 'si'; f.ri.value = 'si';
-    schProva(f); f.emoji.focus();
+    f.disegno.value = 'emoji'; f.va.value = 'no'; f.fx.value = 'festa'; f.accesa.checked = true;
+    schProva(f); f.titolo.focus();
   });
   function openLavySheet() {
     $('#sheet').dataset.locked = '0';
