@@ -5611,12 +5611,8 @@ body:not(.foglio-su) #sotto { display: none; }
 .scr-card .scr-emo { display: block; }
 .ed .scr-prova { display: block; height: auto; overflow: visible; padding: 2px 2px 8px; border: 0; background: none; pointer-events: auto; }
 .ed .scr-prova > .lavy { zoom: 1; padding: 0; }
-.ed .scr-card { gap: 5px; padding: 8px 12px 14px; animation: none; }
+.ed .scr-card { animation: none; }
 .ed .scr-card.fx-disco { animation: rqAlone 3s linear infinite; }
-.ed .scr-card h2 { font-size: 25px; }
-.ed .scr-card .lavy-s { font-size: 16px; }
-.ed .scr-card .lavy-x { font-size: 13px; }
-.ed .scr-card .el-disegno > * { zoom: calc(var(--es, 1) * .6); }
 /* le impostazioni a gruppi, come le card della Gestione */
 .ed-p { gap: 18px !important; padding-bottom: 6px; }
 .ed-g { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 22px; background: var(--card); box-shadow: 0 5px 0 var(--line-b); }
@@ -5628,7 +5624,7 @@ body:not(.foglio-su) #sotto { display: none; }
 .ed .ed-bg span { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 7px 5px 8px; font-size: 13.5px; }
 .ed-mini { display: grid; place-items: center; width: 100%; height: 36px; border-radius: 10px; background-color: var(--b); font-style: normal; font-size: 18px; }
 .ed-mini.bg-pois { background-size: 14px 14px; background-position: 0 0, 7px 7px; }
-.ed .scr-card { zoom: .84; }
+.ed .scr-card { zoom: .6; }
 .lavy > .scr-card { margin-bottom: 8px; }
 .lavy .lavy-go { background: var(--t, #2f63d8); box-shadow: 0 4px 0 var(--td, #1f47a8); }
 /* rifinitura: colori dei gruppi e delle schede, entrata a scaletta */
@@ -5649,12 +5645,12 @@ body:not(.foglio-su) #sotto { display: none; }
 /* l'anteprima si stringe mentre si scorre */
 .ed-top.stretta { gap: 6px; padding-bottom: 6px; }
 .ed-top.stretta .rq-barra p { display: none; }
-.ed-top.stretta .scr-prova .scr-card { zoom: .52; }
+.ed-top.stretta .scr-prova .scr-card { zoom: .4; }
 .ed-top.stretta .rq-prova { padding-top: 12px; }
-.ed-top.stretta .rq-prova > .rq { zoom: .66; }
+.ed-top.stretta .rq-prova > .rq { zoom: .62; }
 .ed-top.stretta .ed-tab button { min-height: 44px; }
 .ed-top.stretta .ed-tab .ic { display: none; }
-@media (max-height: 700px) { .ed-top.stretta .scr-prova .scr-card { zoom: .4; } }
+@media (max-height: 700px) { .ed-top.stretta .scr-prova .scr-card { zoom: .32; } }
 /* gli eventi con la stessa grafica pulita del resto del sito */
 .rq.dritto, .rq.dritto :is(.cd-u, .cdy-date, .rq-n b, .cd-done) { rotate: 0deg; }
 .rq.cdy { border-radius: 24px; box-shadow: 0 5px 0 var(--bd), inset 0 2px 0 rgba(255, 255, 255, .14); }
@@ -5674,13 +5670,8 @@ body:not(.foglio-su) #sotto { display: none; }
 /* caselle evento: più profondità, matita dentro la casella, numeri puliti */
 .rq.cdy:not([class*=" bg-"]):not(.con-sf) { background-image: radial-gradient(110% 85% at 100% 0%, rgba(255, 255, 255, .17), transparent 58%), linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, .1)); }
 .rq .cd-u b, :root[data-theme="day"] .rq .cd-u b { text-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.rq .rq-m { top: 8px; right: 8px; bottom: auto; width: 40px; height: 40px; display: grid; place-items: center; color: var(--o); }
-.rq .rq-m .ic { width: 32px; height: 32px; padding: 8px; background: color-mix(in srgb, var(--o) 18%, transparent); box-shadow: none; }
-.rq.ha-ad .rq-m { right: 76px; }
 .rq.con-fo .rq-m, .rq.con-sf .rq-m { background: none; }
 .rq.con-fo .rq-m .ic, .rq.con-sf .rq-m .ic { background: rgba(0, 0, 0, .5); color: #fff; }
-.rq:has(.rq-m) .cdy-head { min-height: 30px; padding-right: 40px; }
-.rq.ha-ad:has(.rq-m) .cdy-head { padding-right: 106px; }
 .rq-prog { flex: 1 0 100%; display: block; height: 10px; border-radius: 99px; overflow: hidden; background: rgba(0, 0, 0, .24); }
 .rq-prog i { display: block; height: 100%; min-width: 10px; border-radius: inherit; background: #fff; }
 .rq-prog.top i { background: #ffc800; }
@@ -5751,8 +5742,6 @@ body:not(.foglio-su) #sotto { display: none; }
 .cdy.con-luci { padding-bottom: 14px; }
 .calm :is(.rq, .scr-card) .rq-fx::before, .calm :is(.rq, .scr-card) .rq-fx::after { animation: none; }
 .fx-neve.con-luci .rq-luci { top: 13px; }
-.rq[class*="fx-"] .rq-m, .rq.con-luci .rq-m { top: 28px; }
-.rq.con-luci.fx-festa .rq-m { top: 42px; }
 .scr-card > :is(.rq-el, h2, .lavy-s, .lavy-x) { position: relative; z-index: 1; }
 .scr-card > .rq-fx { z-index: 0; }
 .scr-card h2, .scr-card .lavy-s, .scr-card .lavy-x, .scr-card .lavy-chips, .scr-card .scr-ver { position: relative; z-index: 1; }
@@ -5788,3 +5777,15 @@ body:not(.foglio-su) #sotto { display: none; }
 .ed-p:has([name="fx"][value=""]:checked) .ed-forza, .ed-p:has([name="fx"][value="no"]:checked) .ed-forza { display: none; }
 #sheet[data-kind] .ed .ed-fx label em.ed-fxm > span.rq-fx { position: absolute; inset: 0; display: block; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: inherit; background: none; box-shadow: none; translate: none; transform: none; }
 #sheet[data-kind] .ed .ed-fx em.ed-fxm.fx-fuochi .rq-fx i { scale: .6; top: 45%; }
+
+.rq .rq-m { top: -10px; left: -8px; right: auto; bottom: auto; width: 40px; height: 40px; display: grid; place-items: center; background: none; }
+.rq .rq-m .ic { width: 30px; height: 30px; padding: 7px; border: 2.5px solid #fff; background: var(--bd); color: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .3); }
+/* l'anteprima è la casella vera, alla stessa larghezza della Home, solo in scala */
+.ed .rq-prova > .rq, .ed .scr-prova .scr-card { width: var(--wh, 100%); flex: none; margin-left: auto; margin-right: auto; align-self: center; }
+.ed .scr-prova > .lavy { display: flex; flex-direction: column; }
+.ed[data-form="griq"] .rq-prova { padding: 24px 0 18px; background: none; }
+.ed[data-form="griq"] .ed-top.stretta .rq-prova { padding: 14px 0 10px; }
+.home .rq .cdy-sub, .rq .cdy-sub { font-size: 14px; }
+.home .rq .cdy-date, .rq .cdy-date { font-size: 12px; letter-spacing: .02em; }
+.home .rq:where(:not(.gr)).rq-cartello .cdy-sub, .rq:where(:not(.gr)).rq-cartello .cdy-sub { font-size: 16px; }
+.home .rq.gr .cdy-sub, .rq.gr .cdy-sub { font-size: 21px; }

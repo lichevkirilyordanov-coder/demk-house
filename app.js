@@ -4124,7 +4124,8 @@
         <div class="ed-foot"><button class="btn btn-block" type="submit">${icon('check')}${nuovo ? 'Mettilo in Oggi' : 'Salva'}</button></div>
       </form>`);
     riqProva(); adRiempi();
-    const f = $('#sheet [data-form="griq"]'); f.dataset.prima = edStato(f);
+    const f = $('#sheet [data-form="griq"]'); f.style.setProperty('--wh', f.clientWidth + 'px');
+    f.dataset.prima = edStato(f);
   }
   // la foto scelta nel foglio: si carica solo quando si salva
   let riqF = { id: '', data: '', by: '' };
@@ -6680,7 +6681,8 @@
       <button class="btn-text ed-zitta" type="submit" data-schri="no">Salva senza mostrarla</button>
       <div class="ed-foot"><button class="btn btn-block" type="submit" data-schri="si">${icon('send')}Salva e mostra a tutti</button></div></form>`);
     const f = $('#sheet [data-form="glavy"]');
-    schProva(f); adRiempi(); f.dataset.prima = edStato(f);
+    schProva(f); adRiempi(); f.style.setProperty('--wh', (f.clientWidth - 12) + 'px');
+    f.dataset.prima = edStato(f);
   }
   function schDaForm(f) {
     const o = Object.fromEntries(Object.keys(SCH_BASE).map(n => [n, n === 'foto' ? riqF.id : n === 'fby' ? riqF.by : n === 'el' ? riqElDaForm(f) : n === 'luci' ? f.luci.checked : f[n].value.trim()]));
