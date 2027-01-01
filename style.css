@@ -1033,7 +1033,7 @@ body { padding-bottom: calc(96px + max(env(safe-area-inset-bottom), 8px)); }
 .g-band { position: absolute; inset: -4px -3px; margin: 0; }
 
 /* quando la pagina si ridisegna da sola (arrivano dati) niente ripartenze, dentro compresi */
-.screen.no-anim *:not(.pop, .pop *, .just-done-row, .just-done-row *, .just-done, .just-done *, .cd-d *, .ads .ad, .leaving, .reply.is-new p) { animation: none !important; }
+.screen.no-anim *:not(.rq-fx, .rq-fx *, .rq-luci *, .rq-ad .ad, .rq.fx-disco, .pop, .pop *, .just-done-row, .just-done-row *, .just-done, .just-done *, .cd-d *, .ads .ad, .leaving, .reply.is-new p) { animation: none !important; }
 
 body.logo-flying .top .logo { visibility: hidden; }
 body.logo-flying .top *, body.logo-flying .top { transition: none !important; }
