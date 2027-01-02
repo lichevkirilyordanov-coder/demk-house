@@ -3523,7 +3523,7 @@
         <div class="sp-a">
           ${reazioniDi(p, campoCm(p, 'Commenta…'))}
         </div>
-        ${sotto.length ? `<button class="cp" data-commenti="${p.id}" type="button">${sotto.slice(-2).map(([, c]) => `<span class="cp-r">${av(c.author)}<span class="cp-t"><b>${c.author === me() ? 'Tu' : esc(nick(c.author))}</b> ${esc(c.text)}</span></span>`).join('')}${cc.length > 2 || nuoviC ? `<span class="cp-f">${cc.length > 2 ? `<b>Vedi tutti ${/^(8|11$)/.test(cc.length) ? 'gli' : 'i'} ${cc.length} commenti</b>` : ''}${nuoviC ? `<em>${nuoviC === 1 ? '1 nuovo' : `${nuoviC} nuovi`}</em>` : ''}</span>` : ''}</button>` : ''}
+        ${sotto.length ? `<button class="cp" data-commenti="${p.id}" type="button">${sotto.slice(-2).map(([, c]) => `<span class="cp-r">${av(c.author)}<span class="cp-t"><b>${c.author === me() ? 'Tu' : esc(nick(c.author))}</b><i>${esc(c.text)}</i></span></span>`).join('')}${cc.length > 2 || nuoviC ? `<span class="cp-f">${cc.length > 2 ? `<b>Vedi tutti ${/^(8|11$)/.test(cc.length) ? 'gli' : 'i'} ${cc.length} commenti</b>` : ''}${nuoviC ? `<em>${nuoviC === 1 ? '1 nuovo' : `${nuoviC} nuovi`}</em>` : ''}</span>` : ''}</button>` : ''}
       </div>
       ${top ? `<button class="cp-top" data-commenti="${p.id}" data-c="${top[0]}" type="button" aria-label="Il commento più amato, di ${top[1].author === me() ? 'te' : esc(nick(top[1].author))}: ${esc(top[1].text)}">${av(top[1].author)}<span><b>${top[1].author === me() ? 'Tu' : esc(nick(top[1].author))}</b>${esc(top[1].text)}</span><em>${icon('cuore')}${cuoriDi(top[1])}</em></button>` : ''}
       ${adHtml(p)}

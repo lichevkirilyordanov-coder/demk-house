@@ -5789,3 +5789,22 @@ body:not(.foglio-su) #sotto { display: none; }
 .home .rq .cdy-date, .rq .cdy-date { font-size: 12px; letter-spacing: .02em; }
 .home .rq:where(:not(.gr)).rq-cartello .cdy-sub, .rq:where(:not(.gr)).rq-cartello .cdy-sub { font-size: 16px; }
 .home .rq.gr .cdy-sub, .rq.gr .cdy-sub { font-size: 21px; }
+
+/* bacheca: si capisce subito di chi è, e foto, testo e commenti respirano (le schede restano storte) */
+.muro .sp-h { gap: 12px; min-height: 48px; }
+.muro .sp-h .av { width: 48px; height: 48px; border-radius: 16px; font-size: 22px; }
+.muro .sp-h > span:not(.av) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.muro .sp-h > span:not(.av) > b { flex-basis: 100%; font-size: 21px; line-height: 1.15; }
+.muro .sp-h small { font-size: 13px; }
+.muro .sp:is(.sp-testo, .sp-cosa) .sp-card::before { content: ''; position: absolute; inset: 0 0 auto; height: 7px; background: var(--p); }
+.muro .sp-testo .sp-t { font-size: 18px; line-height: 1.55; }
+.muro .sp-foto .sp-b { margin: 16px -4px 10px; padding: 8px 8px 12px; }
+.muro .sp-foto .sp-b::before { content: ''; position: absolute; z-index: 1; top: -9px; left: 50%; width: 74px; height: 20px; translate: -50% 0; rotate: -3deg; background: rgba(255, 255, 255, .55); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.muro .sp-foto .sp-t { margin: 12px 6px 0; text-align: center; text-wrap: balance; }
+.muro .cp { gap: 10px; }
+.muro .cp-r { gap: 8px; }
+.muro .cp-r .av { width: 30px; height: 30px; border-radius: 10px; font-size: 14px; }
+.muro .cp-t { flex: 0 1 auto; display: block; padding: 7px 12px 8px; border-radius: 6px 16px 16px 16px; background: var(--sb); }
+.muro .cp-t b { display: block; font-size: 14px; line-height: 1.3; }
+.muro .cp-t i { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-style: normal; }
+.muro .sp-foto .photo.ok { min-height: 0; } /* le foto larghe non lasciano più fasce grigie */
